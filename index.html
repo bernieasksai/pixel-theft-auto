@@ -6311,7 +6311,7 @@ const ATT8=[
   {id:'cfull',slot:'muzzle',name:'Full choke',short:'FULL',price:250,req:1,fits:[5],fx:{spread:.5,life:1.15},desc:'Tight shotgun pattern: hits further out'},
   {id:'cwide',slot:'muzzle',name:'Spreader choke',short:'WIDE',price:200,req:1,fits:[5],fx:{spread:1.5,pel:2,dmg:.85},desc:'Wide shotgun pattern: +2 pellets, hard to miss up close'},
   {id:'scope',slot:'optic',name:'Scope',short:'SCOPE',price:600,req:3,fits:[3,6],fx:{spread:.45,life:1.45,spd:1.15},desc:'Long range + pinpoint accuracy (range +45%)'},
-  {id:'laser',slot:'rail',name:'Laser sight',short:'LASER',price:350,req:1,fits:[3,4,5,6],fx:{spread:.7},desc:'Red laser shows exactly where you aim. Accuracy +30%'}];
+  {id:'laser',slot:'rail',name:'Laser sight',short:'LASER',price:350,req:1,fits:[3,4,5,6,7,8,9],fx:{spread:.7},desc:'Red laser shows exactly where you aim. Accuracy +30%'}];
 const ATT8_BY={};ATT8.forEach(a=>ATT8_BY[a.id]=a);const SLOTS8=['muzzle','optic','rail'],ATT8_CAP=4;
 function attOn8(wi){const a=I8().att[wi];return a&&typeof a==='object'?a:(I8().att[wi]={});}
 function attList8(wi){const a=attOn8(wi),r=[];for(const s of SLOTS8)if(a[s]&&ATT8_BY[a[s]])r.push(ATT8_BY[a[s]]);return r;}
@@ -6329,7 +6329,7 @@ function attBuy8(id){const d=ATT8_BY[id],s=I8();if((s.own[id]|0)>=ATT8_CAP){msg(
   msg(d.name.toUpperCase()+' BOUGHT'+(on!=null?' - FITTED TO THE '+WEAPONS[on].name:' - IN YOUR INVENTORY ('+KL('bag')+')'),'#8cf',2.2);}
 function attFx8(wi){const fx={dmg:1,spread:1,life:1,spd:1,pel:0,quiet:0,laser:0};for(const d of attList8(wi)){const f=d.fx;if(f.dmg)fx.dmg*=f.dmg;if(f.spread)fx.spread*=f.spread;if(f.life)fx.life*=f.life;if(f.spd)fx.spd*=f.spd;if(f.pel)fx.pel+=f.pel;if(f.quiet)fx.quiet=1;if(d.id==='laser')fx.laser=1;}return fx;}
 // ---------------------------------------------------------------- spare guns
-const SPARE8={3:{w:1.2,val:120,shop:90},4:{w:2.5,val:360,shop:270},5:{w:3.5,val:510,shop:380},6:{w:4.5,val:960,shop:720}},SPARE8_CAP=3,SPARE8_TOT=6;
+const SPARE8={7:{w:1.5,val:330,shop:240},8:{w:1,val:150,shop:110},9:{w:5,val:900,shop:650},3:{w:1.2,val:120,shop:90},4:{w:2.5,val:360,shop:270},5:{w:3.5,val:510,shop:380},6:{w:4.5,val:960,shop:720}},SPARE8_CAP=3,SPARE8_TOT=6;
 const PICK8={pistol:3,smg:4,shotgun:5,rifle:6};
 const spares8=wi=>player.inv.filter(x=>x.k==='gun'&&(wi==null||x.wi===wi));
 function addSpare8(wi,src){const S=SPARE8[wi];if(!S)return false;const nm=WEAPONS[wi].name;
@@ -6418,7 +6418,7 @@ shopItems=(o=>function(q){if(q.type==='tackle')return tackleItems8(q);const it=o
   const L=level(),add=[],p=player;add.push({label:'\u2014 ATTACHMENTS \u2014',dis:true,why:'FITTED TO YOUR GUN RIGHT AWAY. SWAP THEM IN THE INVENTORY ('+KL('bag')+')'});
   for(const d of ATT8){const n=I8().own[d.id]|0,fits=d.fits.map(i=>WEAPONS[i].name).join(', ');
     add.push({label:d.name+(n?'  (have '+n+')':''),price:d.price,req:d.req,note:d.desc+'.  Fits: '+fits,dis:L<d.req||n>=ATT8_CAP,why:n>=ATT8_CAP?'YOU HAVE ENOUGH OF THOSE':'REQUIRES REP LEVEL '+d.req,act:buy(d.price,()=>attBuy8(d.id),d.req)});}
-  const sp=[3,4,5,6].filter(wi=>spares8(wi).length);if(sp.length){add.push({label:'\u2014 SELL SPARE GUNS \u2014',dis:true,why:'SPARES COME FROM PICKING UP GUNS YOU ALREADY OWN'});
+  const sp=[3,4,5,6,7,8,9].filter(wi=>spares8(wi).length);if(sp.length){add.push({label:'\u2014 SELL SPARE GUNS \u2014',dis:true,why:'SPARES COME FROM PICKING UP GUNS YOU ALREADY OWN'});
     for(const wi of sp)add.push({label:'Sell spare '+WEAPONS[wi].name+'  (x'+spares8(wi).length+')',right:'+$'+SPARE8[wi].shop,note:'The counter pays $'+SPARE8[wi].shop+' each, no questions asked',act:()=>sellSpare8(wi)});}
   const li=it.findIndex(x=>x.label==='Leave counter');it.splice(li<0?it.length:li,0,...add);return it;})(shopItems);
 // ---------------------------------------------------------------- inventory screen
@@ -6436,7 +6436,7 @@ function rows8(){const p=player,tab=TABS8[INV8.tab][0],R_=[];
       if(!w.melee)for(const d of ATT8){if(!d.fits.includes(i))continue;if(attHas8(i,d.id))acts.push({l:'REMOVE '+d.short,fn:()=>detach8(i,d.id)});else if(attFree8(d.id)>0)acts.push({l:'ATTACH '+d.short,fn:()=>attach8(i,d.id)});}
       R_.push({ic:['gun',i],name:w.name,sub:w.melee?'Melee'+(i===0?'':'  -  always with you'):'AMMO '+p.ammo[i]+(at.length?'   +  '+at.map(d=>d.name).join(', '):'   -  no attachments'),
         right:eq?'EQUIPPED':'',rcol:'#40e070',acts,info:w.melee?'Melee weapon.':'Damage '+w.dmg+(w.pellets>1?' x'+w.pellets:'')+'   Fire rate '+(1/w.rate).toFixed(1)+'/s'+(at.length?'   Mods: '+at.map(d=>d.desc.split(':')[0]).join(' / '):'   Buy attachments at gun shops')});}
-    for(const wi of[3,4,5,6]){const n=spares8(wi).length;if(!n)continue;const S=SPARE8[wi];
+    for(const wi of[3,4,5,6,7,8,9]){const n=spares8(wi).length;if(!n)continue;const S=SPARE8[wi];
       R_.push({ic:['gun',wi,1],name:'SPARE '+wName8(wi)+'  x'+n,sub:'Sell: $'+S.shop+' each at gun shops, pawn shops pay too  -  '+S.w+' kg',right:'SELL',rcol:'#ffd23a',
         acts:[{l:'GPS GUN SHOP',fn:()=>gps8('gun','Gun Shop')},{l:'GPS PAWN SHOP',fn:()=>gps8('pawn','Pawn Shop')},{l:'DROP ONE',fn:()=>{const it=spares8(wi)[0];if(it){p.inv.splice(p.inv.indexOf(it),1);msg('DROPPED A SPARE '+wName8(wi),'#ccc',1.2);}}}],
         info:'Picked up a '+wName8(wi)+' you already had: you kept the ammo AND the gun. Max '+SPARE8_CAP+' per type, '+SPARE8_TOT+' total.'});}}
@@ -6593,5 +6593,69 @@ loadGame=(o=>function(){const r=o.apply(this,arguments);try{I8();attTidy8();}cat
 // ---- test / debug API
 window.PTA=window.PTA||{};PTA.inv={V8,I8,ATT8,FG8,INV8,open:openInv8,close:closeInv8,rows:rows8,key:invKey8,tap:tap8,addSpare:addSpare8,spares:spares8,sellSpare:sellSpare8,attach:attach8,detach:detach8,attBuy:attBuy8,attFx:attFx8,
   gearBuy:gearBuy8,gearEquip:gearEquip8,gearBonus:gearBonus8,laser:()=>(laserCalc8(),Object.assign({},LZ8)),tackle:()=>V8T.placed.map(o=>({name:o.name,x:o.door.x,y:o.door.y,spot:o.spot,id:o.id})),tlog:V8T.log};
+
+// v9m: swords (katana, machete) + chainsaw + light cartoon gore setting.
+// Swords: tap = quick cut (1 target), hold >.35s then release = heavy slash (wider arc, x1.8 dmg, up to 2 targets). Quiet (melee).
+// Chainsaw: hold to rev, continuous contact damage, slow walk, VERY loud (gunfire-level heat + full stealth noise), fuel = ammo.
+WEAPONS.push({name:'KATANA',melee:true,rate:.38,dmg:52,range:20,kd:.4,spread:0,pellets:1,spd:0,snd:'swing',sword:1},
+  {name:'MACHETE',melee:true,rate:.32,dmg:40,range:17,kd:.3,spread:0,pellets:1,spd:0,snd:'swing',sword:1},
+  {name:'CHAINSAW',melee:false,rate:.1,dmg:0,range:18,spread:0,pellets:1,spd:0,snd:'swing',saw:1});
+const WI_KATANA=7,WI_MACHETE=8,WI_SAW=9;
+const V9={sw:{hold:0,was:false,trail:null},saw:{rev:false,t:0,hum:0,heatT:0},gore:1,stats:{quick:0,heavy:0,hits:0,sawKills:0,sawDmg:0,sawT:0}};
+try{const g=+localStorage.getItem('pta_gore');if(g>=0&&g<=2&&localStorage.getItem('pta_gore')!==null)V9.gore=g;}catch(e){}
+const GORE_NAMES=['Off','Light','Full'];
+function goreSet(v){V9.gore=(v+3)%3;try{localStorage.setItem('pta_gore',V9.gore);}catch(e){}msg('GORE: '+GORE_NAMES[V9.gore].toUpperCase(),'#f88',1.2);}
+function goreSplat(x,y,k){if(!V9.gore)return;const n=V9.gore===2?2:1;for(let i=0;i<n;i++){bloods.push({x:x+rr(-5,5)*k,y:y+rr(-5,5)*k,r:rr(5,9)*k*(V9.gore===2?1.4:1),a:R()*PI});}while(bloods.length>90)bloods.shift();
+  for(let i=0;i<(V9.gore===2?10:5);i++)addP(x,y,rr(-80,80),rr(-80,80),rr(.2,.45),V9.gore===2?3:2,'#b01010');}
+killPed=(o=>function(p,by){const n=bloods.length,was=p&&p.dead;const r=o.apply(this,arguments);if(!was&&p&&p.dead){if(V9.gore===0)bloods.length=Math.min(bloods.length,n);else if(V9.gore===2)goreSplat(p.x,p.y,1.3);}return r;})(killPed);
+// one melee hit on a chosen ped through the stock meleeAttack (keeps its knockback, KO, aggro, kill + rep logic)
+function swHit9(q,mul,rng){const w=WEAPONS[player.wp],d0=w.dmg,r0=w.range,all=peds;w.dmg=d0*mul;w.range=rng;peds=[q];const a0=player.a;player.a=Math.atan2(q.y-player.y,q.x-player.x);
+  try{meleeAttack();}finally{player.a=a0;w.dmg=d0;w.range=r0;const tmp=peds;peds=all;for(const x of tmp)if(x!==q&&!all.includes(x))all.push(x);}V9.stats.hits++;goreSplat(q.x,q.y,mul>1?1.2:.9);}
+function swSwing9(heavy){const p=player,w=WEAPONS[p.wp],rng=w.range+(heavy?7:0),arc=heavy?1.6:1.05,mul=heavy?1.8:1;
+  const tg=peds.filter(q=>!q.dead&&(q.lvl|0)===(p.lvl|0)&&Math.hypot(q.x-p.x,q.y-p.y)<rng+5&&Math.abs(angDiff(Math.atan2(q.y-p.y,q.x-p.x),p.a))<arc).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y)).slice(0,heavy?2:1);
+  for(const q of tg)swHit9(q,mul,rng+5);if(!tg.length){p.swingT=.18;sfx('swing',p.x,p.y);}
+  V9.sw.trail={t:0,T:heavy?.26:.16,a:p.a,arc,r:rng,heavy,x:p.x,y:p.y};p.shootT=heavy?w.rate*1.6:w.rate;V9.stats[heavy?'heavy':'quick']++;try{stMakeNoise(heavy?.25:.15);}catch(e){}}
+shootPlayer=(o=>function(x,y,a,car){const p=player;if(!car&&(p.wp===WI_KATANA||p.wp===WI_MACHETE||p.wp===WI_SAW))return;if(car&&p.wp>=7)return;return o.apply(this,arguments);})(shootPlayer);
+cycleWeapon=(o=>function(){const p=player,N_=WEAPONS.length;for(let i=1;i<=N_;i++){const n=(p.wp+i)%N_;if(p.ammo[n]>0){p.wp=n;return;}}})(cycleWeapon);
+function sawSnd9(){if(!AC)return;try{sNoise(.11,180+R()*60,.32,'lowpass');sTone(95,110,.1,.12,'sawtooth');}catch(e){}}
+function sawTick9(dt,x0,y0){const p=player,S_=V9.saw,held=!!(mouse.down||keys.Space)&&state==='play'&&!menu&&!phone.open;
+  S_.rev=p.wp===WI_SAW&&!p.inCar&&p.active&&held&&p.ammo[WI_SAW]>0&&!interior;if(!S_.rev)return;
+  p.x=x0+(p.x-x0)*.5;p.y=y0+(p.y-y0)*.5;p.ammo[WI_SAW]=Math.max(0,p.ammo[WI_SAW]-dt*6);if(p.ammo[WI_SAW]<=0){p.ammo[WI_SAW]=0;msg('CHAINSAW OUT OF FUEL','#fa0',1.4);}
+  S_.hum-=dt;if(S_.hum<=0){S_.hum=.1;sawSnd9();}V9.stats.sawT+=dt;
+  // very loud: gunfire-level witness/cop hearing every .6s, full stealth noise, everyone near flees
+  S_.heatT-=dt;if(S_.heatT<=0){S_.heatT=.6;try{SEVS.gunT=-99;sevGun(true,p.x,p.y);}catch(e){}for(const q of peds)if(!q.dead&&!q.cop&&!q.hostile&&Math.hypot(q.x-p.x,q.y-p.y)<300){q.state='flee';q.fx=p.x;q.fy=p.y;q.t=rr(4,7);}}
+  try{stMakeNoise(1);}catch(e){}
+  const bx=p.x+Math.cos(p.a)*12,by=p.y+Math.sin(p.a)*12;
+  for(const q of peds){if(q.dead||(q.lvl|0)!==(p.lvl|0)||Math.hypot(q.x-bx,q.y-by)>11)continue;const d=110*dt*(1+.2*stats.melee)*dmgMul();q.hp-=d;V9.stats.sawDmg+=d;q.state=q.cop||q.hostile?q.state:'flee';
+    if(V9.gore)for(let i=0;i<(V9.gore===2?3:1);i++)addP(q.x,q.y,Math.cos(p.a)*60+rr(-70,70),Math.sin(p.a)*60+rr(-70,70),rr(.2,.4),V9.gore===2?3:2,'#c01010');
+    if(V9.gore&&R()<dt*6)goreSplat(q.x,q.y,.8);if(q.hp<=0){killPed(q,true);V9.stats.sawKills++;}}}
+updatePlayer=(o=>function(dt){const p=player,x0=p.x,y0=p.y,S=V9.sw;const r=o.apply(this,arguments);
+  try{const held=!!(mouse.down||keys.Space)&&state==='play'&&!menu&&!phone.open&&!p.inCar;
+    if(p.wp===WI_KATANA||p.wp===WI_MACHETE){if(held){S.hold+=dt;}else if(S.was){if(p.shootT<=0)swSwing9(S.hold>.35);S.hold=0;}S.was=held;}else{S.hold=0;S.was=false;}
+    if(S.trail){S.trail.t+=dt;if(S.trail.t>S.trail.T)S.trail=null;}
+    sawTick9(dt,x0,y0);}catch(e){if(!V9.err){V9.err=String(e);console.error(e);}}return r;})(updatePlayer);
+// slash trail / heavy charge glow / chainsaw blade, in world after lighting
+function drawV9(){const p=player;if(state==='title'||interior)return;const t=V9.sw.trail;g.save();g.globalCompositeOperation='lighter';
+  if(t){const k=t.t/t.T,a0=t.a-t.arc,a1=t.a+t.arc,sw=a0+(a1-a0)*Math.min(1,k*1.6),c=Pj(p.x,p.y,.02),r=t.r*S*(t.heavy?1.05:1);g.strokeStyle='rgba(230,240,255,'+(.75*(1-k))+')';g.lineWidth=t.heavy?3:2;
+    g.beginPath();g.arc(c[0],c[1],r,a0,sw);g.stroke();g.strokeStyle='rgba(255,255,255,'+(.9*(1-k))+')';g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],r*.8,Math.max(a0,sw-.7),sw);g.stroke();}
+  if((p.wp===WI_KATANA||p.wp===WI_MACHETE)&&V9.sw.hold>.35&&!p.inCar){const c=Pj(p.x+Math.cos(p.a)*10,p.y+Math.sin(p.a)*10,.02);g.fillStyle='rgba(180,220,255,'+(.3+.2*Math.sin(gtime*30))+')';g.beginPath();g.arc(c[0],c[1],4,0,TAU);g.fill();}
+  if(p.wp===WI_SAW&&!p.inCar&&p.active){const j=V9.saw.rev?rr(-.6,.6):0,a=Pj(p.x+Math.cos(p.a)*6,p.y+Math.sin(p.a)*6,.02),b=Pj(p.x+Math.cos(p.a)*16+j,p.y+Math.sin(p.a)*16+j,.02);
+    g.globalCompositeOperation='source-over';g.strokeStyle='#e0a020';g.lineWidth=3;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.strokeStyle=V9.saw.rev?'#fff':'#bbb';g.lineWidth=1;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
+  g.restore();}
+dnLight=(o=>function(){o.apply(this,arguments);try{drawV9();}catch(e){if(!V9.err)V9.err='draw:'+e;}})(dnLight);
+// shops: swords at pawn shops (always stocked), chainsaw + fuel at gas stations
+function giveMelee9(wi){const p=player;if(p.ammo[wi]>0){if(typeof addSpare8==='function')addSpare8(wi);return;}p.ammo[wi]=Infinity;p.wp=wi;msg(WEAPONS[wi].name+' ACQUIRED  (TAP = CUT, HOLD = HEAVY SLASH)','#ff8',2.2);}
+const SW9_STOCK=[{id:'katana9',name:'Katana',price:450,tier:'SWORD',note:'Quiet. Tap = quick cut, hold + release = heavy slash (2 targets)',fn:()=>giveMelee9(WI_KATANA)},
+  {id:'machete9',name:'Machete',price:220,tier:'SWORD',note:'Quiet, fast. Tap = cut, hold = heavy slash',fn:()=>giveMelee9(WI_MACHETE)}];
+openPawn=(o=>function(){const n=ST_TOOLS.length;ST_TOOLS.push(...SW9_STOCK);try{return o.apply(this,arguments);}finally{ST_TOOLS.length=n;}})(openPawn);
+shopItems=(o=>function(q){const it=o.apply(this,arguments);if(q.type!=='gas')return it;const p=player,own=p.ammo[WI_SAW]>0||(p.owned&&p.owned[WI_SAW]);
+  const add=[{label:own?'Spare chainsaw':'Chainsaw (+100 fuel)',price:900,note:'Hold fire to rev. Shreds anything it touches. VERY loud - cops come fast',act:buy(900,()=>{if(own){if(typeof addSpare8==='function')addSpare8(WI_SAW);return;}p.ammo[WI_SAW]=100;p.owned=p.owned||[];p.owned[WI_SAW]=true;p.wp=WI_SAW;msg('CHAINSAW ACQUIRED - HOLD FIRE TO REV','#ff8',2);})},
+    {label:'Chainsaw fuel +100',price:40,dis:!own,why:'NO CHAINSAW YET',act:buy(40,()=>{p.ammo[WI_SAW]=(p.ammo[WI_SAW]|0)+100;msg('FUEL +100','#ff8',1.2);})}];
+  const li=it.findIndex(x=>x.label==='Leave counter');it.splice(li<0?it.length:li,0,...add);return it;})(shopItems);
+// Gore setting next to Rain effects (phone > CLOCK)
+phoneView=(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i=v.items.findIndex(it=>it.label==='Rain effects');
+  v.items.splice(i<0?v.items.length:i+1,0,{label:'Gore',sub:['No blood at all','Cartoon blood (default)','Big splats + spray'][V9.gore],right:GORE_NAMES[V9.gore].toUpperCase(),adj:d=>goreSet(V9.gore+d),act:()=>goreSet(V9.gore+1)});}return v;})(phoneView);
+window.PTA=window.PTA||{};PTA.melee={V9,swing:swSwing9,goreSet,WI:{katana:WI_KATANA,machete:WI_MACHETE,saw:WI_SAW}};
+loadGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.ammo&&s.ammo.length>7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);}catch(e){}while(player.ammo.length<WEAPONS.length)player.ammo.push(0);return r;})(loadGame);
 
 </script></body></html>
