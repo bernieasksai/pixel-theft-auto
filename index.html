@@ -1935,7 +1935,7 @@ function drawStatusBox(L){const p=player,hu=L.hu,f=L.f,x0=L.bx,y0=L.by,w=L.bw,ix
   ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle='rgba(0,0,0,'+DISP.hudA+')';uiRRect(ctx,x0,y0,w,L.bh,6*hu);ctx.fill();
   ctx.strokeStyle='rgba(255,210,58,'+Math.min(1,.45+DISP.hudA)+')';ctx.lineWidth=Math.max(1.5,2*hu);ctx.stroke();
   const ol=Math.max(2.5,3.2*hu);const wp=WEAPONS[p.wp];ctx.font='bold '+Math.round(f(18))+'px '+FONT;outline(wp.name,ix,y0+L.yName,'#fff',ol);
-  ctx.font='bold '+Math.round(f(13))+'px '+FONT;outline(wp.melee?'MELEE':(wp.saw?'FUEL  ':'AMMO  ')+Math.floor(p.ammo[p.wp]),ix,y0+L.yAmmo,'#e8e8e8',ol);
+  ctx.font='bold '+Math.round(f(13))+'px '+FONT;outline(wp.melee?'MELEE':(wp.saw?'FUEL  ':wp.thrown?'HAMMERS  ':'AMMO  ')+Math.floor(p.ammo[p.wp]),ix,y0+L.yAmmo,'#e8e8e8',ol);
   ctx.textAlign='right';outline('['+(p.wp+1)+'/'+WEAPONS.length+']',x0+w-10*hu,y0+L.yAmmo,'#aaa',ol*.8);ctx.textAlign='left';
   const lb=(x,y,ww,h,fr,col,bg,lbl,fs)=>{ctx.fillStyle=bg;ctx.fillRect(x,y,ww,h);ctx.fillStyle=col;ctx.fillRect(x,y,ww*clamp(fr,0,1),h);ctx.strokeStyle='rgba(0,0,0,.8)';ctx.lineWidth=Math.max(1,1.5*hu);ctx.strokeRect(x,y,ww,h);
     if(lbl){ctx.font='bold '+Math.round(fs)+'px '+FONT;ctx.textBaseline='middle';outline(lbl,x+5*hu,y+h/2+1,'#fff',Math.max(2,2.4*hu));ctx.textBaseline='top';}};
@@ -4090,11 +4090,42 @@ function v8tLate(){try{v8tPlace([['BEACH',202,60],['PIERS',70,174]],true);const 
         if(c<lo+T*.5||c>hi-T*.5||lampNear(sp))continue;o.door=d;o.spot=sp;V8T.log.push('door-slide:'+o.name+' '+off);break;}}
     V8T.log.push('late:'+o.name+(split?' split':'')+' '+Math.round((bd.x1-bd.x0)/T)+'x'+Math.round((bd.y1-bd.y0)/T)+(lampNear(o.spot)?' LAMP!':''));}}catch(e){V8T.log.push('err2:'+e);console.error(e);}}
 
+// v9h: hardware stores (placed before v6b so they get real storefronts + signs, like the v8t tackle shops).
+POI_DEF.hardware={label:'Hardware store',col:'#ff8a20',glyph:'W',names:['SAWGRASS SUPPLY']};
+SHOP5.hardware='store';ROB5.hardware=[180,480];
+GPS_DEST.push(['hardware','Hardware store']);
+const V9H={log:[],placed:[]};
+function v9hPlace(targets,relax,avoid){const cands=[];
+  for(const bd of buildings){if(bd.poi||bd.ship5||bd.garage||bd.rural||bd.h<(relax?.05:.09))continue;const tx0=bd.x0/T,tx1=bd.x1/T-1,ty0=bd.y0/T,ty1=bd.y1/T-1;
+    if(![tx0,tx1,ty0,ty1].every(Number.isInteger))continue;const mxT=Math.floor((bd.x0+bd.x1)/2/T),myT=Math.floor((bd.y0+bd.y1)/2/T),opts=[];const S1=t=>t===SIDE||relax&&t!==BLD&&t!==WATER&&t!==SEA,S2=t=>t===ROAD||relax&&(t===SIDE||t===DOCK||t===SAND);
+    if(S1(tileAt(mxT,ty0-1))&&S2(tileAt(mxT,ty0-2)))opts.push({side:0,door:{x:(mxT+.5)*T,y:bd.y0},spot:{x:(mxT+.5)*T,y:bd.y0-16},n:[0,-1]});
+    if(S1(tileAt(mxT,ty1+1))&&S2(tileAt(mxT,ty1+2)))opts.push({side:1,door:{x:(mxT+.5)*T,y:bd.y1},spot:{x:(mxT+.5)*T,y:bd.y1+16},n:[0,1]});
+    if(S1(tileAt(tx0-1,myT))&&S2(tileAt(tx0-2,myT)))opts.push({side:2,door:{x:bd.x0,y:(myT+.5)*T},spot:{x:bd.x0-16,y:(myT+.5)*T},n:[-1,0]});
+    if(S1(tileAt(tx1+1,myT))&&S2(tileAt(tx1+2,myT)))opts.push({side:3,door:{x:bd.x1,y:(myT+.5)*T},spot:{x:bd.x1+16,y:(myT+.5)*T},n:[1,0]});
+    if(!opts.length)continue;const cx=(bd.x0+bd.x1)/2,cy=(bd.y0+bd.y1)/2;if(avoid&&avoid.some(([ax,ay,r])=>Math.hypot(cx-ax*T,cy-ay*T)<r*T))continue;cands.push({bd,opts,cx,cy,dist:districtAt(cx,cy)});}
+  const okSpot=s=>atms.every(a=>Math.hypot(a.x-s.x,a.y-s.y)>40)&&pois.every(p=>Math.hypot(p.spot.x-s.x,p.spot.y-s.y)>60);
+  for(const [tn,tx,ty,name] of targets){const X=tx*T,Y=ty*T;
+    const pool=cands.filter(c=>!c.bd.poi&&V9H.placed.every(p=>Math.hypot(p.door.x-c.cx,p.door.y-c.cy)>900)).map(c=>({c,d:Math.hypot(c.cx-X,c.cy-Y)})).sort((a,b)=>a.d-b.d).slice(0,6);
+    let ch=null,op=null;for(const e of pool){if(e.d>30*T)break;const oo=e.c.opts.filter(o=>okSpot(o.spot));if(!oo.length)continue;ch=e.c;op=oo[0];break;}
+    if(!ch){V9H.log.push('nospot:'+tn);continue;}
+    const o={type:'hardware',name,bd:ch.bd,side:op.side,door:op.door,spot:op.spot,n:op.n,empty:0,id:pois.length,v5:true,v9h:true,area:tn};
+    ch.bd.poi=o;ch.bd.heli=false;ch.bd.det=[];pois.push(o);V9H.placed.push(o);V9H.log.push(name+'@'+tn+'/'+(DISTRICTS[ch.dist]||{}).name+' '+Math.round(o.door.x/T)+','+Math.round(o.door.y/T));}}
+try{v9hPlace([['INDUSTRIAL',30,92,'SAWGRASS SUPPLY'],['OLD TOWN',92,30,'HAMMER TIME TOOLS'],['RIVERSIDE',92,92,'NAILED IT!']]);v9hPlace([["DOCKS",105,158,"MIAMI VISE"]],true,[[70,174,22]]);/* keep clear of the pier tackle shop site */}catch(e){V9H.log.push('err:'+e);console.error(e);}
+v5Room=(o=>function(q){if(q.type!=='hardware')return o(q);
+  const r={poi:q,type:'hardware',w:340,h:220,props:[],npcs:[],spots:[],deco:[],fx:[],tracers:[],floor:['#e2dccf','#d4cdbd'],wall:'#7a4a20',rob:null,alarmed:false,clerkDead:false};
+  const P_=(x,y,w,h,kind,c,solid)=>r.props.push({x,y,w,h,kind,c,solid:solid!==false});
+  P_(110,38,130,16,'counter','#8a6a40');P_(200,40,14,9,'register','#888',false);r.clerk=npc(175,26,'clerk',{shirt:'#e07a20'});r.npcs.push(r.clerk);
+  r.spots.push({x:175,y:72,r:26,key:'E',label:'Tools, chainsaws + fuel',act:()=>openShop(q),cond:()=>!r.rob&&!r.clerkDead&&!r.clerk.hostile});
+  r.spots.push({x:175,y:72,r:26,key:'R',label:()=>r.clerkDead?'Loot the register':'Rob the place'+(player.wp===0?' (need a weapon)':''),act:()=>startRobbery(r),cond:()=>!r.rob&&q.empty<gtime});
+  for(const y of[100,150])for(const x of[30,190])P_(x,y,120,14,'shelf','#8a7a5a');P_(318,60,14,130,'shelf','#6a5030');P_(8,60,12,110,'shelf','#6a5030');
+  r.deco.push({kind:'neon',x:90,c:'#ff8a20',text:'HARDWARE'},{kind:'poster',x:270,c:'#fc3',text:'CHAINSAWS'});
+  r.door={x:r.w/2,y:r.h-4};r.spots.push({x:r.w/2,y:r.h-12,r:18,key:'E',label:'Exit to the street',act:exitInterior});return r;})(v5Room);
+
 // v6b: realistic shop footprints.  A storefront (burger joint, pizza, bodega...) used to take a whole building, often a whole 8x8 block.
 // Now the shop gets a storefront-sized box on the street side and the rest of its block becomes other buildings (taller offices /
 // apartments, sometimes a little alley).  Bodegas are a low side shop on the ground floor of a bigger building.
 // Pure data pass at load time: buildings stay axis-aligned rectangles on the tile grid, so collision / rendering cost is unchanged.
-const BL8={small:['burger','pizza','taco','diner','cuban','seafood','video','bodega','laundry','pharm','gun','clothing','grocery','pawn','tackle'],
+const BL8={small:['burger','pizza','taco','diner','cuban','seafood','video','bodega','laundry','pharm','gun','clothing','grocery','pawn','tackle','hardware'],
   annex:['bodega'],stats:{split:0,pieces:0,alleys:0,annex:0,skipped:0},log:[],shopPal:['#c8b8a0','#d0c0a8','#b8a890','#c0b0a0','#a8b8c0','#c8c0b0']};
 function blMini(tx,ty,rgb){try{const m=mini.getContext('2d');m.fillStyle='rgb('+rgb.join(',')+')';m.fillRect(tx,ty,1,1);}catch(e){}}
 function blSetTile(tx,ty,t){map[ty*N+tx]=t;const C={0:[150,150,150],1:[95,95,95],2:[44,48,58],3:[45,100,40],5:[80,80,84],6:[70,68,66]};if(C[t])blMini(tx,ty,C[t]);}
@@ -4140,7 +4171,7 @@ function blSplit(o,rnd){const bd=o.bd;if(!bd||bd.nk||bd.garage||bd.rural||bd.shi
   for(let ty=S.y;ty<S.y+S.h;ty++)for(let tx=S.x;tx<S.x+S.w;tx++)blMini(tx,ty,annex?[96,84,70]:[78,74,90]);
   BL8.stats.split++;BL8.stats.pieces+=pieces.length;if(annex)BL8.stats.annex++;BL8.log.push([o.type,o.name,F+'x'+Dp,'->',S.w+'x'+S.h,pieces.length]);return true;}
 function tilesOf(r){const a=[];for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)a.push([x,y]);return a;}
-(function blRun(){try{const rnd=mulberry32(6060);for(const o of pois.slice()){if(!BL8.small.includes(o.type))continue;if(!blSplit(o,rnd))BL8.stats.skipped++;}
+(function blRun(){try{const rnd=mulberry32(6060);const _po=pois.slice().filter(o=>o.type!=="hardware").concat(pois.filter(o=>o.type==="hardware"));for(const o of _po){if(!BL8.small.includes(o.type))continue;if(!blSplit(o,o.type==="hardware"?(rnd.hw||(rnd.hw=mulberry32(6061))):rnd))BL8.stats.skipped++;}
   if(typeof chunkCache!=='undefined')chunkCache.clear();}catch(e){console.error('v6b split',e);}})();
 
 // ======================================================================
@@ -6311,7 +6342,7 @@ const ATT8=[
   {id:'cfull',slot:'muzzle',name:'Full choke',short:'FULL',price:250,req:1,fits:[5],fx:{spread:.5,life:1.15},desc:'Tight shotgun pattern: hits further out'},
   {id:'cwide',slot:'muzzle',name:'Spreader choke',short:'WIDE',price:200,req:1,fits:[5],fx:{spread:1.5,pel:2,dmg:.85},desc:'Wide shotgun pattern: +2 pellets, hard to miss up close'},
   {id:'scope',slot:'optic',name:'Scope',short:'SCOPE',price:600,req:3,fits:[3,6],fx:{spread:.45,life:1.45,spd:1.15},desc:'Long range + pinpoint accuracy (range +45%)'},
-  {id:'laser',slot:'rail',name:'Laser sight',short:'LASER',price:350,req:1,fits:[3,4,5,6,7,8,9],fx:{spread:.7},desc:'Red laser shows exactly where you aim. Accuracy +30%'}];
+  {id:'laser',slot:'rail',name:'Laser sight',short:'LASER',price:350,req:1,fits:[3,4,5,6],fx:{spread:.7},desc:'Red laser shows exactly where you aim. Accuracy +30%'}];
 const ATT8_BY={};ATT8.forEach(a=>ATT8_BY[a.id]=a);const SLOTS8=['muzzle','optic','rail'],ATT8_CAP=4;
 function attOn8(wi){const a=I8().att[wi];return a&&typeof a==='object'?a:(I8().att[wi]={});}
 function attList8(wi){const a=attOn8(wi),r=[];for(const s of SLOTS8)if(a[s]&&ATT8_BY[a[s]])r.push(ATT8_BY[a[s]]);return r;}
@@ -6329,7 +6360,7 @@ function attBuy8(id){const d=ATT8_BY[id],s=I8();if((s.own[id]|0)>=ATT8_CAP){msg(
   msg(d.name.toUpperCase()+' BOUGHT'+(on!=null?' - FITTED TO THE '+WEAPONS[on].name:' - IN YOUR INVENTORY ('+KL('bag')+')'),'#8cf',2.2);}
 function attFx8(wi){const fx={dmg:1,spread:1,life:1,spd:1,pel:0,quiet:0,laser:0};for(const d of attList8(wi)){const f=d.fx;if(f.dmg)fx.dmg*=f.dmg;if(f.spread)fx.spread*=f.spread;if(f.life)fx.life*=f.life;if(f.spd)fx.spd*=f.spd;if(f.pel)fx.pel+=f.pel;if(f.quiet)fx.quiet=1;if(d.id==='laser')fx.laser=1;}return fx;}
 // ---------------------------------------------------------------- spare guns
-const SPARE8={7:{w:1.5,val:330,shop:240},8:{w:1,val:150,shop:110},9:{w:5,val:900,shop:650},3:{w:1.2,val:120,shop:90},4:{w:2.5,val:360,shop:270},5:{w:3.5,val:510,shop:380},6:{w:4.5,val:960,shop:720}},SPARE8_CAP=3,SPARE8_TOT=6;
+const SPARE8={10:{w:2,val:70,shop:45},7:{w:1.5,val:330,shop:240},8:{w:1,val:150,shop:110},9:{w:5,val:900,shop:650},3:{w:1.2,val:120,shop:90},4:{w:2.5,val:360,shop:270},5:{w:3.5,val:510,shop:380},6:{w:4.5,val:960,shop:720}},SPARE8_CAP=3,SPARE8_TOT=6;
 const PICK8={pistol:3,smg:4,shotgun:5,rifle:6};
 const spares8=wi=>player.inv.filter(x=>x.k==='gun'&&(wi==null||x.wi===wi));
 function addSpare8(wi,src){const S=SPARE8[wi];if(!S)return false;const nm=WEAPONS[wi].name;
@@ -6418,7 +6449,7 @@ shopItems=(o=>function(q){if(q.type==='tackle')return tackleItems8(q);const it=o
   const L=level(),add=[],p=player;add.push({label:'\u2014 ATTACHMENTS \u2014',dis:true,why:'FITTED TO YOUR GUN RIGHT AWAY. SWAP THEM IN THE INVENTORY ('+KL('bag')+')'});
   for(const d of ATT8){const n=I8().own[d.id]|0,fits=d.fits.map(i=>WEAPONS[i].name).join(', ');
     add.push({label:d.name+(n?'  (have '+n+')':''),price:d.price,req:d.req,note:d.desc+'.  Fits: '+fits,dis:L<d.req||n>=ATT8_CAP,why:n>=ATT8_CAP?'YOU HAVE ENOUGH OF THOSE':'REQUIRES REP LEVEL '+d.req,act:buy(d.price,()=>attBuy8(d.id),d.req)});}
-  const sp=[3,4,5,6,7,8,9].filter(wi=>spares8(wi).length);if(sp.length){add.push({label:'\u2014 SELL SPARE GUNS \u2014',dis:true,why:'SPARES COME FROM PICKING UP GUNS YOU ALREADY OWN'});
+  const sp=[3,4,5,6,7,8,9,10].filter(wi=>spares8(wi).length);if(sp.length){add.push({label:'\u2014 SELL SPARE GUNS \u2014',dis:true,why:'SPARES COME FROM PICKING UP GUNS YOU ALREADY OWN'});
     for(const wi of sp)add.push({label:'Sell spare '+WEAPONS[wi].name+'  (x'+spares8(wi).length+')',right:'+$'+SPARE8[wi].shop,note:'The counter pays $'+SPARE8[wi].shop+' each, no questions asked',act:()=>sellSpare8(wi)});}
   const li=it.findIndex(x=>x.label==='Leave counter');it.splice(li<0?it.length:li,0,...add);return it;})(shopItems);
 // ---------------------------------------------------------------- inventory screen
@@ -6434,11 +6465,11 @@ function rows8(){const p=player,tab=TABS8[INV8.tab][0],R_=[];
   if(tab==='weapons'){for(let i=0;i<WEAPONS.length;i++){if(!own8(i))continue;const w=WEAPONS[i],eq=p.wp===i,at=attList8(i),acts=[];
       if(!eq)acts.push({l:'EQUIP',fn:()=>{p.wp=i;msg(w.name,'#ff8',1);sfx('pick');}});
       if(!w.melee)for(const d of ATT8){if(!d.fits.includes(i))continue;if(attHas8(i,d.id))acts.push({l:'REMOVE '+d.short,fn:()=>detach8(i,d.id)});else if(attFree8(d.id)>0)acts.push({l:'ATTACH '+d.short,fn:()=>attach8(i,d.id)});}
-      R_.push({ic:['gun',i],name:w.name,sub:w.melee?'Melee'+(i===0?'':w.sword?'  -  kept if busted':'  -  always with you'):i===9?'FUEL '+Math.floor(p.ammo[i])+'   -  taken if busted':'AMMO '+Math.floor(p.ammo[i])+(i===9?'':at.length?'   +  '+at.map(d=>d.name).join(', '):'   -  no attachments'),
+      R_.push({ic:['gun',i],name:w.name,sub:w.melee?'Melee'+(i===0?'':w.crow?'  -  pries car + house locks faster':w.sword?'  -  kept if busted':'  -  always with you'):i===11?'HAMMERS x'+Math.floor(p.ammo[i])+'   -  throw, then pick them back up':i===9?'FUEL '+Math.floor(p.ammo[i])+'   -  taken if busted':'AMMO '+Math.floor(p.ammo[i])+(i===9||i===11?'':at.length?'   +  '+at.map(d=>d.name).join(', '):'   -  no attachments'),
         right:eq?'EQUIPPED':'',rcol:'#40e070',acts,info:w.melee?'Melee weapon.':'Damage '+w.dmg+(w.pellets>1?' x'+w.pellets:'')+'   Fire rate '+(1/w.rate).toFixed(1)+'/s'+(at.length?'   Mods: '+at.map(d=>d.desc.split(':')[0]).join(' / '):'   Buy attachments at gun shops')});}
-    for(const wi of[3,4,5,6,7,8,9]){const n=spares8(wi).length;if(!n)continue;const S=SPARE8[wi];
+    for(const wi of[3,4,5,6,7,8,9,10]){const n=spares8(wi).length;if(!n)continue;const S=SPARE8[wi];
       R_.push({ic:['gun',wi,1],name:'SPARE '+wName8(wi)+'  x'+n,sub:'Sell: $'+S.shop+' each at gun shops, pawn shops pay too  -  '+S.w+' kg',right:'SELL',rcol:'#ffd23a',
-        acts:[{l:'GPS GUN SHOP',fn:()=>gps8('gun','Gun Shop')},{l:'GPS PAWN SHOP',fn:()=>gps8('pawn','Pawn Shop')},{l:'DROP ONE',fn:()=>{const it=spares8(wi)[0];if(it){p.inv.splice(p.inv.indexOf(it),1);msg('DROPPED A SPARE '+wName8(wi),'#ccc',1.2);}}}],
+        acts:[(wi===9||wi===8)?{l:'GPS HARDWARE',fn:()=>gps8('hardware','Hardware store')}:{l:'GPS GUN SHOP',fn:()=>gps8('gun','Gun Shop')},{l:'GPS PAWN SHOP',fn:()=>gps8('pawn','Pawn Shop')},{l:'DROP ONE',fn:()=>{const it=spares8(wi)[0];if(it){p.inv.splice(p.inv.indexOf(it),1);msg('DROPPED A SPARE '+wName8(wi),'#ccc',1.2);}}}],
         info:'Picked up a '+wName8(wi)+' you already had: you kept the ammo AND the gun. Max '+SPARE8_CAP+' per type, '+SPARE8_TOT+' total.'});}}
   else if(tab==='att'){for(const d of ATT8){const n=I8().own[d.id]|0,fr=attFree8(d.id),on=Object.keys(I8().att).filter(k=>attHas8(+k,d.id)).map(k=>wName8(+k));const acts=[];
       for(const wi of d.fits){if(!own8(wi))continue;if(attHas8(wi,d.id))acts.push({l:'OFF '+wName8(wi),fn:()=>detach8(wi,d.id)});else if(fr>0)acts.push({l:'ON '+wName8(wi),fn:()=>attach8(wi,d.id)});}
@@ -6446,7 +6477,7 @@ function rows8(){const p=player,tab=TABS8[INV8.tab][0],R_=[];
         right:n?(on.length?'FITTED':'IN BAG'):'',rcol:on.length?'#40e070':'#ccc',acts:n?acts:[{l:'GPS GUN SHOP',fn:()=>gps8('gun','Gun Shop')}],info:d.desc+'.  Fits: '+d.fits.map(wName8).join(', ')});}}
   else if(tab==='tools'){const T_=[['slimjim','Slim Jim','Quiet car lock picks','pawn'],['lockpick','Lockpick set','Cars + houses, 2x faster','pawn'],['bypass','Electronic bypass','Near-silent entry, kills house alarms','pawn'],
       ['cutter','Glass cutter','Cut glass instead of kicking doors','pawn'],['bag','Duffel bag','+6 kg carrying capacity','pawn']];
-    for(const [k,n,d,shop] of T_){const has=!!tools[k];R_.push({ic:['tool',k],name:n,dim:!has,sub:has?d:'Not owned  -  pawn shops',right:has?'OWNED':'',rcol:'#40e070',acts:has?[]:[{l:'GPS PAWN SHOP',fn:()=>gps8('pawn','Pawn Shop')}],info:d});}
+    for(const [k,n,d,shop] of T_){const has=!!tools[k];R_.push({ic:['tool',k],name:n,dim:!has,sub:has?d:'Not owned  -  '+(k==='bypass'?'pawn shops':'pawn + hardware stores'),right:has?'OWNED':'',rcol:'#40e070',acts:has?[]:[{l:'GPS PAWN SHOP',fn:()=>gps8('pawn','Pawn Shop')}].concat(k==='bypass'?[]:[{l:'GPS HARDWARE',fn:()=>gps8('hardware','Hardware store')}]),info:d});}
     R_.push({ic:['tool','armor'],name:'Body armor',sub:p.armor>0?'Armor '+Math.round(p.armor)+' / 100':'None  -  gun shops sell armor',right:p.armor>0?Math.round(p.armor)+'':'',rcol:'#8cf',dim:!(p.armor>0),acts:[],info:'Soaks up damage before your health.'});
     R_.push({ic:['tool','phone'],name:'Phone',sub:'GPS, bank, jobs, fishing log  ('+KL('phone')+')',right:'',acts:[{l:'OPEN PHONE',fn:()=>{closeInv8();openPhone('home');}}],info:'Your phone.'});}
   else if(tab==='cloth'){for(const c of CLOTH_CATS){const k=c.k,cur=p.outfit[k],own=wardSlot8(k),acts=[];
@@ -6478,6 +6509,8 @@ function icon8(ic,x,y,s){const c=ctx;c.save();c.translate(x+s/2,y+s/2);const k=s
     else if(i===2){c.rotate(-.6);R(-2,-3,18,6,'#d8d8e0');R(-14,-3.5,12,7,'#4a3020');}
     else if(i===7){c.rotate(-.7);R(-6,-2,26,4,'#e8eef8');R(-8,-4,3,8,'#c8a040');R(-18,-2.5,10,5,'#2a2a3a');}
     else if(i===8){c.rotate(-.7);c.fillStyle='#c8ccd4';c.beginPath();c.moveTo(-4,-3);c.lineTo(16,-5);c.lineTo(18,1);c.lineTo(-4,3);c.fill();R(-16,-2.5,12,5,'#5a3a1a');}
+    else if(i===10){c.rotate(-.7);R(-16,-2,30,4,'#c03020');c.fillStyle='#c03020';c.beginPath();c.arc(14,-5,4,Math.PI*.5,Math.PI*1.6,true);c.fill();R(-18,-1,4,5,'#c03020');}
+    else if(i===11){c.rotate(-.5);R(-2,-4,4,22,'#8a5a2a');R(-9,-12,18,8,'#b8bcc4');R(-9,-12,18,2,'#eef');}
     else if(i===9){R(-16,-7,16,13,'#e0a020');R(-14,-10,10,4,'#333');R(0,-3,18,6,'#bbb');R(0,-1,18,2,'#666');}
     else if(i===3){R(-12,-6,22,7,'#a8acb8');R(-12,1,7,11,'#8a8e9a');R(8,-5,3,2,'#c8ccd8');}
     else if(i===4){R(-14,-5,26,8,'#9a9eaa');R(-4,3,5,13,'#7a7e8a');R(-14,3,5,7,'#8a8e9a');}
@@ -6652,8 +6685,8 @@ const SW9_STOCK=[{id:'katana9',name:'Katana',price:450,tier:'SWORD',note:'Quiet.
   {id:'machete9',name:'Machete',price:220,tier:'SWORD',note:'Quiet, fast. Tap = cut, hold = heavy slash',fn:()=>giveMelee9(WI_MACHETE)}];
 openPawn=(o=>function(){const n=ST_TOOLS.length;ST_TOOLS.push(...SW9_STOCK);try{return o.apply(this,arguments);}finally{ST_TOOLS.length=n;}})(openPawn);
 shopItems=(o=>function(q){const it=o.apply(this,arguments);if(q.type!=='gas')return it;const p=player,own=p.ammo[WI_SAW]>0||(p.owned&&p.owned[WI_SAW]);
-  const add=[{label:own?'Spare chainsaw':'Chainsaw (+100 fuel)',price:900,note:'Hold fire to rev. Shreds anything it touches. VERY loud - cops come fast',act:buy(900,()=>{if(own){if(typeof addSpare8==='function')addSpare8(WI_SAW);return;}p.ammo[WI_SAW]=100;p.owned=p.owned||[];p.owned[WI_SAW]=true;p.wp=WI_SAW;msg('CHAINSAW ACQUIRED - HOLD FIRE TO REV','#ff8',2);})},
-    {label:'Chainsaw fuel +100',price:40,dis:!own,why:'NO CHAINSAW YET',act:buy(40,()=>{p.ammo[WI_SAW]=(p.ammo[WI_SAW]|0)+100;msg('FUEL +100','#ff8',1.2);})}];
+  const add=[
+    {label:'Chainsaw fuel +100',price:40,dis:!own,why:'NO CHAINSAW - BUY ONE AT A HARDWARE STORE',note:'Chainsaws are sold at hardware stores',act:buy(40,()=>{p.ammo[WI_SAW]=Math.floor(p.ammo[WI_SAW]||0)+100;msg('FUEL +100','#ff8',1.2);})}];
   const li=it.findIndex(x=>x.label==='Leave counter');it.splice(li<0?it.length:li,0,...add);return it;})(shopItems);
 // Gore setting next to Rain effects (phone > CLOCK)
 phoneView=(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i=v.items.findIndex(it=>it.label==='Rain effects');
@@ -6679,5 +6712,56 @@ respawn=(o=>function(){const r=o.apply(this,arguments);pad9();return r;})(respaw
 updatePlayer=(o=>function(){if(player.ammo&&player.ammo.length<WEAPONS.length)pad9();return o.apply(this,arguments);})(updatePlayer);
 loadGame=(o=>function(){const r=o.apply(this,arguments);pad9();return r;})(loadGame);
 PTA.melee.limbs=()=>V9.limbs;
+
+// v9hs: hardware store menu (chainsaw, fuel, machete, tools, sell spares). Gas stations keep fuel only (see v9m).
+function hwItems9(q){const p=player,it=[],own=p.ammo[WI_SAW]>0||!!(p.owned&&p.owned[WI_SAW]);
+  it.push({label:own?'Spare chainsaw':'Chainsaw (+100 fuel)',price:900,note:'Hold fire to rev. Shreds anything it touches. VERY loud - cops come fast',act:buy(900,()=>{if(own){if(typeof addSpare8==='function')addSpare8(WI_SAW);return;}p.ammo[WI_SAW]=100;p.owned=p.owned||[];p.owned[WI_SAW]=true;p.wp=WI_SAW;msg('CHAINSAW ACQUIRED - HOLD FIRE TO REV','#ff8',2);})});
+  it.push({label:'Chainsaw fuel +100',price:40,dis:!own,why:'NO CHAINSAW YET',note:'Gas stations sell fuel too',act:buy(40,()=>{p.ammo[WI_SAW]=Math.floor(p.ammo[WI_SAW]||0)+100;msg('FUEL +100','#ff8',1.2);})});
+  it.push({label:p.ammo[WI_MACHETE]>0?'Spare machete':'Machete',price:220,note:'Quiet, fast. Tap = cut, hold = heavy slash',act:buy(220,()=>giveMelee9(WI_MACHETE))});
+  for(const id of['slimjim','lockpick','cutter']){const t=ST_TOOLS.find(x=>x.id===id);if(!t)continue;const ok=!t.ok||t.ok();it.push({label:t.name,price:t.price,note:t.note,dis:!ok,why:tools[id]?'ALREADY OWNED':'ALREADY HAVE A BETTER ONE',act:buy(t.price,()=>{t.fn();msg(t.name.toUpperCase()+' BOUGHT','#ff8',1.4);})});}
+  const bag=PAWN_STOCK.find(x=>/Duffel/.test(x.name));if(bag)it.push({label:bag.name,price:bag.price,note:bag.note,dis:!!tools.bag,why:'ALREADY OWNED',act:buy(bag.price,()=>{bag.fn();msg('DUFFEL BAG BOUGHT','#ff8',1.4);})});
+  if(typeof spares8==='function')for(const wi of[WI_SAW,WI_MACHETE]){const n=spares8(wi).length;if(n)it.push({label:'Sell spare '+WEAPONS[wi].name.toLowerCase()+'  x'+n,right:'+$'+SPARE8[wi].shop,note:'Hardware stores buy back their own stock',act:()=>{sellSpare8(wi);openShop(q);}});}
+  it.push({label:'Leave counter',act:closeMenu});return it;}
+shopItems=(o=>function(q){if(q&&q.type==='hardware')return hwItems9(q);return o.apply(this,arguments);})(shopItems);
+PTA.hardware={V9H,items:hwItems9,stores:()=>V9H.placed.map(o=>({name:o.name,area:o.area,x:o.door.x,y:o.door.y,spot:o.spot,id:o.id}))};
+// fix (pre-existing since v4w): a few curb stalls sit inside a downtown building (tiles 21-23,26-31) -> parked cars spawned inside walls. Never park there.
+w4Park=(o=>function(st){const tx=Math.floor(st.x/T),ty=Math.floor(st.y/T);if(map[ty*N+tx]===BLD){st.occ=false;st.bad9=true;return null;}return o.apply(this,arguments);})(w4Park);
+
+// v9c: crowbar (melee + pries car/house locks faster, a bit louder) and throwable hammers (spin in flight, knock down, land as pickups).
+WEAPONS.push({name:'CROWBAR',melee:true,rate:.42,dmg:30,range:16,kd:.55,ko:true,spread:0,pellets:1,spd:0,snd:'swing',crow:1},
+  {name:'HAMMER',melee:false,rate:.45,dmg:45,spread:0,pellets:1,spd:0,snd:'swing',thrown:1});
+const WI_CROW=10,WI_HAM=11;
+const V9C={ham:[],pk:[],stats:{thrown:0,hits:0,kills:0,grabbed:0,pries:0}};
+const hasCrow9=()=>player.ammo[WI_CROW]>0;
+// crowbar pry: car + house locks ~45% faster (unless you already have the electronic bypass), a bit noisier
+stStartTask=(o=>function(kind,tg){const r=o.apply(this,arguments);const k=ST.task;if(k&&kind==='car'&&hasCrow9()&&!tools.bypass&&!k.crow){k.crow=true;k.dur*=.55;V9C.stats.pries++;msg('PRYING THE DOOR WITH THE CROWBAR...','#ff8',1.4);}return r;})(stStartTask);
+startPick=(o=>function(h){const r=o.apply(this,arguments);const k=player.pick;if(k&&k.o===h&&hasCrow9()&&!tools.bypass&&!k.crow){k.crow=true;k.dur*=.55;V9C.stats.pries++;msg('PRYING THE LOCK WITH THE CROWBAR...','#ff8',1.4);}return r;})(startPick);
+updatePick=(o=>function(dt){const k=player.pick;if(k&&k.crow&&state==='play'&&!interior)try{stMakeNoise(.12);}catch(e){}return o.apply(this,arguments);})(updatePick);
+function throwHammer9(a){const p=player;if(p.shootT>0||!(p.ammo[WI_HAM]>0))return;p.ammo[WI_HAM]--;p.shootT=WEAPONS[WI_HAM].rate;p.swingT=.18;
+  V9C.ham.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*330,vy:Math.sin(a)*330,t:0,spin:0,lvl:p.lvl|0});V9C.stats.thrown++;sfx('swing',p.x,p.y);try{stMakeNoise(.1);}catch(e){}
+  if(p.ammo[WI_HAM]<=0){msg('OUT OF HAMMERS - PICK THEM BACK UP','#fa0',1.4);autoWeapon();}}
+function landHam9(h){V9C.pk.push({x:h.x,y:h.y,a:h.spin,t:0});while(V9C.pk.length>30)V9C.pk.shift();}
+function tickHam9(dt){const p=player;
+  for(let i=V9C.ham.length-1;i>=0;i--){const h=V9C.ham[i];h.t+=dt;h.spin+=dt*22;const nx=h.x+h.vx*dt,ny=h.y+h.vy*dt;let done=false;
+    if(tileAt(Math.floor(nx/T),Math.floor(ny/T))===BLD){h.vx*=-.2;h.vy*=-.2;done=true;}else{h.x=nx;h.y=ny;}
+    if(!done)for(const q of peds){if(q.dead||(q.lvl|0)!==h.lvl)continue;if(Math.hypot(q.x-h.x,q.y-h.y)<9){const dm=WEAPONS[WI_HAM].dmg*dmgMul();q.hp-=dm;q.down=Math.max(q.down||0,1.6);q.x+=h.vx*.02;q.y+=h.vy*.02;
+      for(let k=0;k<4;k++)addP(q.x,q.y,rr(-40,40),rr(-40,40),.25,2,'#a01010');sfx('punch',q.x,q.y);V9C.stats.hits++;try{goreSplat(q.x,q.y,.8);}catch(e){}
+      if(q.hp<=0){killPed(q,true);V9C.stats.kills++;}try{sevMelee(q);}catch(e){}if(!q.dead&&!q.cop&&!q.hostile){if(q.brave||q.kind==='thug'){q.hostile=true;q.hostT=10;}else{q.state='flee';q.fx=p.x;q.fy=p.y;q.t=5;}}
+      h.x=q.x+rr(-6,6);h.y=q.y+rr(-6,6);done=true;break;}}
+    if(!done&&h.t>.75)done=true;if(done){V9C.ham.splice(i,1);landHam9(h);}}
+  for(let i=V9C.pk.length-1;i>=0;i--){const k=V9C.pk[i];k.t+=dt;if(k.t>90){V9C.pk.splice(i,1);continue;}
+    if(p.active&&!p.inCar&&!interior&&k.t>.3&&Math.hypot(p.x-k.x,p.y-k.y)<12){V9C.pk.splice(i,1);p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+1;V9C.stats.grabbed++;msg('HAMMER +1  ('+p.ammo[WI_HAM]+')','#ff8',1);sfx('pickup');}}}
+shootPlayer=(o=>function(x,y,a,car){const p=player;if(p.wp===WI_HAM){if(!car)throwHammer9(a);return;}return o.apply(this,arguments);})(shootPlayer);
+updatePlayer=(o=>function(dt){const r=o.apply(this,arguments);try{if(!interior)tickHam9(dt);}catch(e){if(!V9.err)V9.err='ham:'+e;}return r;})(updatePlayer);
+function drawHam9(x,y,a,al,fly){const c=Pj(x,y,.02),s=S*1.7;if(fly){g.save();g.globalAlpha=.35;g.strokeStyle="#fff";g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],6*s,a-1.2,a-.2);g.stroke();g.restore();}g.save();g.globalAlpha=al;g.translate(c[0],c[1]);g.rotate(a);g.fillStyle='#8a5a2a';g.fillRect(-1*s,-3.5*s,2*s,7*s);g.fillStyle='#b8bcc4';g.fillRect(-3*s,-4.5*s,6*s,2.4*s);g.fillStyle='#e8ecf0';g.fillRect(-3*s,-4.5*s,6*s,.8*s);g.restore();}
+drawV9=(o=>function(){o.apply(this,arguments);if(state==='title'||interior)return;try{for(const k of V9C.pk)drawHam9(k.x,k.y,k.a,k.t>80?Math.max(0,(90-k.t)/10):1);for(const h of V9C.ham)drawHam9(h.x,h.y,h.spin,1,true);}catch(e){if(!V9.err)V9.err='hamdraw:'+e;}})(drawV9);
+// buying: crowbar + hammers at hardware stores (pawn shops also stock a crowbar)
+function giveCrow9(){const p=player;if(p.ammo[WI_CROW]>0){if(typeof addSpare8==='function')addSpare8(WI_CROW);return;}p.ammo[WI_CROW]=Infinity;p.wp=WI_CROW;msg('CROWBAR ACQUIRED - PRIES CAR + HOUSE LOCKS FASTER','#ff8',2.2);}
+const CROW9_ITEMS=()=>{const p=player;return [{label:p.ammo[WI_CROW]>0?'Spare crowbar':'Crowbar',price:90,note:'Melee weapon. Carry it to pry car doors + house locks ~45% faster (a bit louder)',act:buy(90,giveCrow9)},
+  {label:'Hammers x5',price:45,note:'Throwable: aim + fire. Spins, knocks people down. Pick them back up. Have '+(p.ammo[WI_HAM]|0),act:buy(45,()=>{p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+5;if(p.wp===0)p.wp=WI_HAM;msg('HAMMERS x5  ('+p.ammo[WI_HAM]+')','#ff8',1.4);})},
+  {label:'Hammers x12',price:95,note:'Bulk box of throwing hammers',act:buy(95,()=>{p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+12;msg('HAMMERS x12  ('+p.ammo[WI_HAM]+')','#ff8',1.4);})}];};
+hwItems9=(o=>function(q){const it=o.apply(this,arguments);const i=it.findIndex(x=>/^Slim Jim/.test(x.label));it.splice(i<0?3:i,0,...CROW9_ITEMS());return it;})(hwItems9);
+SW9_STOCK.push({id:'crow9',name:'Used crowbar',price:70,tier:'BREAK-IN',note:'Melee. Pries car + house locks faster',fn:giveCrow9});
+PTA.crow={V9C,throwHammer:throwHammer9,WI:{crow:WI_CROW,ham:WI_HAM}};
 
 </script></body></html>
