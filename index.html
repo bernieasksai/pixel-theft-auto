@@ -1935,8 +1935,8 @@ function drawStatusBox(L){const p=player,hu=L.hu,f=L.f,x0=L.bx,y0=L.by,w=L.bw,ix
   ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle='rgba(0,0,0,'+DISP.hudA+')';uiRRect(ctx,x0,y0,w,L.bh,6*hu);ctx.fill();
   ctx.strokeStyle='rgba(255,210,58,'+Math.min(1,.45+DISP.hudA)+')';ctx.lineWidth=Math.max(1.5,2*hu);ctx.stroke();
   const ol=Math.max(2.5,3.2*hu);const wp=WEAPONS[p.wp];ctx.font='bold '+Math.round(f(18))+'px '+FONT;outline(wp.name,ix,y0+L.yName,'#fff',ol);
-  ctx.font='bold '+Math.round(f(13))+'px '+FONT;outline(wp.melee?'MELEE':'AMMO  '+p.ammo[p.wp],ix,y0+L.yAmmo,'#e8e8e8',ol);
-  ctx.textAlign='right';outline('['+(p.wp+1)+'/7]',x0+w-10*hu,y0+L.yAmmo,'#aaa',ol*.8);ctx.textAlign='left';
+  ctx.font='bold '+Math.round(f(13))+'px '+FONT;outline(wp.melee?'MELEE':(wp.saw?'FUEL  ':'AMMO  ')+Math.floor(p.ammo[p.wp]),ix,y0+L.yAmmo,'#e8e8e8',ol);
+  ctx.textAlign='right';outline('['+(p.wp+1)+'/'+WEAPONS.length+']',x0+w-10*hu,y0+L.yAmmo,'#aaa',ol*.8);ctx.textAlign='left';
   const lb=(x,y,ww,h,fr,col,bg,lbl,fs)=>{ctx.fillStyle=bg;ctx.fillRect(x,y,ww,h);ctx.fillStyle=col;ctx.fillRect(x,y,ww*clamp(fr,0,1),h);ctx.strokeStyle='rgba(0,0,0,.8)';ctx.lineWidth=Math.max(1,1.5*hu);ctx.strokeRect(x,y,ww,h);
     if(lbl){ctx.font='bold '+Math.round(fs)+'px '+FONT;ctx.textBaseline='middle';outline(lbl,x+5*hu,y+h/2+1,'#fff',Math.max(2,2.4*hu));ctx.textBaseline='top';}};
   const hm=hpMax();lb(ix,y0+L.yHp,iw,L.hbH,p.hp/hm,p.hp>hm*.35?'#e02828':(Math.floor(gtime*5)%2?'#ff6060':'#901010'),'rgba(60,0,0,.85)','HEALTH '+Math.ceil(Math.max(0,p.hp))+'/'+hm,Math.min(f(10),L.hbH-2));
@@ -6434,7 +6434,7 @@ function rows8(){const p=player,tab=TABS8[INV8.tab][0],R_=[];
   if(tab==='weapons'){for(let i=0;i<WEAPONS.length;i++){if(!own8(i))continue;const w=WEAPONS[i],eq=p.wp===i,at=attList8(i),acts=[];
       if(!eq)acts.push({l:'EQUIP',fn:()=>{p.wp=i;msg(w.name,'#ff8',1);sfx('pick');}});
       if(!w.melee)for(const d of ATT8){if(!d.fits.includes(i))continue;if(attHas8(i,d.id))acts.push({l:'REMOVE '+d.short,fn:()=>detach8(i,d.id)});else if(attFree8(d.id)>0)acts.push({l:'ATTACH '+d.short,fn:()=>attach8(i,d.id)});}
-      R_.push({ic:['gun',i],name:w.name,sub:w.melee?'Melee'+(i===0?'':'  -  always with you'):'AMMO '+p.ammo[i]+(at.length?'   +  '+at.map(d=>d.name).join(', '):'   -  no attachments'),
+      R_.push({ic:['gun',i],name:w.name,sub:w.melee?'Melee'+(i===0?'':w.sword?'  -  kept if busted':'  -  always with you'):i===9?'FUEL '+Math.floor(p.ammo[i])+'   -  taken if busted':'AMMO '+Math.floor(p.ammo[i])+(i===9?'':at.length?'   +  '+at.map(d=>d.name).join(', '):'   -  no attachments'),
         right:eq?'EQUIPPED':'',rcol:'#40e070',acts,info:w.melee?'Melee weapon.':'Damage '+w.dmg+(w.pellets>1?' x'+w.pellets:'')+'   Fire rate '+(1/w.rate).toFixed(1)+'/s'+(at.length?'   Mods: '+at.map(d=>d.desc.split(':')[0]).join(' / '):'   Buy attachments at gun shops')});}
     for(const wi of[3,4,5,6,7,8,9]){const n=spares8(wi).length;if(!n)continue;const S=SPARE8[wi];
       R_.push({ic:['gun',wi,1],name:'SPARE '+wName8(wi)+'  x'+n,sub:'Sell: $'+S.shop+' each at gun shops, pawn shops pay too  -  '+S.w+' kg',right:'SELL',rcol:'#ffd23a',
@@ -6476,6 +6476,9 @@ function icon8(ic,x,y,s){const c=ctx;c.save();c.translate(x+s/2,y+s/2);const k=s
     if(i===0){c.fillStyle='#e0b090';c.beginPath();c.arc(0,2,11,0,TAU);c.fill();R(-11,-9,22,7,'#d09a78');}
     else if(i===1){c.rotate(-.6);R(-16,-2.5,32,5,'#b07a40');R(-18,-3.5,8,7,'#7a4a20');}
     else if(i===2){c.rotate(-.6);R(-2,-3,18,6,'#d8d8e0');R(-14,-3.5,12,7,'#4a3020');}
+    else if(i===7){c.rotate(-.7);R(-6,-2,26,4,'#e8eef8');R(-8,-4,3,8,'#c8a040');R(-18,-2.5,10,5,'#2a2a3a');}
+    else if(i===8){c.rotate(-.7);c.fillStyle='#c8ccd4';c.beginPath();c.moveTo(-4,-3);c.lineTo(16,-5);c.lineTo(18,1);c.lineTo(-4,3);c.fill();R(-16,-2.5,12,5,'#5a3a1a');}
+    else if(i===9){R(-16,-7,16,13,'#e0a020');R(-14,-10,10,4,'#333');R(0,-3,18,6,'#bbb');R(0,-1,18,2,'#666');}
     else if(i===3){R(-12,-6,22,7,'#a8acb8');R(-12,1,7,11,'#8a8e9a');R(8,-5,3,2,'#c8ccd8');}
     else if(i===4){R(-14,-5,26,8,'#9a9eaa');R(-4,3,5,13,'#7a7e8a');R(-14,3,5,7,'#8a8e9a');}
     else if(i===5){R(-18,-4,34,5,'#a0a4b0');R(-18,1,12,7,'#6a4a2a');R(2,1,8,3,'#5a3a1a');}
@@ -6607,7 +6610,7 @@ const GORE_NAMES=['Off','Light','Full'];
 function goreSet(v){V9.gore=(v+3)%3;try{localStorage.setItem('pta_gore',V9.gore);}catch(e){}msg('GORE: '+GORE_NAMES[V9.gore].toUpperCase(),'#f88',1.2);}
 function goreSplat(x,y,k){if(!V9.gore)return;const n=V9.gore===2?2:1;for(let i=0;i<n;i++){bloods.push({x:x+rr(-5,5)*k,y:y+rr(-5,5)*k,r:rr(5,9)*k*(V9.gore===2?1.4:1),a:R()*PI});}while(bloods.length>90)bloods.shift();
   for(let i=0;i<(V9.gore===2?10:5);i++)addP(x,y,rr(-80,80),rr(-80,80),rr(.2,.45),V9.gore===2?3:2,'#b01010');}
-killPed=(o=>function(p,by){const n=bloods.length,was=p&&p.dead;const r=o.apply(this,arguments);if(!was&&p&&p.dead){if(V9.gore===0)bloods.length=Math.min(bloods.length,n);else if(V9.gore===2)goreSplat(p.x,p.y,1.3);}return r;})(killPed);
+killPed=(o=>function(p,by){const n=bloods.length,was=p&&p.dead;const r=o.apply(this,arguments);if(!was&&p&&p.dead){if(V9.gore===0)bloods.length=Math.min(bloods.length,n);else if(V9.gore===2){goreSplat(p.x,p.y,1.3);if(by&&WEAPONS[player.wp]&&WEAPONS[player.wp].sword&&!player.inCar&&R()<.4)limb9(p);}}return r;})(killPed);
 // one melee hit on a chosen ped through the stock meleeAttack (keeps its knockback, KO, aggro, kill + rep logic)
 function swHit9(q,mul,rng){const w=WEAPONS[player.wp],d0=w.dmg,r0=w.range,all=peds;w.dmg=d0*mul;w.range=rng;peds=[q];const a0=player.a;player.a=Math.atan2(q.y-player.y,q.x-player.x);
   try{meleeAttack();}finally{player.a=a0;w.dmg=d0;w.range=r0;const tmp=peds;peds=all;for(const x of tmp)if(x!==q&&!all.includes(x))all.push(x);}V9.stats.hits++;goreSplat(q.x,q.y,mul>1?1.2:.9);}
@@ -6620,7 +6623,7 @@ cycleWeapon=(o=>function(){const p=player,N_=WEAPONS.length;for(let i=1;i<=N_;i+
 function sawSnd9(){if(!AC)return;try{sNoise(.11,180+R()*60,.32,'lowpass');sTone(95,110,.1,.12,'sawtooth');}catch(e){}}
 function sawTick9(dt,x0,y0){const p=player,S_=V9.saw,held=!!(mouse.down||keys.Space)&&state==='play'&&!menu&&!phone.open;
   S_.rev=p.wp===WI_SAW&&!p.inCar&&p.active&&held&&p.ammo[WI_SAW]>0&&!interior;if(!S_.rev)return;
-  p.x=x0+(p.x-x0)*.5;p.y=y0+(p.y-y0)*.5;p.ammo[WI_SAW]=Math.max(0,p.ammo[WI_SAW]-dt*6);if(p.ammo[WI_SAW]<=0){p.ammo[WI_SAW]=0;msg('CHAINSAW OUT OF FUEL','#fa0',1.4);}
+  p.x=x0+(p.x-x0)*.5;p.y=y0+(p.y-y0)*.5;S_.fa=(S_.fa||0)+dt*6;while(S_.fa>=1&&p.ammo[WI_SAW]>0){S_.fa-=1;p.ammo[WI_SAW]=Math.floor(p.ammo[WI_SAW])-1;}p.ammo[WI_SAW]=Math.max(0,Math.floor(p.ammo[WI_SAW]));if(p.ammo[WI_SAW]<=0){p.ammo[WI_SAW]=0;msg('CHAINSAW OUT OF FUEL','#fa0',1.4);}
   S_.hum-=dt;if(S_.hum<=0){S_.hum=.1;sawSnd9();}V9.stats.sawT+=dt;
   // very loud: gunfire-level witness/cop hearing every .6s, full stealth noise, everyone near flees
   S_.heatT-=dt;if(S_.heatT<=0){S_.heatT=.6;try{SEVS.gunT=-99;sevGun(true,p.x,p.y);}catch(e){}for(const q of peds)if(!q.dead&&!q.cop&&!q.hostile&&Math.hypot(q.x-p.x,q.y-p.y)<300){q.state='flee';q.fx=p.x;q.fy=p.y;q.t=rr(4,7);}}
@@ -6635,7 +6638,7 @@ updatePlayer=(o=>function(dt){const p=player,x0=p.x,y0=p.y,S=V9.sw;const r=o.app
     if(S.trail){S.trail.t+=dt;if(S.trail.t>S.trail.T)S.trail=null;}
     sawTick9(dt,x0,y0);}catch(e){if(!V9.err){V9.err=String(e);console.error(e);}}return r;})(updatePlayer);
 // slash trail / heavy charge glow / chainsaw blade, in world after lighting
-function drawV9(){const p=player;if(state==='title'||interior)return;const t=V9.sw.trail;g.save();g.globalCompositeOperation='lighter';
+function drawV9(){const p=player;if(state==='title'||interior)return;if(V9.limbs&&V9.limbs.length)drawLimbs9();const t=V9.sw.trail;g.save();g.globalCompositeOperation='lighter';
   if(t){const k=t.t/t.T,a0=t.a-t.arc,a1=t.a+t.arc,sw=a0+(a1-a0)*Math.min(1,k*1.6),c=Pj(p.x,p.y,.02),r=t.r*S*(t.heavy?1.05:1);g.strokeStyle='rgba(230,240,255,'+(.75*(1-k))+')';g.lineWidth=t.heavy?3:2;
     g.beginPath();g.arc(c[0],c[1],r,a0,sw);g.stroke();g.strokeStyle='rgba(255,255,255,'+(.9*(1-k))+')';g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],r*.8,Math.max(a0,sw-.7),sw);g.stroke();}
   if((p.wp===WI_KATANA||p.wp===WI_MACHETE)&&V9.sw.hold>.35&&!p.inCar){const c=Pj(p.x+Math.cos(p.a)*10,p.y+Math.sin(p.a)*10,.02);g.fillStyle='rgba(180,220,255,'+(.3+.2*Math.sin(gtime*30))+')';g.beginPath();g.arc(c[0],c[1],4,0,TAU);g.fill();}
@@ -6657,5 +6660,24 @@ phoneView=(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i
   v.items.splice(i<0?v.items.length:i+1,0,{label:'Gore',sub:['No blood at all','Cartoon blood (default)','Big splats + spray'][V9.gore],right:GORE_NAMES[V9.gore].toUpperCase(),adj:d=>goreSet(V9.gore+d),act:()=>goreSet(V9.gore+1)});}return v;})(phoneView);
 window.PTA=window.PTA||{};PTA.melee={V9,swing:swSwing9,goreSet,WI:{katana:WI_KATANA,machete:WI_MACHETE,saw:WI_SAW}};
 loadGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.ammo&&s.ammo.length>7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);}catch(e){}while(player.ammo.length<WEAPONS.length)player.ammo.push(0);return r;})(loadGame);
+
+// v9 finish: integer fuel, bust/wasted rules, 10-slot ammo always, limb drops (Gore=Full, sword kills)
+V9.limbs=[];
+function limb9(q){const n=R()<.25?2:1;for(let i=0;i<n;i++){const a=player.a+rr(-.9,.9),d=rr(6,13);V9.limbs.push({q,x:q.x+Math.cos(a)*d,y:q.y+Math.sin(a)*d,a:R()*TAU,c:R()<.5?(q.skin||'#d9a066'):(q.shirt||'#557'),arm:R()<.6});}while(V9.limbs.length>24)V9.limbs.shift();}
+function drawLimbs9(){if(!V9.limbs.length)return;V9.limbs=V9.limbs.filter(l=>l.q&&l.q.dead&&peds.includes(l.q)&&(l.q.deadT||0)<40);if(!V9.gore){V9.limbs.length=0;return;}
+  g.save();for(const l of V9.limbs){const dT=l.q.deadT||0,al=dT>30?Math.max(0,1-(dT-30)/10):1;const c=Pj(l.x,l.y,.01),L=(l.arm?4:5)*S,w=Math.max(1,1.6*S);g.globalAlpha=al;
+    g.save();g.translate(c[0],c[1]);g.rotate(l.a);g.fillStyle=l.c;g.fillRect(-L/2,-w/2,L,w);g.fillStyle='#b01818';g.fillRect(L/2-w*.8,-w/2,w*.9,w);g.fillStyle=l.arm?(l.q.skin||'#d9a066'):'#2a2a2a';g.fillRect(-L/2-w*.4,-w*.6,w*.9,w*1.2);g.restore();}
+  g.restore();}
+function pad9(){const a=player.ammo;if(!a)return;while(a.length<WEAPONS.length)a.push(0);if(a[WI_SAW]%1)a[WI_SAW]=Math.floor(a[WI_SAW]);}
+// Busted: game confiscates ammo weapons (guns) but keeps melee (bat/knife). Swords = melee -> kept. Chainsaw = fuel-fed -> confiscated (fuel too).
+busted=(o=>function(){if(state!=='play')return o.apply(this,arguments);const k=player.ammo.slice();const r=o.apply(this,arguments);
+  if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=WEAPONS[i].melee?k[i]||0:0;}pad9();
+  if(player.ammo[WI_SAW]<=0&&player.owned)player.owned[WI_SAW]=false;V9.saw.rev=false;try{saveGame();}catch(e){}return r;})(busted);
+// Wasted: game keeps all weapons; just make sure slots survive.
+wasted=(o=>function(){const k=player.ammo.slice();const r=o.apply(this,arguments);if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=k[i]||0;}pad9();V9.saw.rev=false;return r;})(wasted);
+respawn=(o=>function(){const r=o.apply(this,arguments);pad9();return r;})(respawn);
+updatePlayer=(o=>function(){if(player.ammo&&player.ammo.length<WEAPONS.length)pad9();return o.apply(this,arguments);})(updatePlayer);
+loadGame=(o=>function(){const r=o.apply(this,arguments);pad9();return r;})(loadGame);
+PTA.melee.limbs=()=>V9.limbs;
 
 </script></body></html>
