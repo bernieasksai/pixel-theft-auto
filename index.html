@@ -24,6 +24,7 @@ addEventListener('resize',resize); resize();
 
 // ---------- utils ----------
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+let _fxS=0x2545F491;const fxR=()=>{_fxS^=_fxS<<13;_fxS^=_fxS>>>17;_fxS^=_fxS<<5;return (_fxS>>>0)/4294967296;};
 const R=Math.random, rr=(a,b)=>a+R()*(b-a), ri=(a,b)=>Math.floor(a+R()*(b-a+1)), pick=a=>a[Math.floor(R()*a.length)];
 const angDiff=(a,b)=>{let d=(a-b)%TAU; if(d>PI)d-=TAU; if(d<-PI)d+=TAU; return d;};
 const DX=[1,0,-1,0], DY=[0,1,0,-1];
@@ -442,7 +443,7 @@ function drawBuildings(){const vis=[];
 function drawStarPath(c,x,y,r){c.beginPath();for(let i=0;i<10;i++){const a=-PI/2+i*PI/5,rad=i%2?r*.45:r;c.lineTo(x+Math.cos(a)*rad,y+Math.sin(a)*rad);}c.closePath();}
 function renderWorld(){
   g.setTransform(1,0,0,1,0,0);g.fillStyle='#0a0a0c';g.fillRect(0,0,LW,LH);
-  const sh=shakeA>.2?shakeA:0;camX=cam.x+(R()-.5)*sh;camY=cam.y+(R()-.5)*sh;
+  const sh=shakeA>.2?shakeA:0;camX=cam.x+(fxR()-.5)*sh;camY=cam.y+(fxR()-.5)*sh;
   const hw=LW/2/S,hh=LH/2/S;vx0=camX-hw;vx1=camX+hw;vy0=camY-hh;vy1=camY+hh;
   const nC=Math.ceil(WORLD/CHP),cx0=Math.max(0,Math.floor(vx0/CHP)),cx1=Math.min(nC-1,Math.floor(vx1/CHP)),cy0=Math.max(0,Math.floor(vy0/CHP)),cy1=Math.min(nC-1,Math.floor(vy1/CHP));
   for(let cy=cy0;cy<=cy1;cy++)for(let cx=cx0;cx<=cx1;cx++){const ch=getChunk(cx,cy),sx=Math.round(LW/2+(cx*CHP-camX)*S),ex=Math.round(LW/2+((cx+1)*CHP-camX)*S),sy=Math.round(LH/2+(cy*CHP-camY)*S),ey=Math.round(LH/2+((cy+1)*CHP-camY)*S);g.drawImage(ch,sx,sy,ex-sx,ey-sy);}
@@ -589,7 +590,7 @@ function fire(x,y,a,wi,owner,ignore,dm,sm){const w=WEAPONS[wi];dm=dm||1;if(sm===
   addP(x+Math.cos(a)*3,y+Math.sin(a)*3,0,0,.05,5,'#fff6a0',true);sfx(w.snd,x,y);
   let witness=false;for(const p of peds){if(p.dead)continue;const d=Math.hypot(p.x-x,p.y-y);if(d<260){witness=true;if(!p.cop&&!p.hostile&&p.kind!=='thug'&&p.kind!=='target'){p.state='flee';p.fx=x;p.fy=y;p.t=rr(3,6);}}}
   if(owner==='player')sevGun(witness,x,y);}
-function autoWeapon(){const p=player;for(const i of[6,4,5,3,1,2,0])if(p.ammo[i]>0){p.wp=i;return;}p.wp=0;}
+function autoWeapon(){const p=player;for(const i of[6,4,5,3,11,9,7,8,10,2,1,0])if(i<p.ammo.length&&i<WEAPONS.length&&p.ammo[i]>0){p.wp=i;return;}p.wp=0;}
 function shootPlayer(x,y,a,car){const p=player,w=WEAPONS[p.wp];
   if(w.melee){if(!car)meleeAttack();p.shootT=w.rate;return;}
   if(p.ammo[p.wp]<=0){autoWeapon();return;}
@@ -907,6 +908,7 @@ function drawInterior(){const r=interior;g.setTransform(1,0,0,1,0,0);g.fillStyle
   drawPed(player);
   g.strokeStyle='#fff6b0';g.lineWidth=1.2;g.beginPath();for(const t of r.tracers){g.moveTo(t.x1,t.y1);g.lineTo(t.x2,t.y2);}g.stroke();
   for(const f of r.fx){g.globalAlpha=clamp(f.t*2,0,1);g.fillStyle=f.c;g.fillRect(f.x-1.5,f.y-1.5,3,3);}g.globalAlpha=1;
+  if(typeof drawRoomV9==='function')try{drawRoomV9(r);}catch(e){}
   if(r.type==='strip'){g.globalCompositeOperation='lighter';for(let i=0;i<3;i++){const a=gtime*.8+i*2.1,x=200+Math.cos(a)*120,y=130+Math.sin(a*1.3)*80;const gr=g.createRadialGradient(x,y,0,x,y,60);
     gr.addColorStop(0,['rgba(255,60,200,.22)','rgba(60,200,255,.2)','rgba(255,220,60,.15)'][i]);gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(x-60,y-60,120,120);}g.globalCompositeOperation='source-over';}
   g.setTransform(1,0,0,1,0,0);if(player.hurtT>0){g.fillStyle='rgba(255,0,0,'+player.hurtT*.6+')';g.fillRect(0,0,LW,LH);}
@@ -1030,7 +1032,7 @@ function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(code==='KeyE'||code==='Enter'||code==='KeyF'){if(prompts.E)prompts.E.act();else if(player.inCar&&!interior)exitCar();return;}
   if(code==='KeyR'){if(prompts.R)prompts.R.act();return;}
   if(code==='KeyQ'||code==='Tab')cycleWeapon();
-  if(/^Digit[1-7]$/.test(code)){const i=+code[5]-1;if(player.ammo[i]>0)player.wp=i;}}
+  {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&player.ammo[i]>0)player.wp=i;}}
 function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.pausedT||0)+dt;return;}gtime+=dt;
   if(fade){fade.t+=dt;if(!fade.done&&fade.t>=.35){fade.done=true;const f=fade.mid;if(f)f();}if(fade&&fade.t>=.7+fade.hold)fade=null;return;}
   if(state==='pause')return;
@@ -1357,11 +1359,11 @@ function drawCamCones(){for(const c of cams){if(c.dead>0)continue;if(c.x+CAM.ran
     gr.addColorStop(0,red?'rgba(255,40,40,'+(fl?.42:.32)+')':'rgba(255,245,170,.32)');gr.addColorStop(1,red?'rgba(255,40,40,.08)':'rgba(255,245,170,.07)');
     g.fillStyle=gr;g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(const p of pts)g.lineTo(p[0],p[1]);g.closePath();g.fill();
     g.strokeStyle=red?'rgba(255,60,60,.7)':'rgba(255,245,170,.45)';g.lineWidth=1;g.beginPath();g.moveTo(c.x,c.y);g.lineTo(pts[1][0],pts[1][1]);g.moveTo(c.x,c.y);g.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);g.stroke();
-    if(c.flash>0)c.flash-=1/60;}}
+    }}
 function drawCamHeads(){for(const c of cams){if(!inView(c.x,c.y,30))continue;setWorld(0);g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.arc(c.x+2,c.y+2,3,0,TAU);g.fill();
     g.fillStyle='#555';g.beginPath();g.arc(c.x,c.y,2.5,0,TAU);g.fill();
     setWorld(.12);g.save();g.translate(c.x,c.y);g.scale(1.5,1.5);g.fillStyle='#777';g.fillRect(-1.5,-1.5,3,3);g.rotate(c.a);
-    if(c.dead>0){g.fillStyle='#333';g.fillRect(-3,-3,9,6);if(R()<.3)addP(c.x,c.y,rr(-20,20),rr(-40,-10),.3,1.5,'#ff0',true);}
+    if(c.dead>0){g.fillStyle='#333';g.fillRect(-3,-3,9,6);}
     else{g.fillStyle='#ddd';g.fillRect(-3,-3,10,6);g.fillStyle='#999';g.fillRect(-3,-3,10,1.5);g.fillStyle='#111';g.fillRect(6,-2,2,4);
       g.fillStyle=(c.sees||Math.floor(gtime*2+c.ph)%2)?'#ff2020':'#601010';g.fillRect(-1,-1,2,2);}
     g.restore();}setWorld(0);}
@@ -1664,7 +1666,7 @@ function openStash(o){const f=()=>{const it=[],p=player;
     for(const v of[100,500])it.push({label:'Stash $'+v+' cash',dis:p.money<v,why:'NOT ENOUGH CASH',act:()=>{p.money-=v;stash.cash+=v;sfx('cash');}});
     it.push({label:'Stash ALL cash',dis:p.money<=0,why:'NO CASH',act:()=>{stash.cash+=p.money;p.money=0;sfx('cash');}});
     it.push({label:'Take all stashed cash',dis:stash.cash<=0,why:'NO CASH IN THE STASH',right:'$'+stash.cash,act:()=>{addMoney(stash.cash);stash.cash=0;}});
-    for(let i=1;i<7;i++){const W_=WEAPONS[i];if(p.ammo[i]>0)it.push({label:'Stash '+W_.name+(W_.melee?'':' ('+p.ammo[i]+')'),act:()=>{stash.ammo[i]=W_.melee?Infinity:(stash.ammo[i]||0)+p.ammo[i];p.ammo[i]=0;if(p.wp===i)autoWeapon();}});
+    for(let i=1;i<WEAPONS.length;i++){const W_=WEAPONS[i];if(p.ammo[i]>0)it.push({label:'Stash '+W_.name+(W_.melee?'':' ('+p.ammo[i]+')'),act:()=>{stash.ammo[i]=W_.melee?Infinity:(stash.ammo[i]||0)+p.ammo[i];p.ammo[i]=0;if(p.wp===i)autoWeapon();}});
       if(stash.ammo[i]>0)it.push({label:'Take '+W_.name+(W_.melee?'':' ('+stash.ammo[i]+')'),act:()=>{p.ammo[i]=W_.melee?Infinity:p.ammo[i]+stash.ammo[i];stash.ammo[i]=0;p.owned=p.owned||[];p.owned[i]=true;}});}
     it.push({label:'Done',act:closeMenu});
     openMenu({title:'YOUR STASH',sub:'CASH $'+stash.cash+'   GOODS '+stash.items.length+'   WALLET $'+p.money,note:'The stash is safe when you get WASTED or BUSTED.',items:it,reopen:f});saveT=1;};f();}
@@ -1700,7 +1702,7 @@ function drawHUD3(){if(state==='title')return;const u=U,p=player;ctx.save();ctx.
 // ---------------- update / init / save ----------------
 function updateV3(dt){for(const x of player.inv)if(x.hotT>0)x.hotT-=dt;for(const x of stash.items)if(x.hotT>0)x.hotT-=dt;
   if(interior){if(interior.type==='house'&&state==='play')updateHouse(interior,dt);}else if(state==='play')updatePick(dt);}
-function initV3(){player.outfit=DEFAULT_OUTFIT();player.inv=[];player.pick=null;stash={cash:0,items:[],ammo:[0,0,0,0,0,0,0]};garages={};tools={lockpick:false,bag:false};wardrobe=new Set();addOutfitToWardrobe();
+function initV3(){player.outfit=DEFAULT_OUTFIT();player.inv=[];player.pick=null;stash={cash:0,items:[],ammo:WEAPONS.map(()=>0)};garages={};tools={lockpick:false,bag:false};wardrobe=new Set();addOutfitToWardrobe();
   for(const o of pois){if(o.type==='apt')o.owned=!!o.starter;if(o.type==='house'){o.unlockT=0;o.empty=0;o.visits=0;}if(o.type==='pawn')o.stock=null;}}
 function saveGame(){try{const o=player.outfit;localStorage.setItem(SAVE_KEY,JSON.stringify({v:3,money:player.money,bank,xp,skillPts,stats,career,ammo:player.ammo.map(a=>a===Infinity?-1:a),owned:player.owned||[],armor:Math.round(player.armor),
   outfit:{shirt:o.top.c,pants:o.pants.c,hat:o.hat?o.hat.c:null},outfit3:o,banklog,wardrobe:[...wardrobe],inv:player.inv,stash:{cash:stash.cash,items:stash.items,ammo:stash.ammo.map(a=>a===Infinity?-1:a)},
@@ -1709,7 +1711,7 @@ function loadGame(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null
   if(s.ammo&&s.ammo.length===7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);player.owned=s.owned||[];player.armor=s.armor||0;banklog=s.banklog||[];
   if(s.outfit3&&s.outfit3.top)player.outfit=s.outfit3;else if(s.outfit){const o=DEFAULT_OUTFIT();if(s.outfit.shirt)o.top.c=s.outfit.shirt;if(s.outfit.pants)o.pants.c=s.outfit.pants;if(s.outfit.hat)o.hat={t:'cap',c:s.outfit.hat};player.outfit=o;}
   wardrobe=new Set(s.wardrobe||[]);addOutfitToWardrobe();player.inv=Array.isArray(s.inv)?s.inv:[];
-  if(s.stash)stash={cash:s.stash.cash|0,items:s.stash.items||[],ammo:(s.stash.ammo||[0,0,0,0,0,0,0]).map(a=>a<0?Infinity:a)};
+  if(s.stash)stash={cash:s.stash.cash|0,items:s.stash.items||[],ammo:Array.from({length:Math.max(WEAPONS.length,(s.stash.ammo||[]).length)},(_,i)=>{const a=(s.stash.ammo||[])[i];return a==null?0:a<0?Infinity:a;})};
   garages=s.garages||{};tools=Object.assign({lockpick:false,bag:false},s.tools||{});if(s.apts)for(const o of pois)if(o.type==='apt'&&s.apts.includes(o.name))o.owned=true;
   return true;}catch(e){return false;}}
 player.outfit=DEFAULT_OUTFIT();player.inv=[];addOutfitToWardrobe();
@@ -2622,6 +2624,11 @@ window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescri
 //  physical keys are translated through the bindings here. Touch is untouched.
 // ======================================================================
 const KB_KEY='pta_keys';
+// weapon slot keys (v9p): 1-9, 0, minus, equals -> slots 1-12 (fists ... hammer)
+const WKEYS=[['Digit1','Numpad1'],['Digit2','Numpad2'],['Digit3','Numpad3'],['Digit4','Numpad4'],['Digit5','Numpad5'],['Digit6','Numpad6'],['Digit7','Numpad7'],
+  ['Digit8','Numpad8'],['Digit9','Numpad9'],['Digit0','Numpad0'],['Minus','NumpadSubtract'],['Equal','NumpadAdd']];
+const WKEY_NAMES=['fists','bat','knife','pistol','uzi','shotgun','rifle','katana','machete','chainsaw','crowbar','hammers'];
+const WKEY_IDX={};WKEYS.forEach((k,i)=>WKEY_IDX[k[0]]=i);
 const KB_ACTIONS=[
   {id:'up',label:'Up / accelerate',canon:'KeyW',def:['KeyW','ArrowUp']},
   {id:'down',label:'Down / reverse',canon:'KeyS',def:['KeyS','ArrowDown']},
@@ -2638,7 +2645,7 @@ const KB_ACTIONS=[
   {id:'bag',label:'Inventory (bag)',canon:'KeyI',def:['KeyI',null]},
   {id:'wnext',label:'Next weapon',canon:'KeyQ',def:['KeyQ','Tab']},
   {id:'wprev',label:'Previous weapon',canon:'WeapPrev',def:['KeyZ',null]},
-  ...[1,2,3,4,5,6,7].map(n=>({id:'w'+n,label:'Weapon '+n+(n===1?' (fists)':''),canon:'Digit'+n,def:['Digit'+n,'Numpad'+n]})),
+  ...WKEYS.map((k,i)=>({id:'w'+(i+1),label:'Weapon '+(i+1)+' ('+WKEY_NAMES[i]+')',canon:k[0],def:[k[0],k[1]]})),
   {id:'pause',label:'Pause',canon:'KeyP',def:['KeyP',null]},
   {id:'mute',label:'Mute sound',canon:'KeyM',def:['KeyM',null]}];
 const KB_BY={},KB_IDX={};KB_ACTIONS.forEach((a,i)=>{KB_BY[a.id]=a;KB_IDX[a.id]=i;});
@@ -2735,9 +2742,9 @@ phoneKey=(o=>function(code){
 function titleKeyLines(){const P=id=>KB.b[id][0],S=id=>KB.b[id][1],mv=['up','left','down','right'];
   const def=mv.every(id=>P(id)===KB_BY[id].def[0]),arr=mv.every(id=>S(id)===KB_BY[id].def[1]);
   const prim=def?'WASD':mv.map(id=>KN(P(id))).join(' '),sec=arr?'ARROWS':mv.some(S)?mv.map(id=>KN(S(id))).join(' '):'';
-  const two=id=>KN(P(id))+(S(id)?' / '+KN(S(id)):''),wdef=[1,2,3,4,5,6,7].every(n=>P('w'+n)==='Digit'+n);
+  const two=id=>KN(P(id))+(S(id)?' / '+KN(S(id)):''),wdef=WKEYS.every((k,i)=>P('w'+(i+1))===k[0]);
   return[[prim+(sec?' / '+sec:''),'Walk / Drive'],['MOUSE','Aim (click to attack)'],[two('attack'),'Attack on foot / Handbrake'],[two('sprint'),'Sprint / Nitro'],[two('interact'),'Interact: cars, doors, buy, pick locks'],[two('rob'),'Rob / mug / kick a door in'],
-    [KL('phone')+' / '+KL('bag'),'Phone / Inventory (stolen goods)'],[KL('wnext')+' / '+KL('wprev')+(wdef?' / 1-7':''),'Next / prev weapon'+(wdef?' (1 = fists)':'')],[KL('pause')+' / '+KL('mute'),'Pause / Mute'],['PHONE > SYSTEM','Controls: change your keys']];}
+    [KL('phone')+' / '+KL('bag'),'Phone / Inventory (stolen goods)'],[KL('wnext')+' / '+KL('wprev')+(wdef?' / 1-9, 0, -, =':''),'Next / prev weapon'+(wdef?' (1 = fists)':'')],[KL('pause')+' / '+KL('mute'),'Pause / Mute'],['PHONE > SYSTEM','Controls: change your keys']];}
 function hintBarText(){return KL('interact')+': interact   '+KL('rob')+': rob/mug   '+KL('phone')+': phone   '+KL('wnext')+': weapon   '+KL('sprint')+': sprint';}
 // prompt key badge (E / R slots show the bound key; long names get a wider badge)
 function kbBadge(k,u){const kk=KL(k==='R'?'rob':'interact'),f=ctx.font;ctx.font='bold '+Math.round((kk.length>2?10:16)*u)+'px '+FONT;const w=Math.max(22*u,ctx.measureText(kk).width+8*u);ctx.font=f;return{kk,w,ex:w-22*u,fs:'bold '+Math.round((kk.length>2?10:16)*u)+'px '+FONT};}
@@ -6607,7 +6614,7 @@ onPress=(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key
   if(code==='KeyI'&&(state==='play'||state==='pause')&&!menu&&!phone.open&&!fade){openInv8();return;}
   return o.apply(this,arguments);})(onPress);
 update=(o=>function(dt){if(INV8.open&&state==='play'){return;}return o.apply(this,arguments);})(update);
-render=(o=>function(){if(phone.open&&phone.app==='inv8'){phone.open=false;openInv8();}o.apply(this,arguments);
+render=(o=>function(){o.apply(this,arguments);
   try{if(state!=='title'){if(INV8.open)drawInv8();else{drawPauseInv8();drawGearChip8();}}}catch(e){if(!V8.err){V8.err='draw:'+e;console.error(e);}}})(render);
 function hit8(x,y){for(let i=INV8.rects.length-1;i>=0;i--){const r=INV8.rects[i];if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;}return null;}
 function tap8(x,y){if(!INV8.open){if(state==='pause'&&INV8.pauseBtn){const b=INV8.pauseBtn;if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){openInv8();return true;}}return false;}
@@ -6675,7 +6682,7 @@ function drawV9(){const p=player;if(state==='title'||interior)return;if(V9.limbs
   if(t){const k=t.t/t.T,a0=t.a-t.arc,a1=t.a+t.arc,sw=a0+(a1-a0)*Math.min(1,k*1.6),c=Pj(p.x,p.y,.02),r=t.r*S*(t.heavy?1.05:1);g.strokeStyle='rgba(230,240,255,'+(.75*(1-k))+')';g.lineWidth=t.heavy?3:2;
     g.beginPath();g.arc(c[0],c[1],r,a0,sw);g.stroke();g.strokeStyle='rgba(255,255,255,'+(.9*(1-k))+')';g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],r*.8,Math.max(a0,sw-.7),sw);g.stroke();}
   if((p.wp===WI_KATANA||p.wp===WI_MACHETE)&&V9.sw.hold>.35&&!p.inCar){const c=Pj(p.x+Math.cos(p.a)*10,p.y+Math.sin(p.a)*10,.02);g.fillStyle='rgba(180,220,255,'+(.3+.2*Math.sin(gtime*30))+')';g.beginPath();g.arc(c[0],c[1],4,0,TAU);g.fill();}
-  if(p.wp===WI_SAW&&!p.inCar&&p.active){const j=V9.saw.rev?rr(-.6,.6):0,a=Pj(p.x+Math.cos(p.a)*6,p.y+Math.sin(p.a)*6,.02),b=Pj(p.x+Math.cos(p.a)*16+j,p.y+Math.sin(p.a)*16+j,.02);
+  if(p.wp===WI_SAW&&!p.inCar&&p.active){const j=V9.saw.rev?(fxR()-.5)*1.2:0,a=Pj(p.x+Math.cos(p.a)*6,p.y+Math.sin(p.a)*6,.02),b=Pj(p.x+Math.cos(p.a)*16+j,p.y+Math.sin(p.a)*16+j,.02);
     g.globalCompositeOperation='source-over';g.strokeStyle='#e0a020';g.lineWidth=3;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.strokeStyle=V9.saw.rev?'#fff':'#bbb';g.lineWidth=1;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
   g.restore();}
 dnLight=(o=>function(){o.apply(this,arguments);try{drawV9();}catch(e){if(!V9.err)V9.err='draw:'+e;}})(dnLight);
@@ -6697,7 +6704,8 @@ loadGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(l
 // v9 finish: integer fuel, bust/wasted rules, 10-slot ammo always, limb drops (Gore=Full, sword kills)
 V9.limbs=[];
 function limb9(q){const n=R()<.25?2:1;for(let i=0;i<n;i++){const a=player.a+rr(-.9,.9),d=rr(6,13);V9.limbs.push({q,x:q.x+Math.cos(a)*d,y:q.y+Math.sin(a)*d,a:R()*TAU,c:R()<.5?(q.skin||'#d9a066'):(q.shirt||'#557'),arm:R()<.6});}while(V9.limbs.length>24)V9.limbs.shift();}
-function drawLimbs9(){if(!V9.limbs.length)return;V9.limbs=V9.limbs.filter(l=>l.q&&l.q.dead&&peds.includes(l.q)&&(l.q.deadT||0)<40);if(!V9.gore){V9.limbs.length=0;return;}
+function tickLimbs9(){if(!V9.limbs.length)return;V9.limbs=V9.limbs.filter(l=>l.q&&l.q.dead&&peds.includes(l.q)&&(l.q.deadT||0)<40);if(!V9.gore)V9.limbs.length=0;}
+function drawLimbs9(){if(!V9.limbs.length||!V9.gore)return;
   g.save();for(const l of V9.limbs){const dT=l.q.deadT||0,al=dT>30?Math.max(0,1-(dT-30)/10):1;const c=Pj(l.x,l.y,.01),L=(l.arm?4:5)*S,w=Math.max(1,1.6*S);g.globalAlpha=al;
     g.save();g.translate(c[0],c[1]);g.rotate(l.a);g.fillStyle=l.c;g.fillRect(-L/2,-w/2,L,w);g.fillStyle='#b01818';g.fillRect(L/2-w*.8,-w/2,w*.9,w);g.fillStyle=l.arm?(l.q.skin||'#d9a066'):'#2a2a2a';g.fillRect(-L/2-w*.4,-w*.6,w*.9,w*1.2);g.restore();}
   g.restore();}
@@ -6763,5 +6771,75 @@ const CROW9_ITEMS=()=>{const p=player;return [{label:p.ammo[WI_CROW]>0?'Spare cr
 hwItems9=(o=>function(q){const it=o.apply(this,arguments);const i=it.findIndex(x=>/^Slim Jim/.test(x.label));it.splice(i<0?3:i,0,...CROW9_ITEMS());return it;})(hwItems9);
 SW9_STOCK.push({id:'crow9',name:'Used crowbar',price:70,tier:'BREAK-IN',note:'Melee. Pries car + house locks faster',fn:giveCrow9});
 PTA.crow={V9C,throwHammer:throwHammer9,WI:{crow:WI_CROW,ham:WI_HAM}};
+
+// v9p (Phase 0 cleanup): indoor v9 weapons, all weapon slots reachable, and no game-state changes / gameplay RNG inside drawing.
+// ---- sim-side bits that used to live in render/draw (look unchanged) ----
+update=(o=>function(dt){
+  if(phone.open&&phone.app==='inv8'){phone.open=false;openInv8();}          // was in render (v8i)
+  if(state==='play'&&!interior)try{for(const c of cams){if(c.flash>0)c.flash-=dt;   // was decremented per drawn frame (v2g)
+      if(c.dead>0&&fxR()<.3*dt*60&&inView(c.x,c.y,30))addP(c.x,c.y,-20+fxR()*40,-40+fxR()*30,.3,1.5,'#ff0',true);}  // sparks: cosmetic RNG
+    tickLimbs9();}catch(e){if(!V9.err)V9.err='p0:'+e;}
+  return o.apply(this,arguments);})(update);
+// ---- indoor combat with the v9 weapons ----
+const IA9=interiorAttack;   // original indoor attack (damage, deaths, heat, clerk/guard reactions)
+const isV9W=wi=>wi===WI_KATANA||wi===WI_MACHETE||wi===WI_SAW||wi===WI_HAM;
+interiorAttack=(o=>function(){if(isV9W(player.wp))return;return o.apply(this,arguments);})(interiorAttack);
+const RM9_SKIP={dancer:1,patron:1,hostess:1,escort:1};
+function rmHit9(r,n,dmg,rng,quiet){const p=player,w=WEAPONS[p.wp],k={melee:w.melee,dmg:w.dmg,range:w.range,rate:w.rate},a0=p.a,st=p.shootT,npcs=r.npcs,s0=sfx;
+  w.melee=true;w.dmg=dmg;w.range=rng;p.a=Math.atan2(n.y-p.y,n.x-p.x);r.npcs=[n];if(quiet)sfx=()=>{};
+  try{IA9();}finally{sfx=s0;Object.assign(w,k);p.a=a0;p.shootT=st;const add=r.npcs;r.npcs=npcs;for(const x of add)if(x!==n&&!npcs.includes(x))npcs.push(x);}}
+function rmTargets9(r,rng,arc,max){const p=player;return r.npcs.filter(n=>!n.dead&&!RM9_SKIP[n.role]&&Math.hypot(n.x-p.x,n.y-p.y)<rng&&Math.abs(angDiff(Math.atan2(n.y-p.y,n.x-p.x),p.a))<arc)
+  .sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y)).slice(0,max);}
+function rmSwing9(r,heavy){const p=player,w=WEAPONS[p.wp],rng=w.range+(heavy?7:0),arc=heavy?1.6:1.05,mul=heavy?1.8:1;
+  const tg=rmTargets9(r,rng+8,arc,heavy?2:1);for(const n of tg){rmHit9(r,n,w.dmg*mul,rng+12,false);V9.stats.hits++;}if(!tg.length)sfx('swing');p.swingT=.18;
+  V9.sw.trail={t:0,T:heavy?.26:.16,a:p.a,arc,r:rng,heavy,x:p.x,y:p.y,room:true};p.shootT=heavy?w.rate*1.6:w.rate;V9.stats[heavy?'heavy':'quick']++;V9.stats.room=(V9.stats.room||0)+1;}
+function rmAlarm9(r){r.noise=100;if(!r.alarmed){r.alarmed=true;addHeat(30);for(const n of r.npcs)if(n.role==='guard'||n.role==='bouncer')n.hostile=true;}}
+function rmSaw9(r,dt,held){const p=player,S_=V9.saw;S_.rev=held&&p.ammo[WI_SAW]>0;if(!S_.rev)return false;
+  S_.fa=(S_.fa||0)+dt*6;while(S_.fa>=1&&p.ammo[WI_SAW]>0){S_.fa-=1;p.ammo[WI_SAW]=Math.floor(p.ammo[WI_SAW])-1;}p.ammo[WI_SAW]=Math.max(0,Math.floor(p.ammo[WI_SAW]));
+  if(p.ammo[WI_SAW]<=0){msg('CHAINSAW OUT OF FUEL','#fa0',1.4);S_.rev=false;}
+  S_.hum-=dt;if(S_.hum<=0){S_.hum=.1;try{sawSnd9();}catch(e){}}rmAlarm9(r);V9.stats.sawT+=dt;
+  S_.tick=(S_.tick||0)-dt;if(S_.tick<=0){S_.tick=.1;const hx=p.x+Math.cos(p.a)*12,hy=p.y+Math.sin(p.a)*12;
+    for(const n of r.npcs){if(n.dead||RM9_SKIP[n.role])continue;if(Math.hypot(n.x-hx,n.y-hy)<13){const was=n.dead;rmHit9(r,n,11,40,true);V9.stats.sawDmg+=11;V9.stats.room=(V9.stats.room||0)+1;
+      for(let i=0;i<3;i++)r.fx.push({x:n.x,y:n.y,vx:rr(-60,60),vy:rr(-60,60),t:.4,c:'#b01010'});if(!was&&n.dead)V9.stats.sawKills++;}}}
+  return true;}
+function rmThrow9(r){const p=player;if(p.shootT>0||!(p.ammo[WI_HAM]>0))return;p.ammo[WI_HAM]--;p.shootT=WEAPONS[WI_HAM].rate;p.swingT=.18;
+  (r.ham9=r.ham9||[]).push({x:p.x+Math.cos(p.a)*8,y:p.y+Math.sin(p.a)*8,vx:Math.cos(p.a)*330,vy:Math.sin(p.a)*330,t:0,spin:0});V9C.stats.thrown++;V9C.stats.room=(V9C.stats.room||0)+1;sfx('swing');
+  if(p.ammo[WI_HAM]<=0){msg('OUT OF HAMMERS - PICK THEM BACK UP','#fa0',1.4);autoWeapon();}}
+function rmSolid9(r,x,y){if(x<6||y<6||x>r.w-6||y>r.h-6)return true;for(const q of r.props)if(q.solid&&x>q.x&&x<q.x+q.w&&y>q.y&&y<q.y+q.h)return true;return false;}
+function rmHamTick9(r,dt){const p=player,H=r.ham9||[],K=(r.hamPk9=r.hamPk9||[]);
+  for(let i=H.length-1;i>=0;i--){const h=H[i];h.t+=dt;h.spin+=dt*22;const nx=h.x+h.vx*dt,ny=h.y+h.vy*dt;let done=false;
+    if(rmSolid9(r,nx,ny))done=true;else{h.x=nx;h.y=ny;}
+    if(!done)for(const n of r.npcs){if(n.dead||RM9_SKIP[n.role])continue;if(Math.hypot(n.x-h.x,n.y-h.y)<9){rmHit9(r,n,WEAPONS[WI_HAM].dmg,40,false);V9C.stats.hits++;if(n.dead)V9C.stats.kills++;
+      if(!n.dead&&!n.hostile&&n.role!=='guard'&&n.role!=='bouncer')n.handsUp=true;h.x=n.x+rr(-6,6);h.y=n.y+rr(-6,6);done=true;break;}}
+    if(!done&&h.t>.75)done=true;if(done){H.splice(i,1);K.push({x:clamp(h.x,10,r.w-10),y:clamp(h.y,10,r.h-10),a:h.spin,t:0});}}
+  for(let i=K.length-1;i>=0;i--){const k=K[i];k.t+=dt;if(k.t>.3&&Math.hypot(p.x-k.x,p.y-k.y)<12){K.splice(i,1);p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+1;V9C.stats.grabbed++;msg('HAMMER +1  ('+p.ammo[WI_HAM]+')','#ff8',1);sfx('pickup');}}}
+updateInterior=(o=>function(dt){const r=interior,p=player,x0=p.x,y0=p.y,S=V9.sw;const out=o.apply(this,arguments);
+  if(interior!==r||!r)return out;
+  try{const L=phone.open||menu,held=!L&&!!(mouse.down||keys.Space)&&state==='play';
+    if(p.wp===WI_KATANA||p.wp===WI_MACHETE){if(held)S.hold+=dt;else if(S.was){if(p.shootT<=0)rmSwing9(r,S.hold>.35);S.hold=0;}S.was=held;}else{S.hold=0;S.was=false;}
+    if(S.trail){S.trail.t+=dt;if(S.trail.t>S.trail.T)S.trail=null;}
+    if(p.wp===WI_SAW){if(rmSaw9(r,dt,held)){p.x=x0+(p.x-x0)*.5;p.y=y0+(p.y-y0)*.5;}}else V9.saw.rev=false;
+    if(p.wp===WI_HAM&&held)rmThrow9(r);
+    rmHamTick9(r,dt);}catch(e){if(!V9.err){V9.err='room:'+e;console.error(e);}}return out;})(updateInterior);
+// leaving a room: you scoop up the hammers you threw in there
+exitInterior=(o=>function(){const r=interior;if(r){const n=(r.ham9||[]).length+(r.hamPk9||[]).length;if(n){player.ammo[WI_HAM]=(player.ammo[WI_HAM]|0)+n;r.ham9=[];r.hamPk9=[];msg('YOU GRAB YOUR '+n+' HAMMER'+(n>1?'S':'')+' ON THE WAY OUT','#ff8',1.6);}}V9.saw.rev=false;return o.apply(this,arguments);})(exitInterior);
+function drawHamAt9(x,y,a,al,fly,s){g.save();g.globalAlpha=al;if(fly){g.save();g.globalAlpha=.35;g.strokeStyle='#fff';g.lineWidth=1;g.beginPath();g.arc(x,y,6*s,a-1.2,a-.2);g.stroke();g.restore();}
+  g.translate(x,y);g.rotate(a);g.fillStyle='#8a5a2a';g.fillRect(-1*s,-3.5*s,2*s,7*s);g.fillStyle='#b8bcc4';g.fillRect(-3*s,-4.5*s,6*s,2.4*s);g.fillStyle='#e8ecf0';g.fillRect(-3*s,-4.5*s,6*s,.8*s);g.restore();}
+// called by drawInterior (v2c) in room coordinates, before the frame is shown
+function drawRoomV9(r){const p=player,t=V9.sw.trail;
+  for(const k of r.hamPk9||[])drawHamAt9(k.x,k.y,k.a,1,false,1.3);for(const h of r.ham9||[])drawHamAt9(h.x,h.y,h.spin,1,true,1.3);
+  g.save();g.globalCompositeOperation='lighter';
+  if(t&&t.room){const k=t.t/t.T,a0=t.a-t.arc,a1=t.a+t.arc,sw=a0+(a1-a0)*Math.min(1,k*1.6),r0=t.r*(t.heavy?1.05:1);g.strokeStyle='rgba(230,240,255,'+(.75*(1-k))+')';g.lineWidth=t.heavy?3:2;
+    g.beginPath();g.arc(p.x,p.y,r0,a0,sw);g.stroke();g.strokeStyle='rgba(255,255,255,'+(.9*(1-k))+')';g.lineWidth=1;g.beginPath();g.arc(p.x,p.y,r0*.8,Math.max(a0,sw-.7),sw);g.stroke();}
+  if((p.wp===WI_KATANA||p.wp===WI_MACHETE)&&V9.sw.hold>.35){g.fillStyle='rgba(180,220,255,'+(.3+.2*Math.sin(gtime*30))+')';g.beginPath();g.arc(p.x+Math.cos(p.a)*10,p.y+Math.sin(p.a)*10,4,0,TAU);g.fill();}
+  g.globalCompositeOperation='source-over';
+  if(p.wp===WI_SAW){const j=V9.saw.rev?(fxR()-.5)*1.2:0,ax=p.x+Math.cos(p.a)*6,ay=p.y+Math.sin(p.a)*6,bx=p.x+Math.cos(p.a)*16+j,by=p.y+Math.sin(p.a)*16+j;
+    g.strokeStyle='#e0a020';g.lineWidth=3;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke();g.strokeStyle=V9.saw.rev?'#fff':'#bbb';g.lineWidth=1;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke();}
+  g.restore();}
+// stash + save: keep one slot per weapon everywhere
+function padStash9(){if(!stash.ammo)stash.ammo=[];while(stash.ammo.length<WEAPONS.length)stash.ammo.push(0);}
+startGame=(o=>function(){const r=o.apply(this,arguments);try{padStash9();pad9();}catch(e){}return r;})(startGame);
+loadGame=(o=>function(){const r=o.apply(this,arguments);try{padStash9();}catch(e){}return r;})(loadGame);
+window.PTA=window.PTA||{};PTA.p0={rmHit:rmHit9,rmSwing:rmSwing9,rmThrow:rmThrow9,isV9W,WKEY_IDX};
 
 </script></body></html>
