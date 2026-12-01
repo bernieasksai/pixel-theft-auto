@@ -906,8 +906,8 @@ function wasted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='WASTE
   const lost=player.money;player.money=0;if(player.inv.length){msg('YOU DROPPED YOUR STOLEN GOODS','#f88',4);player.inv=[];}player.pick=null;if(lost>0)msg('YOU LOST $'+lost+' FROM YOUR WALLET','#f66',4);career.deaths++;
   player.active=false;menu=null;phone.open=false;if(mission)failMission('YOU DIED');sfx('hurt');saveGame();}
 function busted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='BUSTED';if(player.inCar){player.inCar.driver=null;player.inCar=null;}
-  player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;msg('WEAPONS CONFISCATED'+(fine>0?'  FINE -$'+fine:''),'#f88',3.5);
-  career.busts++;if(player.inv.length){msg('STOLEN GOODS CONFISCATED','#f88',3.5);player.inv=[];}player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');saveGame();}
+  player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;const inv0=player.inv.length;msg('BUSTED: WEAPONS'+(inv0?' + STOLEN GOODS':'')+' CONFISCATED'+(fine>0?'  FINE -$'+fine:''),'#f88',3.5);
+  career.busts++;if(inv0)player.inv=[];player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');saveGame();}
 function respawn(){interior=null;const s=ringTile(150,500,t=>t===SIDE)||{x:player.x,y:player.y};
   Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
   for(const c of cars)if(c.ai&&c.ai.mode==='chase')c.ai.mode='idle';for(const p of peds)if(p.cop)p.state='wander';
@@ -1112,7 +1112,7 @@ function drawPhone(){const G=phoneGeom(),u=G.u,pw=G.pw,ph=G.ph,px=G.px,py=G.py,D
     const ic=Math.min(52*u,chh-26*u);
     APPS.forEach((a,i)=>{const cx=sx+(i%cols)*cw+cw/2,cy=gy+Math.floor(i/cols)*chh,sel=i===phone.sel;
       if(sel){ctx.fillStyle='rgba(255,255,255,.15)';uiRRect(ctx,cx-cw/2+6*u,cy-4*u,cw-12*u,chh-4*u,12*u);ctx.fill();}
-      ctx.fillStyle=a.col;uiRRect(ctx,cx-ic/2,cy,ic,ic,12*u);ctx.fill();ctx.font='bold '+Math.round(ic*.54)+'px '+FONT;ctx.fillStyle='#fff';ctx.textBaseline='middle';ctx.fillText(a.g,cx,cy+ic*.52);ctx.textBaseline='top';
+      ctx.fillStyle=a.col;uiRRect(ctx,cx-ic/2,cy,ic,ic,12*u);ctx.fill();ctx.font='bold '+Math.round(ic*.54)+'px '+FONT;ctx.fillStyle='#fff';ctx.textBaseline='middle';ctx.fillText(a.g,cx,cy+ic*.52);{const bd=a.badge&&a.badge();if(bd){const br=Math.max(10*u,ic*.24),bx=cx+ic/2-br*.35,by=cy+br*.35;ctx.fillStyle='#e02828';ctx.beginPath();ctx.arc(bx,by,br,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=2*u;ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold '+Math.round(br*1.25)+'px '+FONT;ctx.fillText(bd,bx,by+1);}}ctx.textBaseline='top';
       ctx.font='bold '+Math.round(12*u)+'px '+FONT;outline(a.name,cx,cy+ic+5*u,sel?'#ffd23a':'#fff',2*u);
       uiRects.push({tag:'app:'+a.id,x:cx-cw/2,y:cy-4*u,w:cw,h:chh,fn:()=>{phone.sel=i;phoneKey('Enter');}});});
     if(!G.big){ctx.font=Math.round(11*u)+'px '+FONT;ctx.fillStyle='rgba(255,255,255,.6)';ctx.fillText('ARROWS select  '+KL('interact')+' open  '+KL('phone')+' close',px+pw/2,sy+sh-20*u);}}
@@ -1134,17 +1134,19 @@ function drawPhone(){const G=phoneGeom(),u=G.u,pw=G.pw,ph=G.ph,px=G.px,py=G.py,D
         else if(it.sub2){ctx.font=Math.round(10*u)+'px '+FONT;ctx.fillStyle='#9ab';ctx.fillText(clipText(it.sub2,sw-26*u),sx+13*u,ry+41*u*k);}
         uiRects.push({tag:'row:'+i,x:sx,y:ry,w:sw,h:rowH,fn:()=>{phone.sel=i;phoneKey('Enter');}});return;}
       if(G.big){ctx.fillStyle='rgba(255,255,255,.05)';ctx.fillRect(sx+4*u,ry,sw-8*u,rowH-3*u);}
+      const ix=it.imp?22*u:0;if(it.imp){ctx.fillStyle='rgba(255,160,0,.18)';ctx.fillRect(sx+4*u,ry,sw-8*u,rowH-3*u);ctx.fillStyle='#ffb020';ctx.fillRect(sx+sw-7*u,ry,3*u,rowH-3*u);}
       if(sel){ctx.fillStyle='rgba(255,210,58,.22)';ctx.fillRect(sx+4*u,ry,sw-8*u,rowH-3*u);ctx.fillStyle='#ffd23a';ctx.fillRect(sx+4*u,ry,3*u,rowH-3*u);}
-      const adjW=it.adj?Math.max(minT||30*u,30*u)*2+64*u:0;ctx.textAlign='left';ctx.font='bold '+Math.round(13*u)+'px '+FONT;ctx.fillStyle=sel?'#fff':'#ccd';ctx.fillText(clipText(it.label,sw-24*u-(it.right&&!it.adj?ctx.measureText(it.right).width+14*u:0)-adjW),sx+12*u,ry+5*u+rp);
-      if(it.sub){ctx.font=Math.round(10*u)+'px '+FONT;ctx.fillStyle='#99a';ctx.fillText(it.sub,sx+12*u,ry+20*u+rp);}
+      if(it.imp){const br=8.5*u,bx=sx+12*u+br,by=ry+rp+(it.sub?17:12)*u;ctx.fillStyle=it.unread?'#ff2a2a':'#b01c1c';ctx.beginPath();ctx.arc(bx,by,br,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=1.5*u;ctx.stroke();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(13*u)+'px '+FONT;ctx.fillText('!',bx,by+1);ctx.textBaseline='top';}
+      const adjW=it.adj?Math.max(minT||30*u,30*u)*2+64*u:0;ctx.textAlign='left';ctx.font='bold '+Math.round((it.imp?14:13)*u)+'px '+FONT;ctx.fillStyle=it.imp?(sel?'#ffe27a':'#ffc83a'):sel?'#fff':'#ccd';ctx.fillText(clipText(it.label,sw-24*u-ix-(it.right&&!it.adj?ctx.measureText(it.right).width+14*u:0)-adjW),sx+12*u+ix,ry+5*u+rp);
+      if(it.sub){ctx.font=(it.imp?'bold ':'')+Math.round(10*u)+'px '+FONT;ctx.fillStyle=it.imp?'#e8b860':'#99a';ctx.fillText(clipText(it.sub,sw-24*u-ix),sx+12*u+ix,ry+20*u+rp);}
       if(it.adj){const bs=Math.min(rowH-6*u,Math.max(minT||28*u,28*u)),bxp=sx+sw-8*u-bs,bxm=bxp-bs-56*u,byy=ry+(rowH-3*u-bs)/2;ctx.textBaseline='middle';
         for(const [bx2,g2,dd] of [[bxm,'\u2212',-1],[bxp,'+',1]]){ctx.fillStyle='rgba(255,255,255,.14)';uiRRect(ctx,bx2,byy,bs,bs,8*u);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=1.5*u;ctx.stroke();ctx.textAlign='center';ctx.font='bold '+Math.round(bs*.6)+'px '+FONT;ctx.fillStyle='#fff';ctx.fillText(g2,bx2+bs/2,byy+bs/2+1);
           uiRects.push({tag:'adj:'+i+(dd>0?'+':'-'),x:bx2-3*u,y:ry,w:bs+6*u,h:rowH,fn:()=>{phone.sel=i;it.adj(dd);}});}
         ctx.textAlign='center';ctx.font='bold '+Math.round(13*u)+'px '+FONT;ctx.fillStyle='#8f8';ctx.fillText(it.right||'',bxm+bs+28*u,byy+bs/2+1);ctx.textBaseline='top';}
-      else if(it.right){ctx.textAlign='right';ctx.font='bold '+Math.round(12*u)+'px '+FONT;ctx.fillStyle='#8f8';ctx.fillText(it.right,sx+sw-10*u,ry+5*u+rp);}
+      else if(it.right){ctx.textAlign='right';ctx.font='bold '+Math.round(12*u)+'px '+FONT;ctx.fillStyle=it.rcol||'#8f8';ctx.fillText(it.right,sx+sw-10*u,ry+5*u+rp);}
       uiRects.push({tag:'row:'+i,x:sx,y:ry,w:sw,h:rowH,fn:()=>{phone.sel=i;phoneKey('Enter');}});});
     if(v.items.length>maxRows){ctx.textAlign='right';ctx.font='bold '+Math.round(11*u)+'px '+FONT;ctx.fillStyle='#ffd23a';ctx.fillText((off>0?'\u25b2 ':'')+(off+maxRows<v.items.length?'\u25bc':'')+(G.big?' drag':''),sx+sw-10*u,y+maxRows*rowH);}
-    ctx.textAlign='left';ctx.font=Math.round(10*u)+'px '+FONT;ctx.fillStyle='rgba(255,255,255,.55)';v.foot.forEach((l,i)=>ctx.fillText(l,sx+10*u,sy+sh-footH+4*u+i*14*u));}
+    ctx.textAlign='left';v.foot.forEach((l,i)=>{const hi=i<(v.footHi|0);ctx.font=(hi?'bold '+Math.round(12*u):Math.round(10*u))+'px '+FONT;ctx.fillStyle=hi?'#ffd23a':'rgba(255,255,255,.55)';ctx.fillText(l,sx+10*u,sy+sh-footH+4*u+i*14*u);});}
   // close button (top-right corner of the phone)
   {const r=G.big?Math.max(26*D,18*u):15*u,cx=px+pw-r*.55,cy=py+r*.55;ctx.fillStyle='#c02828';ctx.beginPath();ctx.arc(cx,cy,r,0,TAU);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(2,3*u);ctx.stroke();
     ctx.lineWidth=Math.max(2.5,3.5*(G.big?D:u));ctx.lineCap='round';const k=r*.42;ctx.beginPath();ctx.moveTo(cx-k,cy-k);ctx.lineTo(cx+k,cy+k);ctx.moveTo(cx+k,cy-k);ctx.lineTo(cx-k,cy+k);ctx.stroke();ctx.lineCap='butt';
@@ -2661,6 +2663,7 @@ window.__game.kb={KB,KB_ACTIONS,assign:kbAssign,clear:kbClear,reset:kbReset,rese
 //  status bar (clock, signal, unread badge) and a scrolling ticker strip under the map. Tap/click it to open the phone.
 // ======================================================================
 var NOTE=null;
+function noteImpUnread(){const N=noteInit();let n=0;for(const h of N.hist)if(h.imp&&!h.read)n++;return n;}
 function noteInit(){if(!NOTE)NOTE={q:[],cur:null,hist:[],unread:0,beat:null,lastT:0,lastStars:0,seq:0};return NOTE;}
 const NCAT={cops:{c:'#ff5a5a',g:'\u2605',n:'COPS'},job:{c:'#ffb020',g:'!',n:'JOB'},money:{c:'#66ff66',g:'$',n:'MONEY'},item:{c:'#ffe060',g:'+',n:'ITEM'},
   rep:{c:'#d890ff',g:'\u25b2',n:'REP'},sys:{c:'#8cd0ff',g:'\u2699',n:'SYSTEM'},warn:{c:'#ffa070',g:'!',n:'NOTICE'},news:{c:'#d8d8d8',g:'\u2709',n:'NEWS'},info:{c:'#ffffff',g:'i',n:'INFO'}};
@@ -2741,18 +2744,19 @@ function drawHubFront(HL){const h=HL.hub;if(!h)return;const N=noteInit(),u=U;ctx
   const d=dnDate();ctx.font='bold '+fs+'px '+FONT;ctx.textAlign='left';ctx.fillStyle='#fff';const clk=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');ctx.fillText(clk,sx+sh*.3,sy+sh/2+1);let clkEnd=sx+sh*.3+ctx.measureText(clk).width+sh*.3;if(typeof wxTag==='function'){const wt=wxTag();if(wt){ctx.fillStyle=wt[1];ctx.fillText(wt[0],clkEnd-sh*.1,sy+sh/2+1);clkEnd+=ctx.measureText(wt[0]).width+sh*.2;ctx.fillStyle='#fff';}}
   let rx=sx+sw-sh*.3;const bw=Math.max(2,sh*.16);for(let i=3;i>=0;i--){const bh=sh*(.3+.15*i);ctx.fillStyle=i<3||stars===0?'#e8e8e8':'#777';ctx.fillRect(rx-bw,sy+sh*.85-bh,bw,bh);rx-=bw*1.6;}
   rx-=sh*.25;ctx.textAlign='right';ctx.fillStyle='#bbb';ctx.font='bold '+Math.round(fs*.85)+'px '+FONT;{const pw=ctx.measureText('PTA').width,bt=N.unread>0?ctx.measureText('\u2709 '+Math.min(99,N.unread)).width+sh:0;if(rx-pw-sh*.5-bt>clkEnd){ctx.fillText('PTA',rx,sy+sh/2+1);rx-=pw+sh*.5;}}
-  if(N.unread>0){const t=String(Math.min(99,N.unread)),r=sh*.48;ctx.font='bold '+fs+'px '+FONT;let lab='\u2709 '+t,tw=Math.max(r*2,ctx.measureText(lab).width+r);if(rx-tw<clkEnd){lab=t;tw=Math.max(r*2,ctx.measureText(lab).width+r);}
-    ctx.fillStyle='#e02828';uiRRect(ctx,rx-tw,sy+sh/2-r,tw,r*2,r);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(lab,rx-tw/2,sy+sh/2+1);}
+  const imp9=noteImpUnread();if(N.unread>0||imp9>0){const t=String(Math.min(99,Math.max(N.unread,imp9))),r=sh*.48;ctx.font='bold '+fs+'px '+FONT;let lab=(imp9?'! ':'\u2709 ')+t,tw=Math.max(r*2,ctx.measureText(lab).width+r);if(rx-tw<clkEnd){lab=imp9?'!':t;tw=Math.max(r*2,ctx.measureText(lab).width+r);}
+    ctx.fillStyle=imp9&&Math.floor(rtNow()*2.5)%2?'#ff3030':'#e02828';uiRRect(ctx,rx-tw,sy+sh/2-r,tw,r*2,r);ctx.fill();if(imp9){ctx.strokeStyle='#ffd23a';ctx.lineWidth=Math.max(1.5,sh*.1);ctx.stroke();}ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(lab,rx-tw/2,sy+sh/2+1);}
   // ticker
   const k=h.tk;ctx.save();ctx.beginPath();ctx.rect(k.x,k.y,k.w,k.h);ctx.clip();
-  const c=N.cur,urg=c&&c.pri>=2&&c.ph!=='out'&&(rtNow()-(c.shown||0))<1.6;
-  ctx.fillStyle=urg?(Math.floor(rtNow()*6)%2?'rgba(200,24,24,.95)':'rgba(90,8,8,.95)'):'rgba(0,0,0,'+Math.max(.7,DISP.hudA+.25)+')';ctx.fillRect(k.x,k.y,k.w,k.h);
+  const c=N.cur,urg=c&&c.pri>=2&&c.ph!=='out'&&(rtNow()-(c.shown||0))<1.6,imp=c&&c.imp;
+  ctx.fillStyle=imp?(urg&&Math.floor(rtNow()*6)%2?'rgba(190,20,20,.97)':'rgba(70,42,0,.97)'):urg?(Math.floor(rtNow()*6)%2?'rgba(200,24,24,.95)':'rgba(90,8,8,.95)'):'rgba(0,0,0,'+Math.max(.7,DISP.hudA+.25)+')';ctx.fillRect(k.x,k.y,k.w,k.h);
+  if(imp){ctx.strokeStyle='#ffd23a';ctx.lineWidth=Math.max(2,h.tf*.14);ctx.strokeRect(k.x+1,k.y+1,k.w-2,k.h-2);}
   ctx.font='bold '+h.tf+'px '+FONT;ctx.textAlign='left';
   if(c){const C=NCAT[c.cat]||NCAT.info,isz=h.tf*1.1,x0=k.x+(c.x||0)+4*DPRS,cy=k.y+k.h/2;
-    ctx.fillStyle=C.c;uiRRect(ctx,x0,cy-isz/2,isz,isz,isz*.25);ctx.fill();ctx.fillStyle='#000';ctx.textAlign='center';ctx.font='bold '+Math.round(h.tf*.85)+'px '+FONT;ctx.fillText(C.g,x0+isz/2,cy+1);
-    ctx.textAlign='left';ctx.font='bold '+h.tf+'px '+FONT;outline(c.text,x0+isz+h.tf*.4,cy+1,urg?'#fff':C.c,Math.max(2,h.tf/6));}
+    ctx.fillStyle=imp?'#e02828':C.c;uiRRect(ctx,x0,cy-isz/2,isz,isz,isz*.25);ctx.fill();if(imp){ctx.strokeStyle='#ffd23a';ctx.lineWidth=Math.max(1.5,h.tf*.1);ctx.stroke();}ctx.fillStyle=imp?'#fff':'#000';ctx.textAlign='center';ctx.font='bold '+Math.round(h.tf*.85)+'px '+FONT;ctx.fillText(imp?'!':C.g,x0+isz/2,cy+1);
+    ctx.textAlign='left';ctx.font='bold '+h.tf+'px '+FONT;outline(c.text,x0+isz+h.tf*.4,cy+1,imp?'#ffd23a':urg?'#fff':C.c,Math.max(2,h.tf/6));}
   else{ctx.fillStyle='rgba(255,255,255,.45)';ctx.font='bold '+Math.round(h.tf*.85)+'px '+FONT;
-    const idle=interior?interior.poi.name:(district>=0&&DISTRICTS[district]?DISTRICTS[district].name:'PTA-NET');ctx.fillText('\u2709 '+idle+(N.unread?'  \u2022  '+N.unread+' NEW':''),k.x+6*DPRS,k.y+k.h/2+1);}
+    const idle=interior?interior.poi.name:(district>=0&&DISTRICTS[district]?DISTRICTS[district].name:'PTA-NET');const iu=noteImpUnread();if(iu){ctx.fillStyle='#ffd23a';ctx.fillText('! '+iu+' IMPORTANT \u2014 OPEN MSGS',k.x+6*DPRS,k.y+k.h/2+1);}else ctx.fillText('\u2709 '+idle+(N.unread?'  \u2022  '+N.unread+' NEW':''),k.x+6*DPRS,k.y+k.h/2+1);}
   ctx.restore();
   // map frame line + tap hint area
   ctx.strokeStyle='rgba(255,210,58,.8)';ctx.lineWidth=Math.max(1,1.5*u);ctx.strokeRect(HL.mm.x,HL.mm.y,HL.mm.w,HL.mm.h);
@@ -2772,7 +2776,7 @@ function tickNotes(){const N=noteInit(),now=rtNow(),dt=Math.min(.1,Math.max(0,no
   const c=N.cur;if(!c)return;ctx.font='bold '+h.tf+'px '+FONT;const tw=ctx.measureText(c.text).width+h.tf*1.6+8*DPRS;
   const sp=h.tf*4.2*TICK_SPEED*(1+.45*Math.min(N.q.length,5));// px/s, scales with text size so reading speed stays the same
   if(c.ph==='in'){c.x-=sp*1.6*dt;if(c.x<=0){c.x=0;c.ph='hold';c.hold=0;}}
-  else if(c.ph==='hold'){c.hold+=dt;const need=(c.pri>=2?1.6:tw<=k.w?1.8:1.0)/(1+.5*Math.min(N.q.length,4));if(c.hold>=need)c.ph='out';}
+  else if(c.ph==='hold'){c.hold+=dt;const need=(c.imp?2.6:c.pri>=2?1.6:tw<=k.w?1.8:1.0)/(1+.5*Math.min(N.q.length,4));if(c.hold>=need)c.ph='out';}
   else{if(tw<=k.w){c.x-=sp*2.2*dt;}else c.x-=sp*dt;if(c.x+tw<0){c.done=true;N.cur=null;}}}
 function drawNoteBeat(){const N=noteInit(),b=N.beat;if(!b||state!=='play')return;const u=U;ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
   const a=Math.min(1,b.t*1.5,(b.T-b.t)*5),s=1+Math.max(0,(b.T-b.t)<.25?(.25-(b.T-b.t))*1.2:0);ctx.globalAlpha=a;const f=Math.round(34*u*TXS());ctx.font='bold '+f+'px '+FONT;
@@ -6762,7 +6766,8 @@ function bbNearestPawn9(x,y){let b=null,bd=1e18;for(const o of pois){if(o.type!=
 function bbFence9(items,x,y){if(!items.length)return null;const shop=BB9&&BB9.items.length?BB9.shop:bbNearestPawn9(x,y);if(!shop)return null;
   if(!BB9||BB9.shop!==shop)BB9={shop,items:[]};const until=bbNow9()+BB9_DAYS*1440;for(const it of items)BB9.items.push({x:it,until});
   const n=items.length,tot=items.reduce((a,it)=>a+bbPrice9(it),0);
-  notify('SOMEONE FENCED YOUR STUFF AT '+shop.name.toUpperCase()+' \u2014 '+n+' ITEM'+(n>1?'S':'')+'. BUY '+(n>1?'THEM':'IT')+' BACK FOR $'+tot+' WITHIN '+BB9_DAYS+' DAYS','item',2,{col:'#ffd23a'});
+  notify('SOMEONE FENCED YOUR STUFF AT '+shop.name.toUpperCase()+' \u2014 '+n+' ITEM'+(n>1?'S':'')+'. BUY '+(n>1?'THEM':'IT')+' BACK FOR $'+tot+' WITHIN '+BB9_DAYS+' DAYS','item',2,{col:'#ffd23a',imp:true,ref:'bb9'});
+  try{const N=noteInit(),dr=h=>h&&h.text0==='YOU DROPPED YOUR STOLEN GOODS';N.hist=N.hist.filter(h=>!dr(h));N.q=N.q.filter(h=>!dr(h));if(dr(N.cur))N.cur.done=true;}catch(e){}   // it wasn't dropped, it was fenced
   V9B.stats.fenced+=n;return shop;}
 const V9B={stats:{fenced:0,bought:0,sold:0}};
 wasted=(o=>function(){if(state!=='play')return o.apply(this,arguments);
@@ -6772,7 +6777,7 @@ wasted=(o=>function(){if(state!=='play')return o.apply(this,arguments);
   return r;})(wasted);
 // time runs out -> the shop sells it
 update=(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
-    if(sold.length){BB9.items=left;V9B.stats.sold+=sold.length;notify(BB9.shop.name.toUpperCase()+' SOLD '+(sold.length>1?sold.length+' OF YOUR ITEMS':'YOUR '+sold[0].x.name.toUpperCase())+' \u2014 TOO LATE TO BUY BACK','item',1,{col:'#f98'});}
+    if(sold.length){BB9.items=left;V9B.stats.sold+=sold.length;notify(BB9.shop.name.toUpperCase()+' SOLD '+(sold.length>1?sold.length+' OF YOUR ITEMS':'YOUR '+sold[0].x.name.toUpperCase())+' \u2014 TOO LATE TO BUY BACK','item',2,{col:'#f98',imp:true});}
     if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}}return r;})(update);
 // the pawn shop menu: a big YOUR STUFF section on top
 function bbBuy9(e){const p=player,x=e.x,v=bbPrice9(x);if(p.money<v){msg('NOT ENOUGH CASH ($'+v+')','#f88');sfx('hurt');return false;}
@@ -6802,8 +6807,55 @@ loadGame=(o=>function(){const r=o.apply(this,arguments);BB9=null;if(r)try{const 
 startGame=(o=>function(fresh){if(fresh)BB9=null;return o.apply(this,arguments);})(startGame);
 window.PTA=window.PTA||{};PTA.bb={get:()=>BB9,set:v=>{BB9=v;},fence:bbFence9,price:bbPrice9,left:bbLeft9,now:bbNow9,decorate:bbDecorate9,V9B,DAYS:BB9_DAYS,RATE:BB9_RATE};
 
-// MSGS app: show the full text of the highlighted message under the list (long texts like the fence text get cut off in the row)
-phoneView=(o=>function(){const v=o.apply(this,arguments);if(!phone||phone.app!=='msgs'||!v||!v.items)return v;try{const N=noteInit(),h=N.hist[phone.sel|0];if(h&&h.text&&h.text.length>26){const w=h.text.split(' '),L=[];let c='';for(const x of w){if((c+' '+x).trim().length>30){L.push(c.trim());c=x;}else c+=' '+x;}if(c.trim())L.push(c.trim());v.foot=L.slice(0,5).concat(v.foot||[]);}}catch(e){}return v;})(phoneView);
+// (MSGS full-text footer moved to v9i)
+
+// ======================================================================
+//  v9i: IMPORTANT phone messages
+//  A few critical texts (stuff fenced / sold off, wallet lost when WASTED, BUSTED losses, car impounded) are flagged
+//  important: gold text + red "!" badge, pinned to the top of MSGS while unread or while the thing they're about is
+//  still going on (buy-back pending), red "!" badge on the phone hub, the MSGS app icon and the touch phone button,
+//  gold-and-red ticker. Read state is saved with the game.
+// ======================================================================
+const IMP9_RE=/FENCED YOUR STUFF AT|TOO LATE TO BUY BACK|FROM YOUR WALLET|^BUSTED: |TOWED TO THE IMPOUND LOT/;
+const V9I={stats:{flagged:0,read:0},view:null};
+function imp9Active(h){if(!h||!h.imp)return false;if(h.ref==='bb9')return !!(typeof BB9!=='undefined'&&BB9&&BB9.items&&BB9.items.length);return false;}
+function imp9Pinned(h){return !!(h&&h.imp&&(!h.read||imp9Active(h)));}
+function imp9Mark(h,read){if(!h||!h.imp||h.read===read)return;h.read=read;if(read)V9I.stats.read++;imp9Store();}
+// keep the saved copy of the important messages (and their read state) up to date without a full save
+function imp9Pack(){const N=noteInit(),now=rtNow();return N.hist.filter(h=>h.imp).slice(0,20).map(h=>({text0:h.text0,text:h.text,cat:h.cat,n:h.n,read:!!h.read,ref:h.ref||null,ago:Math.max(0,now-h.t0),date:+h.date}));}
+function imp9Store(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.msg9=imp9Pack();localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}
+function imp9Restore(list){const N=noteInit(),now=rtNow();N.hist=N.hist.filter(h=>!h.imp);if(!Array.isArray(list))return;
+  for(const m of list){if(!m||typeof m.text0!=='string')continue;const it={id:++N.seq,key:m.text0,text0:m.text0,text:m.text||m.text0,cat:NCAT[m.cat]?m.cat:'info',pri:2,n:m.n||1,sum:null,t0:now-(+m.ago||0),date:new Date(+m.date||Date.now()),imp:true,read:!!m.read,ref:m.ref||null,done:true};N.hist.push(it);}
+  N.hist.sort((a,b)=>b.t0-a.t0);if(N.hist.length>50)N.hist.length=50;}
+notify=(o=>function(text,cat,pri,opt){opt=opt||{};const imp=!!opt.imp||IMP9_RE.test(String(text).toUpperCase());if(imp&&(pri==null||pri<2))pri=2;
+  const it=o.call(this,text,cat,pri,opt);if(it&&imp){it.imp=true;it.read=false;if(opt.ref)it.ref=opt.ref;it.pri=2;V9I.stats.flagged++;
+    const N=noteInit(),qi=N.q.indexOf(it);if(qi>0){N.q.splice(qi,1);let i=0;while(i<N.q.length&&N.q[i].imp)i++;N.q.splice(i,0,it);}}
+  return it;})(notify);
+// the MSGS list: pinned important messages first (frozen while the app stays open so rows don't jump), full text of the highlighted one underneath
+function imp9Order(){const N=noteInit();let V=V9I.view;if(!V||!phone.open||phone.app!=='msgs')V=null;
+  if(!V)V=V9I.view={pin:N.hist.filter(imp9Pinned)};V.pin=V.pin.filter(h=>N.hist.includes(h));for(const h of N.hist)if(!V.pin.includes(h)&&imp9Pinned(h)&&!h.read)V.pin.unshift(h);
+  return V.pin.concat(N.hist.filter(h=>!V.pin.includes(h)));}
+phoneView=(o=>function(){if(!phone||phone.app!=='msgs'){V9I.view=null;return o.apply(this,arguments);}
+  const v=o.apply(this,arguments);try{const N=noteInit(),L=imp9Order(),pinN=V9I.view.pin.length,clr=v.items.find(i=>i.label==='Clear all messages');
+    v.items=L.map((h,i)=>{const C=NCAT[h.cat]||NCAT.info,d=h.date,tm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+      return {label:h.imp?h.text:C.g+'  '+h.text,imp:!!h.imp,unread:!!(h.imp&&!h.read),right:h.imp&&!h.read?'NEW':'',rcol:'#ff6060',msg9:h,
+        sub:i<pinN?'\u25b2 PINNED  \u2022 '+tm+'  \u2022 '+noteAgo(h.t0):(h.imp?'IMPORTANT  ':'')+tm+'  '+C.n+'  \u2022 '+noteAgo(h.t0),act:()=>imp9Mark(h,true)};});
+    if(L.length)v.items.push({label:'Clear all messages',act:()=>{N.hist=N.hist.filter(imp9Active);N.q.length=0;N.cur=null;phone.sel=0;V9I.view=null;imp9Store();}});
+    const sel=v.items[phone.sel|0],h=sel&&sel.msg9;
+    if(h){if(phone.open)imp9Mark(h,true);if(h.text&&h.text.length>26){const w=h.text.split(' '),out=[];let c='';for(const x of w){if((c+' '+x).trim().length>30){out.push(c.trim());c=x;}else c+=' '+x;}if(c.trim())out.push(c.trim());const ln=out.slice(0,5);v.foot=ln.concat(v.foot||[]);if(h.imp)v.footHi=ln.length;}}
+  }catch(e){if(!V9.err)V9.err='imp9:'+e;}return v;})(phoneView);
+// MSGS app icon: red "!" badge while an important message is unread
+{const a=APPS.find(x=>x.id==='msgs');if(a)a.badge=()=>{const n=noteImpUnread();return n?(n>1?'!'+Math.min(9,n):'!'):'';};}
+// touch phone button: same badge
+drawTouch=(o=>function(){const r=o.apply(this,arguments);try{const n=noteImpUnread();if(n&&TS&&TS.btns){const b=TS.btns.find(x=>x.id==='phone');if(b){const D=DPRS,br=Math.max(9*D,(b.rect?Math.min(b.rect[2],b.rect[3]):b.r*2)*.22),bx=b.rect?b.rect[0]+b.rect[2]-br*.4:b.x+b.r*.75,by=b.rect?b.rect[1]+br*.4:b.y-b.r*.75;
+    ctx.save();ctx.fillStyle=Math.floor(rtNow()*2.5)%2?'#ff3030':'#e02828';ctx.beginPath();ctx.arc(bx,by,br,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=2*D;ctx.stroke();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(br*1.3)+'px '+FONT;ctx.fillText('!',bx,by+1);ctx.restore();}}}catch(e){}return r;})(drawTouch);
+// tapping the hub with an important message waiting goes straight to MSGS
+openHub=(o=>function(){if(noteImpUnread()>0){openPhone('msgs');return;}return o.apply(this,arguments);})(openHub);
+// save / load / new game
+saveGame=(o=>function(){const r=o.apply(this,arguments);imp9Store();return r;})(saveGame);
+loadGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');imp9Restore(r&&s?s.msg9:null);}catch(e){}V9I.view=null;return r;})(loadGame);
+startGame=(o=>function(fresh){if(fresh){try{const N=noteInit();N.hist=N.hist.filter(h=>!h.imp);}catch(e){}}return o.apply(this,arguments);})(startGame);
+window.PTA=window.PTA||{};PTA.imp={RE:IMP9_RE,unread:noteImpUnread,pinned:imp9Pinned,active:imp9Active,order:imp9Order,mark:imp9Mark,pack:imp9Pack,restore:imp9Restore,V9I};
 
 // v9r (Phase 0 stage 4): seeded gameplay random numbers.
 // All gameplay randomness (R, rr, ri, pick) comes from one seeded generator (simR, see assemble.py). Drawing, sound and
