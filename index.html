@@ -242,10 +242,10 @@ function updateCar(c,dt){
   const fx=Math.cos(c.a),fy=Math.sin(c.a);
   if(c.skid&&Math.hypot(c.vx,c.vy)>40){const bx=c.x-fx*(c.L/2-5),by=c.y-fy*(c.L/2-5),ox=-fy*(c.W/2-3),oy=fx*(c.W/2-3);const cur=[bx+ox,by+oy,bx-ox,by-oy];
     if(c.lastSkid){skids.push([c.lastSkid[0],c.lastSkid[1],cur[0],cur[1]],[c.lastSkid[2],c.lastSkid[3],cur[2],cur[3]]);if(skids.length>900)skids.splice(0,100);}
-    c.lastSkid=cur;if(c===player.inCar&&R()<.25)sfx('skid');}else c.lastSkid=null;
-  if(c.fire>0){c.fire-=dt;if(R()<.7)addP(c.x+rr(-6,6),c.y+rr(-5,5),rr(-10,10),rr(-10,10),rr(.3,.6),rr(3,6),pick(['#ffb030','#ff6010','#ffe060']),true,6);if(c.fire<=0)explode(c);}
+    c.lastSkid=cur;if(c===player.inCar&&R()<ch60(.25))sfx('skid');}else c.lastSkid=null;
+  if(c.fire>0){c.fire-=dt;if(R()<ch60(.7,dt))addP(c.x+rr(-6,6),c.y+rr(-5,5),rr(-10,10),rr(-10,10),rr(.3,.6),rr(3,6),pick(['#ffb030','#ff6010','#ffe060']),true,6);if(c.fire<=0)explode(c);}
   else if(!c.wreck&&c.hp<c.maxHp*.45){c.smokeT-=dt;if(c.smokeT<=0){c.smokeT=c.hp<c.maxHp*.2?.05:.14;addP(c.x+fx*c.L*.35,c.y+fy*c.L*.35,rr(-8,8),rr(-8,8),rr(.6,1.2),rr(3,5),c.hp<c.maxHp*.2?'#333':'#888',true,8);}}
-  else if(c.wreck&&R()<.04)addP(c.x,c.y,rr(-5,5),rr(-5,5),rr(1,2),4,'#444',true,8);
+  else if(c.wreck&&R()<ch60(.04,dt))addP(c.x,c.y,rr(-5,5),rr(-5,5),rr(1,2),4,'#444',true,8);
   const sp=Math.hypot(c.vx,c.vy);
   for(const p of peds){if(p.dead)continue;const dx=p.x-c.x,dy=p.y-c.y;if(dx*dx+dy*dy>(c.L/2+8)**2)continue;
     if(pointInCar(c,p.x,p.y,4)){if(sp>55){killPed(p,c.driver==='player');if(c===player.inCar)shakeA=Math.max(shakeA,2);}else{pushOutOfCarsSingle(c,p,4);if(!p.cop&&sp>15){p.state='flee';p.fx=c.x;p.fy=c.y;p.t=3;}}}}
@@ -412,8 +412,15 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.down=false;if(state==='play')state='pause';});
 
 let last=performance.now(),fpsAcc=0,fpsN=0,fps=60;
-function frame(now){let dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;fpsAcc+=dt;fpsN++;if(fpsAcc>1){fps=fpsN/fpsAcc;fpsAcc=0;fpsN=0;}
-  const n=Math.max(1,Math.ceil(dt/.0175));for(let i=0;i<n;i++)update(dt/n);updateAudio();render();requestAnimationFrame(frame);}
+// p0c stage 7: steady game clock - the simulation always advances in fixed 1/60 s ticks (accumulator), whatever the display rate
+const SIM_STEP=1/60,SIM_MAXSTEPS=5;let simAcc=0,simHold=false,simTicks=0;var TICKDT=SIM_STEP;
+function simAdvance(raw){raw=Math.min(.25,Math.max(0,raw));                       // clamp big gaps (tab switch, breakpoint)
+  const q=SIM_STEP/2,m=Math.round(raw/q);if(m>=1&&Math.abs(raw-m*q)<.0006)raw=m*q;  // vsync jitter: 30/60/120 Hz frames count as exact 2/1/0.5 ticks
+  if(simHold)return 0;simAcc+=raw;let n=0;while(simAcc>=SIM_STEP-1e-7&&n<SIM_MAXSTEPS){update(SIM_STEP);simAcc-=SIM_STEP;n++;simTicks++;}
+  if(n>=SIM_MAXSTEPS&&simAcc>SIM_STEP)simAcc=SIM_STEP;                             // too far behind: drop time instead of spiralling
+  return n;}
+function frame(now){const raw=Math.max(0,(now-last)/1000);last=now;fpsAcc+=Math.min(.25,raw);fpsN++;if(fpsAcc>1){fps=fpsN/fpsAcc;fpsAcc=0;fpsN=0;}
+  simAdvance(raw);updateAudio();render();requestAnimationFrame(frame);}
 
 
 // ======================================================================
@@ -956,7 +963,7 @@ function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.p
 function carPhysics(c,dt){const th=c.th,hb=c.hb,u=c.up||{},isP=c===player.inCar;let st=c.st;
   const skill=isP?1+.06*stats.drive:1,tg=(1+.15*(u.tire||0))*skill*(c.flat?.6:1)*(typeof wxGripMul==='function'?wxGripMul(c):1);
   if(c.flat&&c.driver)st+=.12*Math.sin(gtime*7)*.5+.08;
-  let boost=false;if(isP&&u.nitro&&c.nos>0&&(keys.ShiftLeft||keys.ShiftRight)&&th>0&&!c.wreck){boost=true;c.nos=Math.max(0,c.nos-dt*.33);if(R()<.7)addP(c.x-Math.cos(c.a)*c.L/2,c.y-Math.sin(c.a)*c.L/2,-c.vx*.2+rr(-20,20),-c.vy*.2+rr(-20,20),.25,3,pick(['#6cf','#fff','#39f']),false);}
+  let boost=false;if(isP&&u.nitro&&c.nos>0&&(keys.ShiftLeft||keys.ShiftRight)&&th>0&&!c.wreck){boost=true;c.nos=Math.max(0,c.nos-dt*.33);if(R()<ch60(.7,dt))addP(c.x-Math.cos(c.a)*c.L/2,c.y-Math.sin(c.a)*c.L/2,-c.vx*.2+rr(-20,20),-c.vy*.2+rr(-20,20),.25,3,pick(['#6cf','#fff','#39f']),false);}
   else if(c.nos<1)c.nos=Math.min(1,c.nos+dt*.05);c.boost=boost;
   const mx=c.max*(boost?1.35:1)*(c.flat?.8:1),acc=c.acc*(boost?2.1:1);
   const wxBk=typeof wxBrakeMul==='function'?wxBrakeMul(c):1;let fx=Math.cos(c.a),fy=Math.sin(c.a);let vf=c.vx*fx+c.vy*fy;
@@ -3605,8 +3612,8 @@ function boatUpdate5(c,dt){
   boatPhys5(c,dt);WMODE=2;boatTiles5(c);WMODE=0;c.x=clamp(c.x,16,WORLD-16);c.y=clamp(c.y,16,WORLD-16);
   const fx=Math.cos(c.a),fy=Math.sin(c.a),sp=Math.hypot(c.vx,c.vy);
   if(sp>35&&!c.wreck){c.wakeT-=dt;if(c.wakeT<=0){c.wakeT=c.type==='jetski'?.045:.06;if(inView(c.x,c.y,200)){wakes5.push({x:c.x-fx*c.L*.45,y:c.y-fy*c.L*.45,a:c.a,t:0,w:c.W*.55,s:Math.min(1,sp/320)});if(wakes5.length>240)wakes5.splice(0,20);}}
-    if(sp>140&&R()<.35&&inView(c.x,c.y,40))addP(c.x-fx*c.L*.5+rr(-3,3),c.y-fy*c.L*.5+rr(-3,3),-fx*40+rr(-30,30),-fy*40+rr(-30,30),rr(.2,.4),rr(1.5,3),'#e8f6ff',false);}
-  if(c.fire>0){c.fire-=dt;if(R()<.7)addP(c.x+rr(-6,6),c.y+rr(-5,5),rr(-10,10),rr(-10,10),rr(.3,.6),rr(3,6),pick(['#ffb030','#ff6010','#ffe060']),true,6);if(c.fire<=0)explode(c);}
+    if(sp>140&&R()<ch60(.35,dt)&&inView(c.x,c.y,40))addP(c.x-fx*c.L*.5+rr(-3,3),c.y-fy*c.L*.5+rr(-3,3),-fx*40+rr(-30,30),-fy*40+rr(-30,30),rr(.2,.4),rr(1.5,3),'#e8f6ff',false);}
+  if(c.fire>0){c.fire-=dt;if(R()<ch60(.7,dt))addP(c.x+rr(-6,6),c.y+rr(-5,5),rr(-10,10),rr(-10,10),rr(.3,.6),rr(3,6),pick(['#ffb030','#ff6010','#ffe060']),true,6);if(c.fire<=0)explode(c);}
   else if(!c.wreck&&c.hp<c.maxHp*.45){c.smokeT-=dt;if(c.smokeT<=0){c.smokeT=.12;addP(c.x+fx*c.L*.2,c.y+fy*c.L*.2,rr(-8,8),rr(-8,8),rr(.6,1.2),rr(3,5),'#777',true,8);}}
   if(c.wreck){c.sinkT=(c.sinkT||0)+dt;if(c===player.inCar)v5Bail(c,'THE BOAT IS GOING DOWN!');if(c.sinkT>5)c._gone=true;}
   if(player.active&&!player.inCar&&pointInCar(c,player.x,player.y,4.5)){if(sp>90&&c.driver&&c.driver!=='player'){hurtPlayer((sp-90)*.15);sfx('hurt');}pushOutOfCarsSingle(c,player,4.5);}}
@@ -3656,7 +3663,7 @@ function v5Tick(dt){
   if(cops.length<want&&(V5.copT||0)<gtime){if(spawnCopBoat5(false))V5.copT=gtime+4;}
   if(state==='play'&&gtime-(V5.wetT||-99)>25)for(const c of cops)c.cb.leave=true;
   for(let r=0;r<ROUTES5.length;r++){const has=cars.some(c=>c.driver==='boatai'&&c.bai&&c.bai.r===r);if(has)continue;
-    const near=ROUTES5[r].some(q=>Math.hypot(q[0]-focus.x,q[1]-focus.y)<1800);if(near&&R()<.25)spawnCruiser5(r);}
+    const near=ROUTES5[r].some(q=>Math.hypot(q[0]-focus.x,q[1]-focus.y)<1800);if(near&&R()<ch60(.25,dt))spawnCruiser5(r);}
   for(const c of cars){if(c.driver==='boatai'&&Math.hypot(c.x-focus.x,c.y-focus.y)>2000&&!inView(c.x,c.y,80))c._gone=true;
     if(c.boat&&!c.moor&&!c.driver&&c!==player.inCar&&c.everPlayer&&Math.hypot(c.x-focus.x,c.y-focus.y)>2600)c._gone=true;}
   if(cars.some(c=>c._gone)){for(const c of cars)if(c._gone&&c.moor&&c.moor.c===c)c.moor.c=null;cars=cars.filter(c=>!c._gone||c===player.inCar);}}
@@ -3668,7 +3675,7 @@ function carSink5(c,dt){const tx=Math.floor(c.x/T),ty=Math.floor(c.y/T),k=ty*N+t
   if(map[k]===SEA){const first=!(c.sink>0);c.sink=(c.sink||0)+dt;const f=Math.exp(-2.4*dt);c.vx*=f;c.vy*=f;c.av*=f;c.th=0;
     if(first){V5.stats.sunk++;for(let i=0;i<16;i++)addP(c.x+rr(-12,12),c.y+rr(-8,8),rr(-70,70),rr(-70,70),rr(.3,.7),rr(2,4),'#e6f6ff',false);sfx('crash',c.x,c.y);
       if(c===player.inCar)msg('YOUR CAR IS SINKING!  '+(TOUCHUI?'TAP ENTER':'PRESS E')+' TO BAIL OUT','#6cf',2.4);}
-    if(R()<.4&&inView(c.x,c.y,30))addP(c.x+rr(-c.L/3,c.L/3),c.y+rr(-5,5),0,0,rr(.4,.8),rr(1.5,3),'rgba(220,245,255,.9)',false,4);
+    if(R()<ch60(.4)&&inView(c.x,c.y,30))addP(c.x+rr(-c.L/3,c.L/3),c.y+rr(-5,5),0,0,rr(.4,.8),rr(1.5,3),'rgba(220,245,255,.9)',false,4);
     if(c===player.inCar&&c.sink>2.6)v5Bail(c);
     if(c.sink>4.4&&c!==player.inCar)c._gone=true;}
   else if(c.sink>0)c.sink=Math.max(0,c.sink-dt*3);}
@@ -6873,5 +6880,24 @@ startGame=(o=>function(fresh){if(fresh){_simS=_simSeed>>>0;_simN=0;gtime=0;}retu
 // the test/debug hook __game.startGame used to point at the very first startGame (before ~9 later modules wrapped it),
 // so harness games skipped those start-up steps; point it at the real one players get
 try{Object.defineProperty(window.__game,'startGame',{get(){return startGame;},configurable:true});}catch(e){}
+
+// ======================================================================
+//  v9t (p0c stage 7): steady game clock helpers + test hooks
+//  The loop in frame() runs update() in fixed SIM_STEP (1/60 s) ticks. A few chances that are rolled every tick
+//  go through ch60(p,dt): exactly p at a 1/60 tick (so balance is unchanged), scaled correctly for any other dt.
+//  k60(k,dt) is the same for per-tick slow-downs (x*=k).
+// ======================================================================
+function ch60(p,dt){if(dt==null)dt=TICKDT;if(dt===SIM_STEP)return p;p=p<0?0:p>1?1:p;return 1-Math.pow(1-p,dt*60);}
+function k60(k,dt){if(dt==null)dt=TICKDT;if(dt===SIM_STEP)return k;return Math.pow(k,dt*60);}
+update=(o=>function(dt){TICKDT=dt;return o.apply(this,arguments);})(update);
+// test hooks: hold the live clock, step exact ticks, or feed synthetic display frames at any fps
+Object.assign(window.__game,{
+  tick:(n,draw)=>{n=n|0;for(let i=0;i<n;i++){update(SIM_STEP);simTicks++;}if(draw)render();return simTicks;},
+  hold:on=>{simHold=!!on;simAcc=0;return simHold;},
+  pump:(sec,fps,draw)=>{const was=simHold;simHold=false;let n=0;const f=Math.round(sec*fps);for(let i=0;i<f;i++){n+=simAdvance(1/fps);if(draw)render();}simHold=was;return n;},
+  clock:{get acc(){return simAcc;},SIM_STEP,SIM_MAXSTEPS,advance:raw=>simAdvance(raw)}});
+Object.defineProperties(window.__game,{held:{get(){return simHold;},configurable:true},ticks:{get(){return simTicks;},configurable:true},step:{get(){return SIM_STEP;},configurable:true}});
+// ?hold=1: the live clock starts held, so a test decides every tick itself (no real-time ticks during page load / waits)
+try{if(/[?&]hold=1\b/.test(location.search))simHold=true;}catch(e){}
 
 </script></body></html>
