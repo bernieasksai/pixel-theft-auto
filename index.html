@@ -5285,10 +5285,12 @@ drawWorldOverlays=(o=>function(){o();if(interior)return;try{for(const c of cars)
 //  One game clock drives everything (phone clock, ticker clock, fishing time-of-day, lighting, crowds).
 //  Lighting: a reduced-res lightmap canvas filled with the night tint, lights punched out with cached
 //  sprites (destination-out), drawn over the world buffer, then an additive ('lighter') pass for coloured
-//  glows. Dawn / dusk get a warm multiply grade. HUD is drawn later on the main canvas, so it is untouched.
+//  glows (even lower res - they're already soft). Dawn / dusk get a warm multiply grade. HUD is drawn later
+//  on the main canvas, so it is untouched.  (p0d: scales chosen so night lighting is cheaper without a visible change.)
 const DN_DAY_REAL_MIN=28;            // real minutes for one full 24h game day
 const DN_START_MIN=10*60;            // new games start at 10:00
-const DN_LM_SCALE=.5;                // lightmap resolution vs the world buffer
+const DN_LM_SCALE=.35;               // p0d: .5 cost ~1.9ms just to upscale; .35 stays sharp enough for punched pools
+const DN_GM_SCALE=.32;               // soft glows (lamps, windows, neon bloom). Neon stroke outlines stay full-res on g.
 const DN_BRIGHT_DEF=7;               // Phone > SYSTEM "Night brightness" default (1..10)
 const DN={min:DN_START_MIN,day:1,phase:'day',cbs:[],force:null,bright:DN_BRIGHT_DEF,dark:0,warm:0,
   flashes:[],wins:[],lamps:null,spr:{},lm:null,lx:null,stats:{ms:0,n:0,frames:0,last:0},on:true};
@@ -5393,6 +5395,17 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
     g.fillStyle=`rgb(${Math.round(255+(tc[0]-255)*k)},${Math.round(255+(tc[1]-255)*k)},${Math.round(255+(tc[2]-255)*k)})`;g.fillRect(0,0,LW,LH);
     g.globalCompositeOperation='lighter';g.fillStyle=dawn?`rgba(255,120,150,${.05*w})`:`rgba(255,110,40,${.06*w})`;g.fillRect(0,0,LW,LH);g.globalCompositeOperation='source-over';}
   if(d<.02){DN.stats.ms=DN.stats.ms*.9+(performance.now()-t0)*.1;return;}
+  // reuse last light/glow buffers when the camera, lights and flash phase have not moved enough
+  let ck=((camX*8)|0)+((camY*8)|0)*1e3+((S*100)|0)+LW+LH+((d*100)|0)+DN.bright+((gtime*7)|0);
+  {const tg=player.inCar||player;ck+=((tg.x*4)|0)+((tg.y*4)|0)*1e3;}
+  for(const c of cars){if(c._fly)continue;const driven=!!c.driver||player.inCar===c;if(!(driven||(c.wreck&&(c.fire>0||c.smokeT>0))))continue;ck+=c.id+((c.x*2)|0)+((c.y*2)|0)+((c.a*8)|0)+(c.braking?1:0);}
+  ck+=DN.flashes.length+explosions.length+(typeof bullets!=='undefined'?bullets.length:0);
+  if(DN._ck===ck&&DN.lm&&DN.gm&&!DN.debug){const sm=g.imageSmoothingEnabled;g.imageSmoothingEnabled=true;
+    g.drawImage(DN.lm,0,0,DN.lm.width,DN.lm.height,0,0,LW,LH);
+    g.globalCompositeOperation='lighter';g.drawImage(DN.gm,0,0,DN.gm.width,DN.gm.height,0,0,LW,LH);g.globalCompositeOperation='source-over';g.imageSmoothingEnabled=sm;
+    const sc=S,AHr=DN._AHr||[];if(AHr.length){g.globalCompositeOperation='lighter';for(const l of AHr){const [,x0,y0,x1,y1,col,ca]=l;g.globalAlpha=clamp(ca,0,1);g.strokeStyle=col;g.lineWidth=Math.max(1.5,2.2*sc);g.strokeRect(x0,y0,x1-x0,y1-y0);g.globalAlpha=clamp(ca*.3,0,1);g.lineWidth=Math.max(4,9*sc);g.strokeRect(x0,y0,x1-x0,y1-y0);}g.globalAlpha=1;g.globalCompositeOperation='source-over';}
+    const ms=performance.now()-t0;DN.stats.ms=DN.stats.ms*.9+ms*.1;DN.stats.last=ms;DN.stats.cached=(DN.stats.cached||0)+1;return;}
+  DN._ck=ck;
   if(!DN.lm){DN.lm=document.createElement('canvas');DN.lx=DN.lm.getContext('2d');}
   const q=DN_LM_SCALE,LWq=Math.ceil(LW*q),LHq=Math.ceil(LH*q);if(DN.lm.width!==LWq||DN.lm.height!==LHq){DN.lm.width=LWq;DN.lm.height=LHq;}
   const L=DN.lx,A=d*(.97-.042*DN.bright),wk=w*(1-d*.5);
@@ -5449,18 +5462,21 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
     X.globalAlpha=1;X.globalCompositeOperation='source-over';};
   const add=(X,list,k)=>{X.globalCompositeOperation='lighter';for(const l of list){if(l[0]===0){const [,x,y,r,col,ca]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(ca,0,1);X.drawImage(dnGlowSpr(col),(x-r)*k,(y-r)*k,2*r*k,2*r*k);}
     else if(l[0]===1){const [,x,y,len,wid,ang,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.setTransform(Math.cos(ang)*k,Math.sin(ang)*k,-Math.sin(ang)*k,Math.cos(ang)*k,x*k,y*k);X.drawImage(dnConeSpr(col),-len*4/124,-wid/2,len*128/124,wid);X.setTransform(1,0,0,1,0,0);}
-    else{const [,x0,y0,x1,y1,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.strokeStyle=col;X.lineWidth=Math.max(1.5,2.2*sc);X.strokeRect(x0,y0,x1-x0,y1-y0);X.globalAlpha=clamp(ca*.3,0,1);X.lineWidth=Math.max(4,9*sc);X.strokeRect(x0,y0,x1-x0,y1-y0);}}
+    else{const [,x0,y0,x1,y1,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.strokeStyle=col;X.lineWidth=Math.max(1,2.2*sc*k);X.strokeRect(x0*k,y0*k,(x1-x0)*k,(y1-y0)*k);X.globalAlpha=clamp(ca*.3,0,1);X.lineWidth=Math.max(2,9*sc*k);X.strokeRect(x0*k,y0*k,(x1-x0)*k,(y1-y0)*k);}}
     X.globalAlpha=1;X.globalCompositeOperation='source-over';};
   punch(L,PG);
   L.fillStyle=`rgba(${nc[0]},${nc[1]},${nc[2]},${A.toFixed(3)})`;for(const [x,y,w2,h2] of roofs)L.fillRect(x*q,y*q,w2*q,h2*q);
   punch(L,PH);
-  const sm=g.imageSmoothingEnabled;g.imageSmoothingEnabled=true;g.drawImage(DN.lm,0,0,LWq,LHq,0,0,LWq/q,LHq/q);
-  // ground glows go through a second small canvas so roofs can mask them too
-  if(!DN.gm){DN.gm=document.createElement('canvas');DN.gx=DN.gm.getContext('2d');}if(DN.gm.width!==LWq||DN.gm.height!==LHq){DN.gm.width=LWq;DN.gm.height=LHq;}
-  const X=DN.gx;X.setTransform(1,0,0,1,0,0);X.globalCompositeOperation='source-over';X.clearRect(0,0,LWq,LHq);add(X,AG,q);
-  X.globalCompositeOperation='destination-out';X.fillStyle='#000';for(const [x,y,w2,h2] of roofs)X.fillRect(x*q,y*q,w2*q,h2*q);X.globalCompositeOperation='source-over';
-  g.globalCompositeOperation='lighter';g.drawImage(DN.gm,0,0,LWq,LHq,0,0,LWq/q,LHq/q);g.globalCompositeOperation='source-over';g.imageSmoothingEnabled=sm;
-  add(g,AH,1);
+  const sm=g.imageSmoothingEnabled;g.imageSmoothingEnabled=true;
+  const gq=DN_GM_SCALE,GWq=Math.ceil(LW*gq),GHq=Math.ceil(LH*gq);
+  if(!DN.gm){DN.gm=document.createElement('canvas');DN.gx=DN.gm.getContext('2d');}if(DN.gm.width!==GWq||DN.gm.height!==GHq){DN.gm.width=GWq;DN.gm.height=GHq;}
+  const X=DN.gx;X.setTransform(1,0,0,1,0,0);X.globalCompositeOperation='source-over';X.clearRect(0,0,GWq,GHq);add(X,AG,gq);
+  X.globalCompositeOperation='destination-out';X.fillStyle='#000';for(const [x,y,w2,h2] of roofs)X.fillRect(x*gq,y*gq,w2*gq,h2*gq);
+  const AHs=[],AHr=[];for(const l of AH)(l[0]===2?AHr:AHs).push(l);
+  add(X,AHs,gq); // window / neon bloom sprites after the roof punch, one upscale
+  g.drawImage(DN.lm,0,0,LWq,LHq,0,0,LW,LH);
+  g.globalCompositeOperation='lighter';g.drawImage(DN.gm,0,0,GWq,GHq,0,0,LW,LH);g.globalCompositeOperation='source-over';g.imageSmoothingEnabled=sm;
+  DN._AHr=AHr;add(g,AHr,1); // sharp neon / shop-sign stroke outlines at full res (just a few rects)
   if(DN.debug)DN.dbg={PG,PH,AG,AH,roofs};
   DN.stats.roofs=roofs.length;const P_=PG.length+PH.length,G_=AG.length+AH.length;
   const ms=performance.now()-t0;DN.stats.ms=DN.stats.ms*.9+ms*.1;DN.stats.last=ms;DN.stats.n=P_+G_;}
@@ -7008,5 +7024,71 @@ rsClear=(o=>function(w){o(w);AL.near=null;})(rsClear);
 // far unit for an incident: the original spawn (upstream on the scene's own street, pointing at it, out of sight) - the most reliable route in
 alSpawnUnit=(o=>function(job){job.cpFar=true;return o(job);})(alSpawnUnit);
 window.__game.cp=CP;Object.assign(window.__game.al,{nearFree:alNearFree,eta:alEta,dispatch:alDispatch,playerCall:alPlayerCall});
+
+// ======================================================================
+//  v9sv (CN-18 / p0d stage 9): save format v4.
+//  One save object with a version, a player profile, and a world.  A future multiplayer build can keep
+//  several profiles next to one world.  Weapons are a list (id + ammo + owned) instead of a 7-slot
+//  array, so all 12 weapons and any later ones fit.  Older saves (v3 and the pre-v3 flat keys) are
+//  migrated on load without dropping fields.
+// ======================================================================
+const SV={v:4,stats:{saves:0,loads:0,migrated:0,err:0}};
+const svWid=i=>(WEAPONS[i]&&WEAPONS[i].name||('w'+i)).toLowerCase().replace(/[^a-z0-9]+/g,'_');
+const svAmmo=a=>a===Infinity?-1:(+a||0);
+const svFromAmmo=a=>a<0?Infinity:(+a||0);
+function svSettingsSnap(){const o={};try{for(const k of['pta_nightbright','pta_touch','pta_display','pta_gore','pta_rainfx','pta_ticker','pta_lores','pta_kb']){const v=localStorage.getItem(k);if(v!=null)o[k]=v;}}catch(e){}return o;}
+function svSettingsApply(o){if(!o||typeof o!=='object')return;try{for(const k in o)if(k.indexOf('pta_')===0&&typeof o[k]==='string')localStorage.setItem(k,o[k]);}catch(e){}}
+function svWeapList(){const L=[];for(let i=0;i<WEAPONS.length;i++)L.push({id:svWid(i),i,ammo:svAmmo(player.ammo[i]),owned:!!(player.owned&&player.owned[i])});return L;}
+function svWeapApply(list,ammoKey,ownedKey,into){const ammo=into[ammoKey]||[],owned=into[ownedKey]||[];
+  const byI=[],byId={};if(Array.isArray(list))for(const w of list){if(!w)continue;if(Number.isFinite(w.i))byI[w.i]=w;if(w.id)byId[w.id]=w;}
+  const n=Math.max(WEAPONS.length,ammo.length,byI.length,list&&list.length||0);
+  const A=[],O=[];for(let i=0;i<n;i++){const w=byI[i]||byId[svWid(i)];
+    if(w){A[i]=svAmmo(w.ammo);O[i]=!!w.owned;}else{A[i]=i<ammo.length?svAmmo(ammo[i]===undefined?0:ammo[i]):(i===0?-1:0);O[i]=!!owned[i];}}
+  into[ammoKey]=A;into[ownedKey]=O;}
+function svStashList(st){if(!st)return{cash:0,items:[],ammo:[]};const ammo=st.ammo||[];
+  if(Array.isArray(st.ammo)&&st.ammo[0]&&typeof st.ammo[0]==='object')return{cash:st.cash|0,items:st.items||[],ammo:st.ammo};
+  return{cash:st.cash|0,items:st.items||[],ammo:ammo.map((a,i)=>({id:svWid(i),i,ammo:svAmmo(a===Infinity?-1:a)}))};}
+function svStashApply(st){if(!st)return st;if(Array.isArray(st.ammo)&&st.ammo[0]&&typeof st.ammo[0]==='object'){const A=[];for(let i=0;i<WEAPONS.length;i++)A[i]=0;
+    for(const w of st.ammo){const i=Number.isFinite(w.i)?w.i:WEAPONS.findIndex((_,k)=>svWid(k)===w.id);if(i>=0)A[i]=svAmmo(w.ammo);}st=Object.assign({},st,{ammo:A});}
+  return st;}
+function svPack(){const o=player.outfit;
+  const profile={money:player.money|0,bank:bank|0,xp:xp|0,skillPts:skillPts|0,stats:stats,career:career,
+    weapons:svWeapList(),wp:player.wp|0,armor:Math.round(player.armor||0),
+    outfit:{shirt:o&&o.top?o.top.c:null,pants:o&&o.pants?o.pants.c:null,hat:o&&o.hat?o.hat.c:null},outfit3:o,
+    banklog:banklog,wardrobe:typeof wardrobe!=='undefined'&&wardrobe?[...wardrobe]:[],inv:player.inv||[],
+    stash:svStashList(typeof stash!=='undefined'?stash:null),
+    garages:typeof garages!=='undefined'?garages:{},tools:typeof tools!=='undefined'?tools:{lockpick:false,bag:false},
+    apts:typeof pois!=='undefined'?pois.filter(q=>q.type==='apt'&&q.owned).map(q=>q.name):[],
+    msgs:typeof imp9Pack==='function'?imp9Pack():null,settings:svSettingsSnap()};
+  const world={tod:typeof DN!=='undefined'?Math.round(DN.min*10)/10:null,tday:typeof DN!=='undefined'?DN.day:1,
+    seed:typeof _simSeed!=='undefined'?(_simSeed>>>0):null,rng:typeof _simS!=='undefined'?{s:_simS>>>0,seed:_simSeed>>>0}:null,
+    wx:typeof WX!=='undefined'?{st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)}:null,
+    bb9:typeof BB9!=='undefined'&&BB9&&BB9.items&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null,
+    wanted:{heat:+heat||0,stars:stars|0,lastSeen:+lastSeen||0},
+    impounds:typeof W4!=='undefined'&&W4.stats?{n:W4.stats.impound|0}:null};
+  return{v:SV.v,profile,world};}
+// flatten v4 (or pass through v3 / unknown) so the existing load wrappers still see the keys they know
+function svToFlat(s){if(!s||typeof s!=='object')return s;
+  if((s.v|0)<4||!s.profile){const f=Object.assign({},s);if(f.ammo&&f.ammo.length<WEAPONS.length){while(f.ammo.length<WEAPONS.length)f.ammo.push(0);}
+    if(f.stash)f.stash=svStashApply(f.stash);SV.stats.migrated++;return f;}
+  const p=s.profile||{},w=s.world||{},f={v:3,money:p.money,bank:p.bank,xp:p.xp,skillPts:p.skillPts,stats:p.stats,career:p.career,
+    ammo:[],owned:[],armor:p.armor,outfit:p.outfit,outfit3:p.outfit3,banklog:p.banklog,wardrobe:p.wardrobe,inv:p.inv,
+    stash:svStashApply(p.stash&&p.stash.ammo&&p.stash.ammo[0]&&typeof p.stash.ammo[0]==='object'?p.stash:{cash:p.stash&&p.stash.cash,items:p.stash&&p.stash.items,ammo:(p.stash&&p.stash.ammo)||[]}),
+    garages:p.garages,tools:p.tools,apts:p.apts,tod:w.tod,tday:w.tday,wx:w.wx,bb9:w.bb9,rng:w.rng,msg9:p.msgs,
+    wp:p.wp,_wanted:w.wanted,_impounds:w.impounds,_settings:p.settings};
+  svWeapApply(p.weapons, 'ammo','owned',f);
+  if(f.stash&&Array.isArray(f.stash.ammo)&&f.stash.ammo[0]&&typeof f.stash.ammo[0]==='object')f.stash=svStashApply(f.stash);
+  SV.stats.migrated++;return f;}
+function svApplyExtra(flat){if(!flat)return;
+  if(Number.isFinite(flat.wp)&&flat.wp>=0&&flat.wp<WEAPONS.length)player.wp=flat.wp;
+  if(flat._wanted){if(Number.isFinite(flat._wanted.heat))heat=flat._wanted.heat;if(Number.isFinite(flat._wanted.stars))stars=flat._wanted.stars;if(Number.isFinite(flat._wanted.lastSeen))lastSeen=flat._wanted.lastSeen;}
+  if(flat._settings)svSettingsApply(flat._settings);
+  if(flat._impounds&&typeof W4!=='undefined'&&W4.stats&&Number.isFinite(flat._impounds.n))W4.stats.impound=flat._impounds.n;}
+function svWrite(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(svPack()));SV.stats.saves++;}catch(e){SV.stats.err++;}}
+saveGame=(o=>function(){const r=o.apply(this,arguments);svWrite();return r;})(saveGame);
+loadGame=(o=>function(){let flat=null;try{const raw=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');SV.lastRaw=raw;flat=svToFlat(raw);if(flat)localStorage.setItem(SAVE_KEY,JSON.stringify(flat));}catch(e){SV.stats.err++;}
+  const r=o.apply(this,arguments);if(r){try{svApplyExtra(flat);svWrite();}catch(e){SV.stats.err++;}SV.stats.loads++;}return r;})(loadGame);
+window.__game=window.__game||{};window.__game.sv={SV,pack:svPack,toFlat:svToFlat,wid:svWid,write:svWrite,v:SV.v};
+window.PTA=window.PTA||{};PTA.save={v:SV.v,pack:svPack,migrate:svToFlat};
 
 </script></body></html>
