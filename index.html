@@ -1162,7 +1162,8 @@ function drawMenu(){const m=menu,u=U,mw=Math.min(W-40*u,(m.preview?720:540)*u),r
   const lw=m.preview?mw*.6:mw,off=clamp(m.sel-vis+1,0,Math.max(0,n-vis)),y0=my+90*u;
   for(let j=0;j<vis;j++){const i=j+off,it=m.items[i],y=y0+j*rowH,sel=i===m.sel;if(sel){ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(mx+8*u,y,lw-16*u,rowH-3*u);ctx.fillStyle=col;ctx.fillRect(mx+8*u,y,4*u,rowH-3*u);}
     let tx=mx+20*u;if(it.swatch){ctx.fillStyle=it.swatch;ctx.fillRect(tx,y+5*u+RP,16*u,16*u);ctx.strokeStyle='#000';ctx.lineWidth=1.5*u;ctx.strokeRect(tx,y+5*u+RP,16*u,16*u);tx+=24*u;}
-    ctx.font='bold '+Math.round(15*u)+'px '+FONT;ctx.fillStyle=it.dis?'#666':sel?'#fff':'#ccc';ctx.fillText(it.label,tx,y+6*u+RP);
+    if(it.band){ctx.fillStyle=it.band;ctx.fillRect(mx+8*u,y,lw-16*u,rowH-3*u);}
+    ctx.font='bold '+Math.round((it.big?18:15)*u)+'px '+FONT;ctx.fillStyle=it.hl&&!sel?it.hl:it.dis?'#666':sel?'#fff':'#ccc';ctx.fillText(it.label,tx,y+(it.big?4:6)*u+RP);
     ctx.textAlign='right';const right=it.right||(it.price>0?'$'+it.price:it.price===0?'FREE':'');ctx.fillStyle=it.dis?'#664':(it.price>player.money?'#f77':'#8f8');ctx.fillText(right,mx+lw-20*u,y+6*u+RP);
     if(it.req&&level()<it.req){ctx.fillStyle='#c8f';ctx.font='bold '+Math.round(11*u)+'px '+FONT;ctx.fillText('LV'+it.req,mx+lw-90*u,y+8*u+RP);}ctx.textAlign='left';
     uiRects.push({x:mx,y,w:lw,h:rowH,fn:()=>{if(menu.sel===i)activateMenuItem(i);else menu.sel=i;}});}
@@ -6747,6 +6748,62 @@ rows8=(o=>function(){const R_=o.apply(this,arguments),p=player,tab=TABS8[INV8.ta
       R_.push({ic:['fish','fish'],name:x.name,sub:f.pkg?'Sell at the bait shop, no questions asked':f.junk?'~$'+x.val+' recycled':'~$'+x.val+'   or cook + eat it for health',right:f.pkg?'HOT':f.junk?'JUNK':'FISH',rcol:f.pkg?'#f66':'#7df',acts,info:'Sell fish at seafood places or the bait shop.'});}}
   else if(tab==='items')R_.splice(1,0,{ic:['cash'],name:'Stash:  $'+stash.cash+',  '+stash.items.length+' item'+(stash.items.length===1?'':'s'),sub:'At your safehouse. Safe when you get WASTED or BUSTED.',right:'',acts:[],info:'Stash goods, cash and weapons at your safehouse.'});
   return R_;})(rows8);
+
+// v9b: WASTED no longer destroys your stolen goods. Someone fences them at the pawn shop nearest to where you died;
+// you get a text, the shop gets a big YOUR STUFF section (buy back at ~50% of value, one by one or all), the shop is
+// marked on the minimap + in GPS, and after ~3 in-game days whatever is left sells off. Saved with the game.
+// BUSTED is unchanged (the police keep the loot).
+const BB9_DAYS=3,BB9_RATE=.5;
+let BB9=null;   // {shop:poi, items:[{x:item, until:gameMinute}]}
+const bbNow9=()=>(DN.day|0)*1440+DN.min;
+const bbPrice9=x=>Math.max(5,Math.round((x.val|0)*BB9_RATE));
+function bbLeft9(m){const d=Math.max(0,m-bbNow9()),dd=Math.floor(d/1440),hh=Math.floor(d%1440/60),mm=Math.floor(d%60);return dd?dd+'d '+hh+'h':hh?hh+'h '+mm+'m':mm+'m';}
+function bbNearestPawn9(x,y){let b=null,bd=1e18;for(const o of pois){if(o.type!=='pawn')continue;const d=Math.hypot(o.spot.x-x,o.spot.y-y);if(d<bd){bd=d;b=o;}}return b;}
+function bbFence9(items,x,y){if(!items.length)return null;const shop=BB9&&BB9.items.length?BB9.shop:bbNearestPawn9(x,y);if(!shop)return null;
+  if(!BB9||BB9.shop!==shop)BB9={shop,items:[]};const until=bbNow9()+BB9_DAYS*1440;for(const it of items)BB9.items.push({x:it,until});
+  const n=items.length,tot=items.reduce((a,it)=>a+bbPrice9(it),0);
+  notify('SOMEONE FENCED YOUR STUFF AT '+shop.name.toUpperCase()+' \u2014 '+n+' ITEM'+(n>1?'S':'')+'. BUY '+(n>1?'THEM':'IT')+' BACK FOR $'+tot+' WITHIN '+BB9_DAYS+' DAYS','item',2,{col:'#ffd23a'});
+  V9B.stats.fenced+=n;return shop;}
+const V9B={stats:{fenced:0,bought:0,sold:0}};
+wasted=(o=>function(){if(state!=='play')return o.apply(this,arguments);
+  const stolen=player.inv.filter(x=>bagStolen9(x)),at=interior&&interior.ret?{x:interior.ret.x,y:interior.ret.y}:player.inCar?{x:player.inCar.x,y:player.inCar.y}:{x:player.x,y:player.y};
+  const r=o.apply(this,arguments);
+  if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{if(bbFence9(gone,at.x,at.y))saveGame();}catch(e){if(!V9.err)V9.err='bb:'+e;}}
+  return r;})(wasted);
+// time runs out -> the shop sells it
+update=(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
+    if(sold.length){BB9.items=left;V9B.stats.sold+=sold.length;notify(BB9.shop.name.toUpperCase()+' SOLD '+(sold.length>1?sold.length+' OF YOUR ITEMS':'YOUR '+sold[0].x.name.toUpperCase())+' \u2014 TOO LATE TO BUY BACK','item',1,{col:'#f98'});}
+    if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}}return r;})(update);
+// the pawn shop menu: a big YOUR STUFF section on top
+function bbBuy9(e){const p=player,x=e.x,v=bbPrice9(x);if(p.money<v){msg('NOT ENOUGH CASH ($'+v+')','#f88');sfx('hurt');return false;}
+  if(carryW()+x.w>carryCap()){msg('TOO HEAVY - SELL OR STASH SOMETHING FIRST','#f88');sfx('hurt');return false;}
+  p.money-=v;p.inv.push(x);BB9.items.splice(BB9.items.indexOf(e),1);V9B.stats.bought++;sfx('cash');msg('GOT YOUR '+x.name.toUpperCase()+' BACK  -$'+v,'#8f8',1.6);
+  if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}saveT=Math.min(saveT,2);return true;}
+function bbDecorate9(sh){if(!menu||!BB9||BB9.shop!==sh||!BB9.items.length)return;const L=BB9.items.slice(),tot=L.reduce((a,e)=>a+bbPrice9(e.x),0),soon=Math.min(...L.map(e=>e.until));
+  const add=[{label:'\u2605 YOUR STUFF ('+L.length+')  \u2014  SELLS OFF IN '+bbLeft9(soon),big:true,hl:'#ffd23a',band:'rgba(255,210,58,.16)',dis:true,why:'SOMEONE FENCED IT HERE AFTER YOU GOT WASTED'}];
+  for(const e of L)add.push({label:'Buy back: '+e.x.name,big:true,hl:'#ffe9a0',price:bbPrice9(e.x),right:'$'+bbPrice9(e.x)+'  ('+bbLeft9(e.until)+')',act:()=>{bbBuy9(e);}});
+  if(L.length>1)add.push({label:'Buy back ALL your stuff',big:true,hl:'#ffd23a',price:tot,right:'$'+tot,act:()=>{for(const e of BB9?BB9.items.slice():[])if(!bbBuy9(e))break;}});
+  add.push({label:'\u2014 SHOP \u2014',dis:true,why:'SELL LOOT OR BUY TOOLS BELOW'});
+  menu.items=add.concat(menu.items);menu.sel=1;menu.sub=(menu.sub||'')+'   YOUR STUFF: '+L.length;
+  const f0=menu.reopen;if(f0)menu.reopen=()=>{f0();bbDecorate9(sh);};}
+openPawn=(o=>function(sh){const r=o.apply(this,arguments);try{bbDecorate9(sh);}catch(e){if(!V9.err)V9.err='bbm:'+e;}return r;})(openPawn);
+// GPS + minimap
+gpsTarget=(o=>function(){if(gps&&gps.type==='bb9'&&BB9&&!(mission&&mission.target))return{x:BB9.shop.spot.x,y:BB9.shop.spot.y,label:'Your stuff: '+BB9.shop.name};return o.apply(this,arguments);})(gpsTarget);
+phoneView=(o=>function(){const v=o.apply(this,arguments);if(phone.app==='gps'&&v&&v.items&&BB9){const s=BB9.shop.spot,d=Math.round(Math.hypot(s.x-focus.x,s.y-focus.y)/8);
+    v.items.splice(1,0,{label:'\u2605 YOUR STUFF: '+BB9.shop.name+' ('+BB9.items.length+')',right:d+'m  '+bbLeft9(Math.min(...BB9.items.map(e=>e.until))),act:()=>{gps={type:'bb9',label:'Your stuff: '+BB9.shop.name};phone.open=false;msg('GPS: YOUR STUFF AT '+BB9.shop.name.toUpperCase(),'#9cf',1.5);}});}return v;})(phoneView);
+drawMiniFish6=(o=>function(M,u,mx0,my0,mw,mh){o.apply(this,arguments);if(!BB9)return;try{let [x,y]=M(BB9.shop.spot.x,BB9.shop.spot.y);const edge=x<mx0||x>mx0+mw||y<my0||y>my0+mh;
+    x=clamp(x,mx0+7*u,mx0+mw-7*u);y=clamp(y,my0+7*u,my0+mh-7*u);const k=.5+.5*Math.sin(rtNow()*5);ctx.strokeStyle='rgba(255,210,58,'+(.55+.45*k)+')';ctx.lineWidth=2*u;ctx.beginPath();ctx.arc(x,y,(edge?5:7+2*k)*u,0,TAU);ctx.stroke();
+    ctx.fillStyle='#ffd23a';ctx.font='bold '+Math.round(9*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('$',x,y+.5*u);}catch(e){}})(drawMiniFish6);
+// save / load
+saveGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.bb9=BB9&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;})(saveGame);
+loadGame=(o=>function(){const r=o.apply(this,arguments);BB9=null;if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'),b=s&&s.bb9;if(b&&Array.isArray(b.items)&&b.items.length){
+    let shop=null,bd=1e18;for(const q of pois){if(q.type!=='pawn')continue;const d=Math.hypot(q.spot.x-b.sx,q.spot.y-b.sy)+(q.name===b.shop?0:1e6);if(d<bd){bd=d;shop=q;}}
+    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}}catch(e){}return r;})(loadGame);
+startGame=(o=>function(fresh){if(fresh)BB9=null;return o.apply(this,arguments);})(startGame);
+window.PTA=window.PTA||{};PTA.bb={get:()=>BB9,set:v=>{BB9=v;},fence:bbFence9,price:bbPrice9,left:bbLeft9,now:bbNow9,decorate:bbDecorate9,V9B,DAYS:BB9_DAYS,RATE:BB9_RATE};
+
+// MSGS app: show the full text of the highlighted message under the list (long texts like the fence text get cut off in the row)
+phoneView=(o=>function(){const v=o.apply(this,arguments);if(!phone||phone.app!=='msgs'||!v||!v.items)return v;try{const N=noteInit(),h=N.hist[phone.sel|0];if(h&&h.text&&h.text.length>26){const w=h.text.split(' '),L=[];let c='';for(const x of w){if((c+' '+x).trim().length>30){L.push(c.trim());c=x;}else c+=' '+x;}if(c.trim())L.push(c.trim());v.foot=L.slice(0,5).concat(v.foot||[]);}}catch(e){}return v;})(phoneView);
 
 // v9r (Phase 0 stage 4): seeded gameplay random numbers.
 // All gameplay randomness (R, rr, ri, pick) comes from one seeded generator (simR, see assemble.py). Drawing, sound and
