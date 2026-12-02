@@ -311,16 +311,26 @@ function updateCamera(dt){const tg=player.inCar||player;let tx=tg.x,ty=tg.y,sp=0
   else if(player.inCar){tx+=tg.vx*.35;ty+=tg.vy*.35;sp=Math.hypot(tg.vx,tg.vy);}
   const k=1-Math.exp(-4*dt);cam.x+=(tx-cam.x)*k;cam.y+=(ty-cam.y)*k;
   const S0=baseS(),tS=S0*(1-.38*clamp(sp/330,0,1));S+=(tS-S)*(1-Math.exp(-1.6*dt));shakeA*=Math.exp(-6*dt);flashT=Math.max(0,flashT-dt);}
+// A land cop's c.siren flag is set when they are dispatched or enter a chase, but the
+// older AI paths only flip mode (idle/traffic/onscene) when the chase or 911 job ends.
+// Audio must follow the live state each frame, not that sticky flag.
+function isSirenSource(c){if(!c||c.wreck)return false;
+  if(c.driver==='copboat')return !!(c.siren&&!(c.cb&&c.cb.leave));
+  if(c.type==='police'||c.driver==='cop'){const m=c.ai&&c.ai.mode;return m==='chase'||m==='respond';}
+  return false;}
+function syncSirenFlags(){for(const c of cars){if(c.driver==='copboat')continue;const on=isSirenSource(c);if(c.siren!==on)c.siren=on;}}
 function updateAudio(){if(!AC)return;const t=AC.currentTime;const frozen=typeof isSimPaused==='function'&&isSimPaused();
   let eg=0,ef=50;
   if(!frozen&&player.inCar&&state==='play'&&!phone.open){const sp=Math.hypot(player.inCar.vx,player.inCar.vy);eg=.05;ef=40+sp*.32+(player.inCar.th>0?18:0);}
   const egV=muted||frozen?0:eg;
   try{engGain.gain.cancelScheduledValues(t);engGain.gain.value=egV;}catch(e){}engGain.gain.setTargetAtTime(egV,t+1e-3,.05);engOsc.frequency.setTargetAtTime(ef,t+1e-3,.05);
-  let sd=1e9;if(!frozen)for(const c of cars)if(c.siren||(c.ai&&c.ai.mode==='chase'))sd=Math.min(sd,Math.hypot(c.x-focus.x,c.y-focus.y));
+  if(!frozen)syncSirenFlags();
+  let sd=1e9;if(!frozen)for(const c of cars)if(isSirenSource(c))sd=Math.min(sd,Math.hypot(c.x-focus.x,c.y-focus.y));
   const sirOn=!muted&&!frozen&&sd<=800;
   try{sirGain.gain.cancelScheduledValues(t);}catch(e){}
-  if(sirOn){const sg=.035*(1-sd/800),f=Math.sin(t*5)>0?720:960;try{sirGain.gain.value=sg;sirOsc.frequency.cancelScheduledValues(t);sirOsc.frequency.value=f;}catch(e){}sirGain.gain.setTargetAtTime(sg,t+1e-3,.08);sirOsc.frequency.setValueAtTime(f,t+1e-3);}
-  else{try{sirGain.gain.value=0;sirOsc.frequency.cancelScheduledValues(t);}catch(e){}sirGain.gain.setTargetAtTime(0,t+1e-3,.04);}}
+  if(muted||frozen){try{sirGain.gain.value=0;sirOsc.frequency.cancelScheduledValues(t);}catch(e){}sirGain.gain.setTargetAtTime(0,t+1e-3,.04);}
+  else if(sirOn){const sg=.035*(1-sd/800),f=Math.sin(t*5)>0?720:960;try{sirGain.gain.value=sg;sirOsc.frequency.cancelScheduledValues(t);sirOsc.frequency.value=f;}catch(e){}sirGain.gain.setTargetAtTime(sg,t+1e-3,.08);sirOsc.frequency.setValueAtTime(f,t+1e-3);}
+  else{try{sirOsc.frequency.cancelScheduledValues(t);}catch(e){}sirGain.gain.setTargetAtTime(0,t+1e-3,.25);}}
 
 // ---------- rendering ----------
 function setWorld(h){const k=S*(1+h);g.setTransform(k,0,0,k,LW/2-camX*k,LH/2-camY*k);}
@@ -7320,6 +7330,8 @@ PTA.pause={freezeSim:true,isSimPaused,setPaused,muteSfx,
   get paused(){return isSimPaused();},
   get sfxMuted(){return AU9.sfxMuted;}};
 PTA.audio={get ac(){return AC;},get master(){return master;},get sfx(){return sfxBus;},get music(){return musicBus;},
-  get muted(){return muted;},get sfxLevel(){return AU9.sfxLevel;},silent:sfxSilent9,liveOsc:sfxLiveOsc9,stopLive:stopLiveSfx};
+  get muted(){return muted;},get sfxLevel(){return AU9.sfxLevel;},silent:sfxSilent9,liveOsc:sfxLiveOsc9,stopLive:stopLiveSfx,
+  isSource:typeof isSirenSource==='function'?isSirenSource:()=>false,
+  sources(){return (typeof cars!=='undefined'?cars:[]).filter(c=>typeof isSirenSource==='function'&&isSirenSource(c));}};
 
 </script></body></html>
