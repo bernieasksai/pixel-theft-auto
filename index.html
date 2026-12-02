@@ -86,17 +86,20 @@ function getChunk(cx,cy){const k=cx+cy*1000;let c=chunkCache.get(k);if(c){chunkC
   c=renderChunk(cx,cy);chunkCache.set(k,c);if(chunkCache.size>90)chunkCache.delete(chunkCache.keys().next().value);return c;}
 
 // ---------- audio ----------
-let AC=null,master=null,noiseBuf=null,engOsc=null,engGain=null,sirOsc=null,sirGain=null,muted=false;
+let AC=null,master=null,sfxBus=null,musicBus=null,noiseBuf=null,engOsc=null,engGain=null,sirOsc=null,sirGain=null,muted=false;
+function audioOut(){return sfxBus||master;}
 function initAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=.35;master.connect(AC.destination);
+  sfxBus=AC.createGain();sfxBus.gain.value=1;sfxBus.connect(master);
+  musicBus=AC.createGain();musicBus.gain.value=1;musicBus.connect(master);
   noiseBuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   engOsc=AC.createOscillator();engOsc.type='sawtooth';const ef=AC.createBiquadFilter();ef.type='lowpass';ef.frequency.value=380;engGain=AC.createGain();engGain.gain.value=0;
-  engOsc.connect(ef);ef.connect(engGain);engGain.connect(master);engOsc.start();
-  sirOsc=AC.createOscillator();sirOsc.type='square';sirGain=AC.createGain();sirGain.gain.value=0;sirOsc.connect(sirGain);sirGain.connect(master);sirOsc.start();
+  engOsc.connect(ef);ef.connect(engGain);engGain.connect(sfxBus);engOsc.start();
+  sirOsc=AC.createOscillator();sirOsc.type='square';sirGain=AC.createGain();sirGain.gain.value=0;sirOsc.connect(sirGain);sirGain.connect(sfxBus);sirOsc.start();
 }catch(e){AC=null;}}
-function sNoise(dur,freq,vol,type){if(!AC||muted||vol<.01)return;const t=AC.currentTime,s=AC.createBufferSource();s.buffer=noiseBuf;const f=AC.createBiquadFilter();f.type=type||'lowpass';f.frequency.value=freq;
-  const gn=AC.createGain();gn.gain.setValueAtTime(vol,t);gn.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(gn);gn.connect(master);s.start(t,Math.random()*.5);s.stop(t+dur+.05);}
-function sTone(f0,f1,dur,vol,type){if(!AC||muted||vol<.01)return;const t=AC.currentTime,o=AC.createOscillator();o.type=type||'square';o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
-  const gn=AC.createGain();gn.gain.setValueAtTime(vol,t);gn.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(gn);gn.connect(master);o.start(t);o.stop(t+dur+.05);}
+function sNoise(dur,freq,vol,type){if(!AC||muted||(typeof isSimPaused==='function'&&isSimPaused())||vol<.01)return;const t=AC.currentTime,s=AC.createBufferSource();s.buffer=noiseBuf;const f=AC.createBiquadFilter();f.type=type||'lowpass';f.frequency.value=freq;
+  const gn=AC.createGain();gn.gain.setValueAtTime(vol,t);gn.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(gn);gn.connect(audioOut());s.start(t,Math.random()*.5);s.stop(t+dur+.05);if(typeof noteSfxOsc==='function')noteSfxOsc(s,gn,t+dur+.05);}
+function sTone(f0,f1,dur,vol,type){if(!AC||muted||(typeof isSimPaused==='function'&&isSimPaused())||vol<.01)return;const t=AC.currentTime,o=AC.createOscillator();o.type=type||'square';o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
+  const gn=AC.createGain();gn.gain.setValueAtTime(vol,t);gn.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(gn);gn.connect(audioOut());o.start(t);o.stop(t+dur+.05);if(typeof noteSfxOsc==='function')noteSfxOsc(o,gn,t+dur+.05);}
 function sfx(k,x,y){if(!AC)return;const at=x===undefined?1:clamp(1-Math.hypot(x-focus.x,y-focus.y)/750,0,1);if(at<=0)return;
   switch(k){case'shot':sNoise(.12,2600,.45*at,'bandpass');sTone(200,60,.07,.25*at);break;
     case'smg':sNoise(.07,3000,.3*at,'bandpass');break;
@@ -308,11 +311,16 @@ function updateCamera(dt){const tg=player.inCar||player;let tx=tg.x,ty=tg.y,sp=0
   else if(player.inCar){tx+=tg.vx*.35;ty+=tg.vy*.35;sp=Math.hypot(tg.vx,tg.vy);}
   const k=1-Math.exp(-4*dt);cam.x+=(tx-cam.x)*k;cam.y+=(ty-cam.y)*k;
   const S0=baseS(),tS=S0*(1-.38*clamp(sp/330,0,1));S+=(tS-S)*(1-Math.exp(-1.6*dt));shakeA*=Math.exp(-6*dt);flashT=Math.max(0,flashT-dt);}
-function updateAudio(){if(!AC)return;const t=AC.currentTime;let eg=0,ef=50;
-  if(player.inCar&&state==='play'&&!phone.open){const sp=Math.hypot(player.inCar.vx,player.inCar.vy);eg=.05;ef=40+sp*.32+(player.inCar.th>0?18:0);}
-  engGain.gain.setTargetAtTime(muted?0:eg,t,.05);engOsc.frequency.setTargetAtTime(ef,t,.05);
-  let sd=1e9;for(const c of cars)if(c.ai&&c.ai.mode==='chase')sd=Math.min(sd,Math.hypot(c.x-focus.x,c.y-focus.y));
-  sirGain.gain.setTargetAtTime(muted||sd>800?0:.035*(1-sd/800),t,.1);sirOsc.frequency.setTargetAtTime(Math.sin(gtime*5)>0?720:960,t,.02);}
+function updateAudio(){if(!AC)return;const t=AC.currentTime;const frozen=typeof isSimPaused==='function'&&isSimPaused();
+  let eg=0,ef=50;
+  if(!frozen&&player.inCar&&state==='play'&&!phone.open){const sp=Math.hypot(player.inCar.vx,player.inCar.vy);eg=.05;ef=40+sp*.32+(player.inCar.th>0?18:0);}
+  const egV=muted||frozen?0:eg;
+  try{engGain.gain.cancelScheduledValues(t);engGain.gain.value=egV;}catch(e){}engGain.gain.setTargetAtTime(egV,t+1e-3,.05);engOsc.frequency.setTargetAtTime(ef,t+1e-3,.05);
+  let sd=1e9;if(!frozen)for(const c of cars)if(c.siren||(c.ai&&c.ai.mode==='chase'))sd=Math.min(sd,Math.hypot(c.x-focus.x,c.y-focus.y));
+  const sirOn=!muted&&!frozen&&sd<=800;
+  try{sirGain.gain.cancelScheduledValues(t);}catch(e){}
+  if(sirOn){const sg=.035*(1-sd/800),f=Math.sin(t*5)>0?720:960;try{sirGain.gain.value=sg;sirOsc.frequency.cancelScheduledValues(t);sirOsc.frequency.value=f;}catch(e){}sirGain.gain.setTargetAtTime(sg,t+1e-3,.08);sirOsc.frequency.setValueAtTime(f,t+1e-3);}
+  else{try{sirGain.gain.value=0;sirOsc.frequency.cancelScheduledValues(t);}catch(e){}sirGain.gain.setTargetAtTime(0,t+1e-3,.04);}}
 
 // ---------- rendering ----------
 function setWorld(h){const k=S*(1+h);g.setTransform(k,0,0,k,LW/2-camX*k,LH/2-camY*k);}
@@ -409,7 +417,7 @@ cv.addEventListener('mousedown',e=>{mouse.x=(e.clientX-CVL)*DPRS;mouse.y=(e.clie
   if(state==='title'||state==='over'){startGame();return;}mouse.down=true;});
 addEventListener('mouseup',()=>{mouse.down=false;});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.down=false;if(state==='play')state='pause';});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.down=false;if(state==='play'){if(typeof setPaused==='function')setPaused(true);else state='pause';}});
 
 let last=performance.now(),fpsAcc=0,fpsN=0,fps=60;
 // p0c stage 7: steady game clock - the simulation always advances in fixed 1/60 s ticks (accumulator), whatever the display rate
@@ -931,6 +939,7 @@ function startGame(fresh){initAudio();cars=[];peds=[];bullets=[];parts=[];pickup
   pickups.push({type:'smg',x:player.x,y:player.y+64,t:0,life:1e9,val:0});
   for(let i=0;i<PEDS;i++)spawnPed(60,700);for(let i=0;i<TRAFFIC;i++)spawnTraffic(120,900,R()<.12);for(let i=0;i<PARKED;i++)spawnParked(100,1000);for(let i=0;i<6;i++)spawnPickup(150,900);
   refreshOffers();msg(loaded?'WELCOME BACK. '+(TOUCHUI?'TAP \u260e FOR YOUR PHONE':'PRESS '+KL('phone')+' FOR YOUR PHONE'):'WELCOME TO THE CITY. '+(TOUCHUI?'TAP \u260e FOR YOUR PHONE':'PRESS '+KL('phone')+' FOR YOUR PHONE'),'#ffd23a',4);}
+// isSimPaused is defined once in v9ps (SP freezes the sim; MP can set freezeSim=false).
 function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(state==='title'){if(code==='Enter'||code==='Space')startGame(false);else if(code==='KeyN')startGame(true);return;}
   if(fade)return;
@@ -948,7 +957,7 @@ function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
   {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&player.ammo[i]>0)player.wp=i;}}
 function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.pausedT||0)+dt;return;}gtime+=dt;
   if(fade){fade.t+=dt;if(!fade.done&&fade.t>=.35){fade.done=true;const f=fade.mid;if(f)f();}if(fade&&fade.t>=.7+fade.hold)fade=null;return;}
-  if(state==='pause')return;
+  if(isSimPaused())return;
   if(state==='title'){titleT+=dt;focus.x=((titleT*70+500)%(WORLD-1000))+500;focus.y=(5*P+1)*T+16;updateWorld(dt);updateCams(dt);updateCamera(dt);return;}
   if(menu)return;
   if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}return;}
@@ -1203,7 +1212,7 @@ function render(){uiRects=[];
   if(state==='title')drawTitle();
   else{drawHUD();drawHUD3();if(phone.open)drawPhone();if(menu)drawMenu();if(state==='pause')bigText('PAUSED','#fff',TOUCHUI?'Tap anywhere to resume':'Press P to resume');}
   if(fade)drawFade();}
-cv.addEventListener('mousedown',e=>{if(!(menu||phone.open))return;mouse.down=false;for(const r of uiRects)if(mouse.x>=r.x&&mouse.x<=r.x+r.w&&mouse.y>=r.y&&mouse.y<=r.y+r.h){r.fn();sfx('phone');return;}});
+cv.addEventListener('mousedown',e=>{if(!(menu||phone.open))return;if(typeof isSimPaused==='function'&&isSimPaused())return;mouse.down=false;for(const r of uiRects)if(mouse.x>=r.x&&mouse.x<=r.x+r.w&&mouse.y>=r.y&&mouse.y<=r.y+r.h){r.fn();sfx('phone');return;}});
 addEventListener('wheel',e=>{if(menu)menuKey(e.deltaY>0?'ArrowDown':'ArrowUp');else if(phone.open&&phone.app!=='home')phoneKey(e.deltaY>0?'ArrowDown':'ArrowUp');},{passive:true});
 
 // ---------- boot ----------
@@ -1711,7 +1720,7 @@ function onTouchEnd(e){e.preventDefault();if(!TOUCHUI)return;
     if(TS.aim&&TS.aim.id===id){TS.aim=null;mouse.down=false;mouse.last=-99;}
     const h=TS.held[id];if(h){if(h.hold)keys[h.key]=false;delete TS.held[id];}
     for(const b of TS.btns)b._down=false;
-    if(TS.menuDrag&&TS.menuDrag.id===id){const d=TS.menuDrag;TS.menuDrag=null;if(!d.moved&&e.type==='touchend'&&(menu||phone.open)){for(const r of uiRects)if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h){r.fn();sfx('phone');break;}}}}}
+    if(TS.menuDrag&&TS.menuDrag.id===id){const d=TS.menuDrag;TS.menuDrag=null;if(!d.moved&&e.type==='touchend'&&(menu||phone.open)&&!(typeof isSimPaused==='function'&&isSimPaused())){for(const r of uiRects)if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h){r.fn();sfx('phone');break;}}}}}
 document.addEventListener('touchstart',onTouchStart,{passive:false});document.addEventListener('touchmove',onTouchMove,{passive:false});
 document.addEventListener('touchend',onTouchEnd,{passive:false});document.addEventListener('touchcancel',onTouchEnd,{passive:false});
 for(const ev of['gesturestart','gesturechange','dblclick'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
@@ -6214,8 +6223,8 @@ dnLight=(o=>function(){wxPre();o();try{wxPost();}catch(e){WX.err=String(e);}})(d
 // ---------------------------------------------------------------- audio: rain loop, thunder (in wxTick), wipers
 function wxAudio(dt){if(typeof AC==='undefined'||!AC)return;try{
   if(!WX.au){const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;const f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=1500;f.Q.value=.5;
-    const f2=AC.createBiquadFilter();f2.type='lowpass';f2.frequency.value=5200;const gn=AC.createGain();gn.gain.value=0;s.connect(f);f.connect(f2);f2.connect(gn);gn.connect(master);s.start();WX.au={s,gn};}
-  const v=muted?0:(.07*WX.rain+.07*WX.rain*WX.rain)*(interior?.35:1)*(player.inCar?.7:1);WX.au.gn.gain.setTargetAtTime(v,AC.currentTime,.4);
+    const f2=AC.createBiquadFilter();f2.type='lowpass';f2.frequency.value=5200;const gn=AC.createGain();gn.gain.value=0;s.connect(f);f.connect(f2);f2.connect(gn);gn.connect((typeof sfxBus!=='undefined'&&sfxBus)||master);s.start();WX.au={s,gn};}
+  const v=(muted||(typeof isSimPaused==='function'&&isSimPaused()))?0:(.07*WX.rain+.07*WX.rain*WX.rain)*(interior?.35:1)*(player.inCar?.7:1);WX.au.gn.gain.setTargetAtTime(v,AC.currentTime,.4);
   if(player.inCar&&!player.inCar.boat&&WX.rain>.15){WX.wiperT-=dt;if(WX.wiperT<=0){WX.wiperT=WX.rain>.6?.8:1.4;sTone(560,380,.09,.03,'triangle');}}else WX.wiperT=0;}catch(e){}}
 // ---------------------------------------------------------------- saves / new game
 saveGame=(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.wx={st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}})(saveGame);
@@ -6484,7 +6493,7 @@ function drawInv8(){const s=sc8(),c=ctx,P=TOUCHUI?10*DPRS:14*s,x0=P,y0=P,w=W-2*P
   if(cur){c.textAlign='left';c.textBaseline='top';c.font='bold '+Math.round(17*s)+'px '+FONT;let nm=cur.name;fitText(nm,w-40*s);c.fillStyle='#fff';c.fillText(nm,x0+20*s,py+8*s);
     c.font=Math.round(14*s)+'px '+FONT;fitText(cur.info||cur.sub||'',w-40*s);c.fillStyle='#bcd';c.fillText(cur.info||cur.sub||'',x0+20*s,py+33*s);
     const acts=(cur.acts||[]).slice(0,4);let bx=x0+20*s;const bw=Math.min(240*s,(w-40*s-(acts.length-1)*10*s)/Math.max(1,acts.length));
-    acts.forEach((a,k)=>{btn8(bx,py+58*s,bw,bh,(TOUCHUI?'':(k+1)+'  ')+a.l,'#8cf',()=>{a.fn();INV8.flash=.25;},s,k===0);bx+=bw+10*s;});
+    acts.forEach((a,k)=>{btn8(bx,py+58*s,bw,bh,(TOUCHUI?'':(k+1)+'  ')+a.l,'#8cf',()=>{if(typeof isSimPaused==='function'&&isSimPaused())return;a.fn();INV8.flash=.25;},s,k===0);bx+=bw+10*s;});
     if(!acts.length){c.font=Math.round(13*s)+'px '+FONT;c.fillStyle='#888';c.textAlign='left';c.textBaseline='middle';c.fillText('Nothing to do with this one.',x0+20*s,py+58*s+bh/2);}}
   if(foot){c.textAlign='left';c.textBaseline='top';c.font=Math.round(12*s)+'px '+FONT;c.fillStyle='rgba(255,255,255,.55)';const ft='\u2190/\u2192 tabs    \u2191/\u2193 select    ENTER / 1-4: actions    '+KL('bag')+' / ESC: close    mouse: click, wheel scrolls';fitText(ft,w-40*s);c.fillText(ft,x0+20*s,py+ph-18*s);}
   // list
@@ -6497,7 +6506,7 @@ function drawInv8(){const s=sc8(),c=ctx,P=TOUCHUI?10*DPRS:14*s,x0=P,y0=P,w=W-2*P
     const sb=rows.length>vis?60*s:0,tx=rx+22*s+isz,rw2=r.right?120*s:0;c.textAlign='left';c.textBaseline='top';c.font='bold '+Math.round(18*s)+'px '+FONT;let t1=r.name;fitText(t1,rw-(tx-rx)-rw2-14*s-sb);c.fillStyle=r.dim?'#999':sel?'#fff':'#e6e6e6';c.fillText(t1,tx,ry+6*s);
     c.font=Math.round(14*s)+'px '+FONT;fitText(r.sub||'',rw-(tx-rx)-rw2-14*s-sb);c.fillStyle=r.dim?'#777':'#aab';c.fillText(r.sub||'',tx,ry+(TOUCHUI?32:30)*s);c.globalAlpha=1;
     if(r.right){c.textAlign='right';c.font='bold '+Math.round(15*s)+'px '+FONT;fitText(r.right,rw2);c.fillStyle=r.rcol||'#ccc';c.fillText(r.right,rx+rw-14*s-sb,ry+(rh-4*s)/2-8*s);}
-    INV8.rects.push({x:rx,y:ry,w:rw,h:rh-4*s,fn:()=>{if(INV8.sel===i&&!TOUCHUI&&r.acts&&r.acts[0]){r.acts[0].fn();}INV8.sel=i;},row:1});}
+    INV8.rects.push({x:rx,y:ry,w:rw,h:rh-4*s,fn:()=>{if(INV8.sel===i&&!TOUCHUI&&r.acts&&r.acts[0]){if(!(typeof isSimPaused==='function'&&isSimPaused()))r.acts[0].fn();}INV8.sel=i;},row:1});}
   if(rows.length>vis){c.textAlign='right';c.textBaseline='top';c.font='bold '+Math.round(14*s)+'px '+FONT;c.fillStyle='#ffd23a';
     if(INV8.scroll>0)btn8(x0+w-64*s,ly,48*s,36*s,'\u25b2','#ffd23a',()=>{INV8.sel=Math.max(0,INV8.sel-vis);},s);
     if(INV8.scroll+vis<rows.length)btn8(x0+w-64*s,ly+lh-40*s,48*s,36*s,'\u25bc','#ffd23a',()=>{INV8.sel=Math.min(rows.length-1,INV8.sel+vis);},s);}
@@ -6514,7 +6523,7 @@ function invKey8(code){const rows=INV8.rowsCache||rows8(),n=rows.length,cur=rows
   if(code==='ArrowUp'||code==='KeyW'){if(n)INV8.sel=(INV8.sel+n-1)%n;return;}
   if(code==='ArrowDown'||code==='KeyS'){if(n)INV8.sel=(INV8.sel+1)%n;return;}
   const m=/^Digit([1-6])$/.exec(code);let k=-1;if(m)k=+m[1]-1;else if(code==='Enter'||code==='Space'||code==='KeyE'||code==='NumpadEnter')k=0;
-  if(k>=0&&cur&&cur.acts&&cur.acts[k]){cur.acts[k].fn();INV8.flash=.25;}}
+  if(k>=0&&cur&&cur.acts&&cur.acts[k]){if(typeof isSimPaused==='function'&&isSimPaused())return;cur.acts[k].fn();INV8.flash=.25;}}
 onPress=(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key:'+e;console.error(e);}return;}
   if(code==='KeyI'&&(state==='play'||state==='pause')&&!menu&&!phone.open&&!fade){openInv8();return;}
   return o.apply(this,arguments);})(onPress);
@@ -7217,5 +7226,100 @@ window.__game.pl={players:()=>players,local:()=>localPlayer,addDummy:plAddDummy,
   nearest:nearestPlayer,body:plBody,near:nearAnyPlayer,outOfSight:outOfSightAll,dist:plDist,chase:plChaseTarget,
   eid:{alloc:eidAlloc,get:eidGet,next:()=>EID.next,stamp:eidStampAll,reset:eidReset,stats:EID.stats,map:EID.map}};
 window.PTA=window.PTA||{};PTA.players={list:()=>players,local:()=>localPlayer,nearest:nearestPlayer,near:nearAnyPlayer,outOfSight:outOfSightAll,eid:eidGet};
+
+// v9ps: single-player pause gate + SFX bus mute.
+//
+// Design (SP now, MP later):
+//   state==='pause' means the pause UI is up.
+//   isSimPaused() means the WORLD and SFX should freeze. Today that is
+//     (state==='pause' && PTA.pause.freezeSim). freezeSim is true in single
+//     player. A future multiplayer mode can set freezeSim to false so the
+//     pause menu can be open without stopping the sim or other players.
+//   Audio is split: sfxBus (sirens, engines, rain, one-shots, alarms) and
+//     musicBus (BGM). Pause mutes/stops the SFX bus only; the AudioContext
+//     is not suspended, so background music would keep playing. There is no
+//     BGM yet, so pause is silent except for any future music on musicBus.
+//   All "should this interact / spend / tick the world?" checks should go
+//     through isSimPaused(), not a raw state==='pause' test.
+function isSimPaused(){return state==='pause'&&(typeof PTA==='undefined'||!PTA.pause||PTA.pause.freezeSim!==false);}
+const AU9={live:[],sfxMuted:false,hidePaused:false};
+function noteSfxOsc(o,gn,until){AU9.live.push({o,gn,until});if(AU9.live.length>24)AU9.live=AU9.live.filter(x=>x.until> (AC?AC.currentTime:0));}
+function stopLiveSfx(){if(!AC)return;const t=AC.currentTime;
+  for(const x of AU9.live){try{x.o.stop(t);}catch(e){}try{x.o.disconnect();}catch(e){}try{x.gn.disconnect();}catch(e){}}
+  AU9.live.length=0;}
+function muteSfx(on){if(!AC)return;const t=AC.currentTime,g=sfxBus||master;if(!g)return;
+  const v=on||muted?0:1;
+  try{g.gain.cancelScheduledValues(t);}catch(e){}
+  try{g.gain.value=v;}catch(e){}
+  try{g.gain.setValueAtTime(v,t);}catch(e){}
+  AU9.sfxLevel=v;
+  if(on){stopLiveSfx();
+    const zero=n=>{if(!n)return;try{n.gain.cancelScheduledValues(t);n.gain.value=0;n.gain.setValueAtTime(0,t);}catch(e){}};
+    zero(sirGain);zero(engGain);if(typeof WX!=='undefined'&&WX.au)zero(WX.au.gn);
+    if(sirOsc){try{sirOsc.frequency.cancelScheduledValues(t);}catch(e){}}}
+  AU9.sfxMuted=!!on;}
+function setPaused(on){if(on){if(state==='play')state='pause';muteSfx(true);}
+  else{if(state==='pause')state='play';muteSfx(false);}return isSimPaused();}
+// ---- input: while the sim is paused, only the pause UI and inventory *viewing* work
+onPress=(o=>function(code){
+  if(code==='KeyP'||(code==='Escape'&&!menu&&!phone.open&&!(typeof INV8!=='undefined'&&INV8.open))){
+    if(state==='play'){setPaused(true);return;}
+    if(state==='pause'){setPaused(false);return;}
+  }
+  if(isSimPaused()){
+    if(typeof INV8!=='undefined'&&INV8.open)return o.apply(this,arguments); // nav / close only; acts are gated in v8i
+    if(code==='KeyI'&&!fade){if(typeof openInv8==='function')openInv8();return;}
+    return;
+  }
+  return o.apply(this,arguments);
+})(onPress);
+// freeze the whole update chain (weather, wanted, day/night, touch-repeat, ...)
+update=(o=>function(dt){if(isSimPaused())return;return o.apply(this,arguments);})(update);
+// shops / phone / bank / fines: a second lock so a missed click path cannot spend
+if(typeof activateMenuItem==='function')activateMenuItem=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(activateMenuItem);
+if(typeof menuKey==='function')menuKey=(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);})(menuKey);
+if(typeof phoneKey==='function')phoneKey=(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);})(phoneKey);
+if(typeof buy==='function')buy=(o=>function(price,fn,req){const act=o(price,fn,req);return function(){if(isSimPaused())return;return act.apply(this,arguments);};})(buy);
+if(typeof bankTx==='function')bankTx=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(bankTx);
+if(typeof payFines5==='function')payFines5=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(payFines5);
+if(typeof openMenu==='function')openMenu=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openMenu);
+if(typeof openPhone==='function')openPhone=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openPhone);
+if(typeof openShop==='function')openShop=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openShop);
+if(typeof openGarage==='function')openGarage=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openGarage);
+if(typeof openBank==='function')openBank=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openBank);
+if(typeof openStash==='function')openStash=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openStash);
+if(typeof openPawn==='function')openPawn=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openPawn);
+if(typeof bbBuy9==='function')bbBuy9=(o=>function(){if(isSimPaused())return false;return o.apply(this,arguments);})(bbBuy9);
+if(typeof sellSpare8==='function')sellSpare8=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(sellSpare8);
+if(typeof attBuy8==='function')attBuy8=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(attBuy8);
+if(typeof gearBuy8==='function')gearBuy8=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(gearBuy8);
+
+// tab hidden: mute SFX; in SP also open the pause menu so the world stays frozen
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(state==='play'){AU9.hidePaused=true;setPaused(true);}else muteSfx(isSimPaused()||true);}
+  else{if(AU9.hidePaused&&state==='pause'){AU9.hidePaused=false;/* stay paused; SFX stay muted */}
+    else if(!isSimPaused())muteSfx(false);}
+});
+// if something else set state='pause' without setPaused, keep the SFX bus in sync
+updateAudio=(o=>function(){if(isSimPaused()&&!AU9.sfxMuted)muteSfx(true);if(!isSimPaused()&&AU9.sfxMuted&&!muted)muteSfx(false);return o.apply(this,arguments);})(updateAudio);
+function sfxSilent9(){if(!AC)return true;const eps=.02;
+  const gv=n=>{if(!n)return 0;try{return n.gain.value;}catch(e){return 0;}};
+  const bus=AU9.sfxLevel!=null?AU9.sfxLevel:gv(sfxBus);
+  if(bus<=eps)return true; // bus muted (intended level; AudioParam.value can lag)
+  if(gv(sirGain)>eps||gv(engGain)>eps)return false;
+  if(typeof WX!=='undefined'&&WX.au&&gv(WX.au.gn)>eps)return false;
+  const now=AC.currentTime;if(AU9.live.some(x=>x.until>now+0.01))return false;
+  return bus<=eps;}
+function sfxLiveOsc9(){if(!AC)return[];const out=[],now=AC.currentTime,eps=.02,gv=n=>{try{return n.gain.value;}catch(e){return 0;}};
+  if(sirOsc&&gv(sirGain)>eps&&gv(sfxBus)>eps)out.push({kind:'siren',gain:gv(sirGain)});
+  if(engOsc&&gv(engGain)>eps&&gv(sfxBus)>eps)out.push({kind:'engine',gain:gv(engGain)});
+  for(const x of AU9.live)if(x.until>now)out.push({kind:'oneshot',until:x.until});
+  return out;}
+window.PTA=window.PTA||{};
+PTA.pause={freezeSim:true,isSimPaused,setPaused,muteSfx,
+  get paused(){return isSimPaused();},
+  get sfxMuted(){return AU9.sfxMuted;}};
+PTA.audio={get ac(){return AC;},get master(){return master;},get sfx(){return sfxBus;},get music(){return musicBus;},
+  get muted(){return muted;},get sfxLevel(){return AU9.sfxLevel;},silent:sfxSilent9,liveOsc:sfxLiveOsc9,stopLive:stopLiveSfx};
 
 </script></body></html>
