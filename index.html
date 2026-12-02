@@ -424,10 +424,10 @@ addEventListener('keydown',e=>kbDown(e));
 addEventListener('keyup',e=>kbUp(e));
 cv.addEventListener('mousemove',e=>{mouse.x=(e.clientX-CVL)*DPRS;mouse.y=(e.clientY-CVT)*DPRS;mouse.last=gtime;});
 cv.addEventListener('mousedown',e=>{mouse.x=(e.clientX-CVL)*DPRS;mouse.y=(e.clientY-CVT)*DPRS;mouse.last=gtime;initAudio();if(AC&&AC.state==='suspended')AC.resume();
-  if(state==='title'||state==='over'){startGame();return;}mouse.down=true;});
+  if(state==='title'||state==='over'){if(e.button===0)startGame();return;}if(e.button===0)mouse.down=true;});
 addEventListener('mouseup',()=>{mouse.down=false;});
-cv.addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.down=false;if(state==='play'){if(typeof setPaused==='function')setPaused(true);else state='pause';}});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();if(typeof releaseAllInput==='function')releaseAllInput();});
+addEventListener('blur',()=>{if(typeof releaseAllInput==='function')releaseAllInput();else{for(const k in keys)keys[k]=false;mouse.down=false;}if(state==='play'){if(typeof setPaused==='function')setPaused(true);else state='pause';}});
 
 let last=performance.now(),fpsAcc=0,fpsN=0,fps=60;
 // p0c stage 7: steady game clock - the simulation always advances in fixed 1/60 s ticks (accumulator), whatever the display rate
@@ -7333,5 +7333,61 @@ PTA.audio={get ac(){return AC;},get master(){return master;},get sfx(){return sf
   get muted(){return muted;},get sfxLevel(){return AU9.sfxLevel;},silent:sfxSilent9,liveOsc:sfxLiveOsc9,stopLive:stopLiveSfx,
   isSource:typeof isSirenSource==='function'?isSirenSource:()=>false,
   sources(){return (typeof cars!=='undefined'?cars:[]).filter(c=>typeof isSirenSource==='function'&&isSirenSource(c));}};
+
+// v9in (CN-22): Firefox Shift+right-click still opens a context menu (preventDefault is
+// ignored by design). keyup/mouseup are dropped, so WASD / fire stay "held".
+// releaseAllInput() clears every held key, mouse button, and touch/joystick state.
+// Called on contextmenu (we still preventDefault for normal right-click), blur,
+// visibilitychange hidden, pointercancel, lostpointercapture, mouseleave of the
+// window/document, and fullscreenchange. Blur still pauses SP (CN-21). Sneak is a
+// toggle (ST.crouch) and is left alone; sprint is a held Shift and is released.
+// The right mouse button is not used in-game (only button 0 aims/fires).
+function releaseAllInput(){
+  for(const k in keys)keys[k]=false;
+  if(typeof KB!=='undefined'&&KB){KB.phys={};KB.swallow={};}
+  mouse.down=false;
+  if(typeof releaseTouch==='function')releaseTouch();
+  if(typeof GP!=='undefined'&&GP){GP.held={};GP.fire=false;GP.nav={};}
+  return true;}
+function reconcileModifiers(e){
+  if(!e)return;
+  const phys=typeof KB!=='undefined'&&KB?KB.phys:null;
+  const off=(a,b)=>{keys[a]=false;keys[b]=false;if(phys){phys[a]=false;phys[b]=false;}};
+  const on=(a,b)=>{if(!keys[a]&&!keys[b]){keys[a]=true;if(phys)phys[a]=true;}};
+  const sync=(a,b,v)=>{if(v)on(a,b);else off(a,b);};
+  if('shiftKey' in e)sync('ShiftLeft','ShiftRight',!!e.shiftKey);
+  if('ctrlKey' in e)sync('ControlLeft','ControlRight',!!e.ctrlKey);
+  if('altKey' in e)sync('AltLeft','AltRight',!!e.altKey);
+  if(typeof e.getModifierState==='function'){
+    if(!e.getModifierState('Meta')&&!e.getModifierState('OS')){
+      keys.MetaLeft=keys.MetaRight=keys.OSLeft=keys.OSRight=false;
+      if(phys)phys.MetaLeft=phys.MetaRight=phys.OSLeft=phys.OSRight=false;}}
+}
+function healMouseButtons(e){
+  if(!e||e.buttons==null)return;
+  if(e.buttons===0||!(e.buttons&1)){
+    if((typeof GP==='undefined'||!GP.fire)&&(typeof TS==='undefined'||!TS.aim))mouse.down=false;}
+}
+function onInputInterrupt(e){
+  if(e&&e.type==='contextmenu'){try{e.preventDefault();}catch(err){}}
+  releaseAllInput();}
+addEventListener('contextmenu',onInputInterrupt,true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseAllInput();});
+addEventListener('pointercancel',onInputInterrupt,true);
+addEventListener('lostpointercapture',onInputInterrupt,true);
+const _ml=e=>releaseAllInput();
+addEventListener('mouseleave',_ml);
+document.addEventListener('mouseleave',_ml);
+if(document.documentElement)document.documentElement.addEventListener('mouseleave',_ml);
+addEventListener('fullscreenchange',onInputInterrupt);
+document.addEventListener('fullscreenchange',onInputInterrupt);
+document.addEventListener('webkitfullscreenchange',onInputInterrupt);
+addEventListener('keydown',e=>reconcileModifiers(e),true);
+addEventListener('keyup',e=>reconcileModifiers(e),true);
+addEventListener('mousemove',e=>{reconcileModifiers(e);healMouseButtons(e);},true);
+// pause always drops held keys so unpausing after blur / a context menu is clean
+if(typeof setPaused==='function')setPaused=(o=>function(on){if(on)releaseAllInput();return o.apply(this,arguments);})(setPaused);
+window.PTA=window.PTA||{};
+PTA.input={releaseAllInput,reconcileModifiers,healMouseButtons};
 
 </script></body></html>
