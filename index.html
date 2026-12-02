@@ -171,7 +171,7 @@ function ringTile(r0,r1,pred){for(let i=0;i<24;i++){const a=R()*TAU,d=rr(r0,r1),
   if(tx<0||ty<0||tx>=N||ty>=N)continue;if(pred(tileAt(tx,ty),tx,ty))return{tx,ty,x:(tx+.5)*T,y:(ty+.5)*T};}return null;}
 function carNear(x,y,d){for(const c of cars)if(Math.abs(c.x-x)<d&&Math.abs(c.y-y)<d)return true;return false;}
 function laneFor(d,ix,iy){return d===1?(ix*P+.5)*T:d===3?(ix*P+1.5)*T:d===2?(iy*P+.5)*T:(iy*P+1.5)*T;}
-function spawnChase(r0,r1){const s=ringTile(r0,r1,t=>t===ROAD);if(!s||carNear(s.x,s.y,40))return;const tg=player.inCar||player;
+function spawnChase(r0,r1){const s=ringTile(r0,r1,t=>t===ROAD);if(!s||carNear(s.x,s.y,40))return;const tg=plBody(nearestPlayer(s.x,s.y));
   const c=makeCar('police',s.x,s.y,Math.atan2(tg.y-s.y,tg.x-s.x));c.driver='cop';c.ai={mode:'chase',stuck:0,rev:0,navT:0,nav:null,blockT:0,panic:0};
   c.vx=Math.cos(c.a)*120;c.vy=Math.sin(c.a)*120;cars.push(c);}
 function spawnParked(r0,r1){if(!lotSlots.length)return;for(let i=0;i<10;i++){const s=pick(lotSlots);const d=Math.hypot(s.x-focus.x,s.y-focus.y);if(d<r0||d>r1||carNear(s.x,s.y,24))continue;
@@ -295,7 +295,7 @@ function updateWorld(dt){
   for(let i=msgs.length-1;i>=0;i--){msgs[i].t-=dt;if(msgs[i].t<=0)msgs.splice(i,1);}
   manageT-=dt;if(manageT<=0){manageT=.2;manage();}}
 function updateWanted(dt){
-  if(state==='play'){let spotted=false;const tg=player.inCar||player;
+  if(state==='play'){let spotted=false;const tg=plBody(nearestPlayer(focus.x,focus.y));
     for(const c of cars)if(c.ai&&c.ai.mode==='chase'&&c.driver==='cop'&&Math.hypot(c.x-tg.x,c.y-tg.y)<420&&los(c.x,c.y,tg.x,tg.y)){spotted=true;break;}
     if(!spotted)for(const p of peds)if(p.cop&&!p.dead&&Math.hypot(p.x-tg.x,p.y-tg.y)<360&&los(p.x,p.y,tg.x,tg.y)){spotted=true;break;}
     if(spotted)lastSeen=0;else lastSeen+=dt;
@@ -548,7 +548,7 @@ function updatePed(p,dt){if(p.dead){p.deadT+=dt;return;}
   p.shootT-=dt;p.punchT-=dt;p.swingT=Math.max(0,p.swingT-dt);if(p.cool>0)p.cool-=dt;
   if(p.down>0){p.down-=dt;if(p.down<=0){p.down=0;p.ko=false;if(!p.cop){if(p.brave){p.hostile=true;p.hostT=8;}else{p.state='flee';p.fx=player.x;p.fy=player.y;p.t=5;}}}resolveCircleTiles(p,4);return;}
   let mx=0,my=0,spd=0;
-  if(p.cop&&stars>0&&player.active){const tg=player.inCar||player,dx=tg.x-p.x,dy=tg.y-p.y,d=Math.hypot(dx,dy)||1;
+  if(p.cop&&stars>0&&player.active){const P=plChaseTarget(p),tg=plBody(P),dx=tg.x-p.x,dy=tg.y-p.y,d=Math.hypot(dx,dy)||1;
     p.a=Math.atan2(dy,dx);if(d>(player.inCar?tg.L/2+9:11)){mx=dx/d;my=dy/d;spd=stars>=3?100:88;}
     if(stars>=2&&d<240&&p.shootT<=0&&los(p.x,p.y,tg.x,tg.y)){p.shootT=Math.max(.35,rr(.8,1.4)-stars*.1);const a=p.a+(R()-.5)*.16;
       bullets.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*600,vy:Math.sin(a)*600,life:.6,dmg:7,owner:'cop',ignore:null});
@@ -556,7 +556,7 @@ function updatePed(p,dt){if(p.dead){p.deadT+=dt;return;}
     if(!player.inCar&&d<13){p.bust+=dt;if(p.bust>1.1)busted();}
     else if(player.inCar&&Math.hypot(tg.vx,tg.vy)<20&&carDist(tg,p.x,p.y)<10){p.bust+=dt;if(p.bust>1.4)busted();}
     else p.bust=Math.max(0,p.bust-dt);}
-  else if(p.hostile&&player.active){const tg=player.inCar||player,dx=tg.x-p.x,dy=tg.y-p.y,d=Math.hypot(dx,dy)||1;p.a=Math.atan2(dy,dx);
+  else if(p.hostile&&player.active){const P=nearestPlayer(p.x,p.y),tg=plBody(P),dx=tg.x-p.x,dy=tg.y-p.y,d=Math.hypot(dx,dy)||1;p.a=Math.atan2(dy,dx);
     if(p.gun){if(d>110){mx=dx/d;my=dy/d;spd=80;}
       if(d<250&&p.shootT<=0&&los(p.x,p.y,tg.x,tg.y)){p.shootT=rr(.7,1.3);const a=p.a+(R()-.5)*.22;
         bullets.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*600,vy:Math.sin(a)*600,life:.6,dmg:6,owner:'thug',ignore:null});addP(p.x+Math.cos(a)*9,p.y+Math.sin(a)*9,0,0,.05,4,'#fff6a0',true);sfx('shot',p.x,p.y);}}
@@ -1883,8 +1883,8 @@ function copWarnPeds(c){const fx=Math.cos(c.a),fy=Math.sin(c.a),sp=Math.max(0,c.
     if(p.sirenT>gtime)continue;p.sirenT=gtime+1.2;if(R()>.88)continue;   // some freeze - it is GTA after all
     // flee from the nearest point on the car's path -> sideways dive
     p.state='flee';p.fx=c.x+fx*f-fy*(l>=0?-4:4);p.fy=c.y+fy*f+fx*(l>=0?-4:4);p.t=rr(.7,1.2);p.dive=.6;}}
-function aiChase(c,dt){const ai=c.ai;const tg=player.inCar||player;
-  if(!player.active||stars===0){c.th=c.vf>8?-1:0;c.st=0;c.hb=false;if(stars===0)ai.mode='idle';return;}
+function aiChase(c,dt){const ai=c.ai;const P=plChaseTarget(c),tg=plBody(P);
+  if(!P||!P.active||stars===0){c.th=c.vf>8?-1:0;c.st=0;c.hb=false;if(stars===0)ai.mode='idle';return;}
   ai.reckT=(ai.reckT||0)-dt;if(ai.reckT<=0){ai.reckT=rr(5,9);ai.reck=R()<COP_RECK[stars];}
   const dx=tg.x-c.x,dy=tg.y-c.y,dist=Math.hypot(dx,dy)||1;let tx=tg.x+(tg.vx||0)*.35,ty=tg.y+(tg.vy||0)*.35;
   const closeR=120+30*stars;
@@ -1899,7 +1899,7 @@ function aiChase(c,dt){const ai=c.ai;const tg=player.inCar||player;
   let avoid=0;if(wl)avoid+=1;if(wr)avoid-=1;if(wf&&!wl&&!wr)avoid+=diff>=0?1:-1;
   let st=clamp(diff*2.5+avoid*.9,-1,1),th=1;
   if(Math.abs(diff)>1.6&&dist<220)th=.45;
-  if(!player.inCar&&dist<100)th=c.vf>10?-1:0;
+  if(P&&!P.inCar&&dist<100)th=c.vf>10?-1:0;
   // pedestrian look-ahead: swerve if there is room, brake if we cannot stop in time, creep (<55, never lethal) if they will not move
   ai.pedHit=null;
   if(!ai.reck&&c.vf>-5){const lk=36+Math.max(0,c.vf)*.7,h=copLookPed(c,lk,st);
@@ -2875,13 +2875,13 @@ function laneSpot(cx,cy,r0,r1,avoidView,toward){for(let i=0;i<40;i++){const a=R(
     if(tx<1||ty<1||tx>=N-1||ty>=N-1)continue;const k=ty*N+tx;if(tileAt(tx,ty)!==ROAD||NODEAT[k]>=0||((vAt[k]>=0)===(hAt[k]>=0)))continue;
     const ax=vAt[k]>=0?'v':'h',L=ax==='v'?VL[vAt[k]]:HL[hAt[k]],o=(ax==='v'?tx:ty)-L.i*P;const dirs=Object.keys(L.lanes).map(Number).filter(dd=>L.lanes[dd].includes(o));if(!dirs.length)continue;
     let dir=dirs[0],bs=-1e9;for(const dd of dirs){const s=toward?DX[dd]*(cx-x)+DY[dd]*(cy-y):R();if(s>bs){bs=s;dir=dd;}}
-    const px=ax==='v'?laneXY(L,o):(tx+.5)*T,py=ax==='v'?(ty+.5)*T:laneXY(L,o);if(carNear(px,py,44))continue;if(avoidView&&i<30&&inView(px,py,50))continue;return{x:px,y:py,dir,L,o};}return null;}
+    const px=ax==='v'?laneXY(L,o):(tx+.5)*T,py=ax==='v'?(ty+.5)*T:laneXY(L,o);if(carNear(px,py,44))continue;if(avoidView&&i<30&&nearAnyPlayer(px,py,50))continue;return{x:px,y:py,dir,L,o};}return null;}
 // a lane spot upstream of (x,y) on the same street, pointing at it: responders arrive straight down the road
 function upstreamSpot(x,y,r0,r1){const tx=Math.floor(x/T),ty=Math.floor(y/T),k=ty*N+tx;const opts=[];
   for(const ax of['v','h']){const li=ax==='v'?vAt[k]:hAt[k];if(li<0)continue;const L=ax==='v'?VL[li]:HL[li];if(!L)continue;
     for(const d of Object.keys(L.lanes).map(Number)){for(let i=0;i<6;i++){const dist=rr(r0,r1),px0=x-DX[d]*dist,py0=y-DY[d]*dist,kx=Math.floor(px0/T),ky=Math.floor(py0/T);if(kx<1||ky<1||kx>=N-1||ky>=N-1)continue;
         const kk=ky*N+kx;if(NODEAT[kk]>=0||(ax==='v'?vAt[kk]:hAt[kk])!==li)continue;const o=outerLane(L,d),px=ax==='v'?laneXY(L,o):(kx+.5)*T,py=ax==='v'?(ky+.5)*T:laneXY(L,o);
-        if(carNear(px,py,44))continue;opts.push({x:px,y:py,dir:d,L,o,vis:inView(px,py,50)});break;}}}
+        if(carNear(px,py,44))continue;opts.push({x:px,y:py,dir:d,L,o,vis:nearAnyPlayer(px,py,50)});break;}}}
   if(!opts.length)return null;return opts.find(o=>!o.vis)||opts[0];}
 function walkSpot(cx,cy,r0,r1){for(let i=0;i<24;i++){const a=R()*TAU,d=rr(r0,r1),x=cx+Math.cos(a)*d,y=cy+Math.sin(a)*d;if(!solid(tileW(x,y))&&!carNear(x,y,14)&&los(cx,cy,x,y))return{x,y};}return null;}
 function prepUnit(c){const ai=c.ai;for(const [k,v] of [['cruise',rr(130,155)],['blockT',0],['panic',0],['stuck',0],['rev',0],['navT',0]])if(ai[k]===undefined||ai[k]===null)ai[k]=v;ai.nav=null;ai.init=false;ai.plan=null;ai.turn=null;ai.ov=null;ai.distr=0;}
@@ -2891,7 +2891,7 @@ function makeUnit(type,sp){const c=makeCar(type,sp.x,sp.y,sp.dir*PI/2);c.driver=
   c.vx=DX[sp.dir]*90;c.vy=DY[sp.dir]*90;cars.push(c);return c;}
 function liveCar(c){return c&&cars.includes(c)&&!c.wreck&&c.ai&&c.driver!=='player';}
 function livePed(p){return p&&!p.dead&&peds.includes(p);}
-function copEngage(x,y){if(state!=='play'||!player.active)return false;if(stars>=4)return true;const tg=player.inCar||player,d=Math.hypot(tg.x-x,tg.y-y);
+function copEngage(x,y){if(state!=='play'||!player.active)return false;if(stars>=4)return true;const tg=plBody(nearestPlayer(x,y)),d=Math.hypot(tg.x-x,tg.y-y);
   if(stars>0&&d<90&&los(x,y,tg.x,tg.y))return true;const lc=EV.lastCrime;
   return!!(lc&&gtime-lc.t<1.3&&Math.hypot(lc.x-x,lc.y-y)<280&&los(x,y,lc.x,lc.y));}
 addHeat=(o=>function(v){if(EV.supHeat>0){EV.supHeat--;v=Math.min(v,10);}o(v);if(state==='play'&&v>0){const tg=player.inCar||player;EV.lastCrime={x:tg.x,y:tg.y,t:gtime};}})(addHeat);
@@ -2942,7 +2942,7 @@ function startMed(group){const x=group.reduce((s,p)=>s+p.x,0)/group.length,y=gro
 // ---------------------------------------------------------------- per-frame
 function endJob(job){if(job.done)return;job.done=true;
   for(const c of job.cars){if(!cars.includes(c)||!c.ai||c.ai.scene!==job)continue;c.ai.scene=null;
-    if(!inView(c.x,c.y,60)&&c!==player.inCar){cars.splice(cars.indexOf(c),1);continue;}if(c.driver==='ai'){c.ai.mode='traffic';prepUnit(c);c.ai.cruise=rr(70,100);}}
+    if(outOfSightAll(c.x,c.y,60)&&c!==player.inCar){cars.splice(cars.indexOf(c),1);continue;}if(c.driver==='ai'){c.ai.mode='traffic';prepUnit(c);c.ai.cruise=rr(70,100);}}
   for(const p of job.patients)if(p.inj&&livePed(p)&&p.down>100){p.down=.5;p.inj=false;}}
 function tickJob(job,dt){job.t+=dt;
   job.units=job.units.filter(c=>{if(liveCar(c)&&c.ai.job===job)return true;if(c===job.amb)job.ambGone=true;return false;});
@@ -2982,7 +2982,7 @@ function unitUpdate(c,dt,o){const ai=c.ai,job=ai.job;
     const d=Math.hypot(dest.x-c.x,dest.y-c.y);
     ai.slowT=Math.hypot(c.vx,c.vy)<15?(ai.slowT||0)+dt:0;
     if(d<(job.kind==='mug'?125:85)||(d<260&&((ai.still||0)>2.5||ai.slowT>1.5))||(job.kind==='mug'&&(d<330||(d<420&&ai.respT>14)))){ai.mode='onscene';ai.arrT=0;if(ai.amb)EV.stats.ambArrive++;else EV.stats.copArrive++;}
-    else{if(ai.respT>22&&d>650&&!inView(c.x,c.y,80)){const sp=laneSpot(dest.x,dest.y,380,520,true,true);if(sp&&!inView(sp.x,sp.y,40)){c.x=sp.x;c.y=sp.y;c.a=sp.dir*PI/2;c.vx=c.vy=0;ai.dir=sp.dir;prepUnit(c);ai.respT=10;EV.stats.rerouted=(EV.stats.rerouted||0)+1;}}
+    else{if(ai.respT>22&&d>650&&outOfSightAll(c.x,c.y,80)){const sp=laneSpot(dest.x,dest.y,380,520,true,true);if(sp&&outOfSightAll(sp.x,sp.y,40)){c.x=sp.x;c.y=sp.y;c.a=sp.dir*PI/2;c.vx=c.vy=0;ai.dir=sp.dir;prepUnit(c);ai.respT=10;EV.stats.rerouted=(EV.stats.rerouted||0)+1;}}
       const dv=c.driver;ai.mode='traffic';c.driver='ai';o(c,dt);c.driver=dv;if(c.ai){c.ai.mode='respond';if(d<240&&c.vf>45+d*.4)c.th=-1;}return;}}
   if(ai.mode==='onscene'){ai.arrT+=dt;o(c,dt);if(!c.ai)return;
     if(!ai.crewOut&&(Math.hypot(c.vx,c.vy)<12||ai.arrT>3)){ai.crewOut=true;const f=Math.cos(c.a),s=Math.sin(c.a);
@@ -3024,7 +3024,7 @@ function muggerUpdate(p,dt,o){const job=p.mug;if(p.cuffed){if(job&&(!job.done||j
   if(job.done){p.kind='ped';p.mug=null;return false;}
   if(p.down>0){if(job&&!job.caught&&job.phase==='flee'){job.caught=true;EV.stats.caught++;const v=job.loot;addMoney(v);gainXP(10);notify('YOU STOPPED THE MUGGER  +$'+v,'rep',1);p.down=Math.max(p.down,7);
       if(!job.units.length)dispatchCop(job);}return false;}
-  if(job.caught){if(!job.units.length&&job.ph>12&&!inView(p.x,p.y,30)){p.kind='ped';p.mug=null;endJob(job);}return true;}
+  if(job.caught){if(!job.units.length&&job.ph>12&&outOfSightAll(p.x,p.y,30)){p.kind='ped';p.mug=null;endJob(job);}return true;}
   const v=job.victim;
   if(job.phase==='approach'){if(!livePed(v))return false;if(walkTo(p,v.x,v.y,74,dt,9)){job.phase='rob';job.ph=0;v.mugHeld=true;v.a=Math.atan2(p.y-v.y,p.x-v.x);}return true;}
   if(job.phase==='rob'){p.a=Math.atan2(v.y-p.y,v.x-p.x);p.swingT=.1;if(job.ph>1.4){job.phase='flee';job.ph=0;v.mugHeld=false;v.mugV=null;
@@ -3183,11 +3183,11 @@ function w4Detach(c){const st=c.curb;if(st){if(st.car===c)st.car=null;st.occ=fal
 function w4Stream(){if(!W4.ready)return;const vr=Math.hypot(LW,LH)/2/S,R0=vr+70,R1=vr+300,fx=focus.x,fy=focus.y,first=W4.first;W4.first=false;
   for(const st of W4.stalls){const dx=Math.abs(st.x-fx),dy=Math.abs(st.y-fy);
     if(st.car){const c=st.car;if(c.curb!==st||!c.rest||!cars.includes(c)){if(c.curb===st)c.curb=null;st.car=null;st.occ=false;continue;}
-      if((dx>R1||dy>R1)&&Math.hypot(dx,dy)>R1&&!inView(c.x,c.y,40)){w4Unpark(st);st.near=false;st.occ=R()<W4.FILL;}continue;}
+      if((dx>R1||dy>R1)&&Math.hypot(dx,dy)>R1&&outOfSightAll(c.x,c.y,40)){w4Unpark(st);st.near=false;st.occ=R()<W4.FILL;}continue;}
     if(dx>R1+40||dy>R1+40){if(st.near){st.near=false;st.occ=R()<W4.FILL;}continue;}
     const d=Math.hypot(dx,dy);
     if(d<R0){if(!st.near){st.near=true;if(st.occ===undefined)st.occ=R()<W4.FILL;}
-      if(st.occ&&!st.res&&(first||!inView(st.x,st.y,40))&&!carNear(st.x,st.y,st.kind==='pump'?16:20))w4Park(st);}
+      if(st.occ&&!st.res&&(first||outOfSightAll(st.x,st.y,40))&&!carNear(st.x,st.y,st.kind==='pump'?16:20))w4Park(st);}
     else if(d>R1&&st.near){st.near=false;st.occ=R()<W4.FILL;}}}
 function w4ResetStalls(){for(const st of W4.stalls){st.car=null;st.near=false;st.occ=R()<W4.FILL;}for(const h of W4.hyd)h.broken=0;W4.first=true;W4.scene=null;W4.towT=rr(22,36);W4.pullT=rr(8,16);W4.parkT=rr(10,20);W4.streamT=0;W4.lastPlayerCar=null;W4.prevCar=null;W4.hookCand=null;}
 w4ResetStalls();
@@ -3214,7 +3214,7 @@ function w4Free(x,y,a,L,Wd,ignore){const fx=Math.cos(a),fy=Math.sin(a);for(const
 // hook-up scene: the truck parks against a car, an operator works on it, then it hauls it off
 function w4StartScene(c,opt){opt=opt||{};if(W4.scene||!c||c.towed||c.driver||c.leaving)return null;const fx=Math.cos(c.a),fy=Math.sin(c.a),TL=CAR_TYPES.tow.L,gap=c.L/2+5+TL/2;
   let pos=null;for(const e of(opt.end?[opt.end]:[1,-1])){const x=c.x+fx*gap*e,y=c.y+fy*gap*e,a=e>0?c.a:c.a+PI;if(c.curb&&c.curb.kind==='curb'){const sa=w4StripAt(x,y);if(!sa)continue;}
-    if(!opt.force&&inView(x,y,24))continue;if(w4Free(x,y,a,TL,17,c)){pos={x,y,a,e};break;}}
+    if(!opt.force&&nearAnyPlayer(x,y,24))continue;if(w4Free(x,y,a,TL,17,c)){pos={x,y,a,e};break;}}
   if(!pos)return null;const t=w4MakeTow(pos.x,pos.y,pos.a,'towhook');
   const hx=c.x+fx*pos.e*(c.L/2-4),hy=c.y+fy*pos.e*(c.L/2-4);let px=hx,py=hy;
   const st=c.curb&&c.curb.strip;if(st){const nrm=st.s*(c.W/2+9);if(st.ax==='v')px+=nrm;else py+=nrm;}
@@ -3264,7 +3264,7 @@ function w4LeaveOk(c){if(!c||!c.rest||c.towed||c.leaving||c.everPlayer||c.type==
 function w4StartLeave(c,force){if(!w4LeaveOk(c))return null;const side=w4SideOf(c),door=w4Door(c,side,4);let ped=null,bd=170;
   const S0=c.curb.strip,v0=S0.ax==='v';for(const p of peds){if(!w4PedOk(p))continue;const lt=((v0?p.x:p.y)-S0.curb)*S0.s;if(lt<19||lt>34)continue;const d=Math.hypot(p.x-door[0],p.y-door[1]);if(d<bd&&los(p.x,p.y,door[0],door[1])){bd=d;ped=p;}}
   if(!ped){const S=c.curb.strip,v=S.ax==='v';for(const k of R()<.5?[1,-1]:[-1,1])for(const dd of[150,120,95]){const al=(v?c.y:c.x)+k*dd,pp=S.curb+S.s*25,x=v?pp:al,y=v?al:pp;
-      if(tileW(x,y)!==SIDE||(!force&&inView(x,y,10))||!los(x,y,door[0],door[1]))continue;ped=makePed(x,y,false);peds.push(ped);break;}if(!ped)return null;}
+      if(tileW(x,y)!==SIDE||(!force&&nearAnyPlayer(x,y,10))||!los(x,y,door[0],door[1]))continue;ped=makePed(x,y,false);peds.push(ped);break;}if(!ped)return null;}
   ped.goCar={c,side,t:0,et:-1};c.leaving=ped;W4.stats.leave++;return ped;}
 function w4NearFill(){const vr=Math.hypot(LW,LH)/2/S;let n=0,o=0;for(const st of W4.stalls){if(st.kind!=='curb'||!st.near)continue;if(Math.hypot(st.x-focus.x,st.y-focus.y)>vr+120)continue;n++;if(st.car||st.res)o++;}return n?o/n:.5;}
 function w4TryLeave(){if(w4NearFill()<.3)return false;const vr=Math.hypot(LW,LH)/2/S;let n=0;for(const c of cars)if(c.driver==='ai')n++;if(n>=TRAFFIC+4)return false;
@@ -3478,7 +3478,7 @@ function alDispatch(job){if(stars>=4||state!=='play'||job.done)return null;const
 function dispatchCop(job){if(stars>=4||state!=='play')return null;if(!job.call){alCallIn(job);return null;}
   if(job.call.ph==='calling'||job.pend)return null;return alDispatch(job);}
 function alSpawnUnit(job){const P=job.pend;let sp=null;
-  for(let k=0;k<3&&!sp;k++){const s=(job.kind!=='mug'&&upstreamSpot(job.x,job.y,300,520))||laneSpot(job.x,job.y,320+k*120,560+k*160,true,true);if(s&&!inView(s.x,s.y,40))sp=s;}
+  for(let k=0;k<3&&!sp;k++){const s=(job.kind!=='mug'&&upstreamSpot(job.x,job.y,300,520))||laneSpot(job.x,job.y,320+k*120,560+k*160,true,true);if(s&&outOfSightAll(s.x,s.y,40))sp=s;}
   if(!sp)return null;const u=makeUnit('police',sp);alAssign(job,u);AL.stats.spawned++;AL.spawnLog.push({d:Math.round(Math.hypot(sp.x-job.x,sp.y-job.y)),t:+P.t.toFixed(1)});if(AL.spawnLog.length>40)AL.spawnLog.shift();return u;}
 function alTickJobs(dt){for(const job of EV.jobs){const C=job.call;
     if(C&&C.ph==='calling'){C.t+=dt;if(C.t>=C.dur){C.ph='done';if(!job.done){if(job.playerHeat){const v=job.playerHeat;job.playerHeat=0;alPlayerHeat(v,job);}alDispatch(job);}}}
@@ -3510,7 +3510,7 @@ function alStartThief(force,wantAlarm){const vr=Math.hypot(LW,LH)/2/S;const cand
   for(const c of cars){if(!c.rest||!c.curb||c.curb.kind!=='curb'||!w4LeaveOk(c))continue;const d=Math.hypot(c.x-focus.x,c.y-focus.y);if(d>vr+60||d<40)continue;alRoll(c);cand.push(c);}
   if(!cand.length)return null;const al=cand.filter(c=>c.alarm);const pool=(wantAlarm===true||(wantAlarm!==false&&R()<.7))&&al.length?al:cand;const c=pick(pool);
   const SS=c.curb.strip,v=SS.ax==='v',side=w4SideOf(c);let ped=null;
-  for(const k of R()<.5?[1,-1]:[-1,1])for(const dd of[130,105,85]){const al2=(v?c.y:c.x)+k*dd,pp=SS.curb+SS.s*25,x=v?pp:al2,y=v?al2:pp;if(tileW(x,y)!==SIDE||(!force&&inView(x,y,10)))continue;ped=makePed(x,y,false);break;}
+  for(const k of R()<.5?[1,-1]:[-1,1])for(const dd of[130,105,85]){const al2=(v?c.y:c.x)+k*dd,pp=SS.curb+SS.s*25,x=v?pp:al2,y=v?al2:pp;if(tileW(x,y)!==SIDE||(!force&&nearAnyPlayer(x,y,10)))continue;ped=makePed(x,y,false);break;}
   if(!ped)return null;ped.thief=true;ped.kind='thief';ped.brave=false;ped.outfit={top:{t:'hoodie',c:pick(['#1e1e1e','#33333d','#3a2a2a'])},pants:{t:'jeans',c:'#1a1a24'},shoes:{t:'sneakers',c:'#111'},hat:{t:'beanie',c:'#151515'},glasses:null,hair:{t:'buzz',c:'#111'}};
   peds.push(ped);ped.goCar={c,side,t:0,et:-1};c.leaving=ped;AL.stats.thief++;return ped;}
 w4PedToCar=(o=>function(p,dt){const g2=p.goCar;if(!p.thief||!g2||g2.et<0)return o(p,dt);const c=g2.c;
@@ -3630,9 +3630,9 @@ function boatAI5(c,dt){const ai=c.bai,R0=ROUTES5[ai.r],q=R0[ai.i];const dx=q[0]-
   for(const o of cars){if(o===c||!o.boat)continue;const ox=o.x-c.x,oy=o.y-c.y,f=ox*Math.cos(c.a)+oy*Math.sin(c.a),l=Math.abs(-ox*Math.sin(c.a)+oy*Math.cos(c.a));if(f>0&&f<90&&l<22)th=Math.min(th,f<45?-.4:.15);}
   if(player.swim&&Math.hypot(player.x-c.x,player.y-c.y)<80)th=Math.min(th,0);
   c.th=Math.abs(diff)>1.4?Math.min(th,.25):th;c.st=clamp(diff*2.4,-1,1);c.hb=false;}
-function copBoatAI5(c,dt){const cb=c.cb,tg=player.inCar||player,dx=tg.x-c.x,dy=tg.y-c.y,d=Math.hypot(dx,dy);
+function copBoatAI5(c,dt){const cb=c.cb,tg=plBody(plChaseTarget(c)),dx=tg.x-c.x,dy=tg.y-c.y,d=Math.hypot(dx,dy);
   if(stars<2||state!=='play')cb.leave=true;
-  if(cb.leave){const a=waterHeading5(c,Math.atan2(-dy,-dx),110);c.st=clamp(angDiff(a,c.a)*2.4,-1,1);c.th=.8;c.siren=false;if(d>900&&!inView(c.x,c.y,80))c._gone=true;return;}
+  if(cb.leave){const a=waterHeading5(c,Math.atan2(-dy,-dx),110);c.st=clamp(angDiff(a,c.a)*2.4,-1,1);c.th=.8;c.siren=false;if(d>900&&outOfSightAll(c.x,c.y,80))c._gone=true;return;}
   c.siren=true;if(d<420&&los(c.x,c.y,tg.x,tg.y))lastSeen=0;
   const a=waterHeading5(c,Math.atan2(dy,dx),Math.min(120,d)),diff=angDiff(a,c.a);c.st=clamp(diff*2.6,-1,1);
   c.th=d>110?1:d>45?.45:(c.vf>30?-.6:0);if(Math.abs(diff)>1.7&&c.vf>160)c.th=-.6;c.hb=false;
@@ -3642,15 +3642,15 @@ function copBoatAI5(c,dt){const cb=c.cb,tg=player.inCar||player,dx=tg.x-c.x,dy=t
   if(!player.inCar&&player.swim&&d<30){cb.bust+=dt;if(cb.bust>1.2){V5.stats.boatBusts=(V5.stats.boatBusts||0)+1;busted();}}
   else if(player.inCar&&player.inCar.boat&&slow&&carDist(player.inCar,c.x,c.y)<c.L*.6){cb.bust+=dt;if(cb.bust>1.8){V5.stats.boatBusts=(V5.stats.boatBusts||0)+1;busted();}}
   else cb.bust=Math.max(0,cb.bust-dt);}
-function spawnCopBoat5(force){const p=player.inCar||player;for(let i=0;i<40;i++){const a=R()*TAU,d=force?rr(260,420):rr(480,720),x=p.x+Math.cos(a)*d,y=p.y+Math.sin(a)*d;
-    if(!openWater5(x,y,40))continue;if(!force&&inView(x,y,60))continue;const c=makeBoat('policeboat',x,y,a+PI);c.driver='copboat';c.cb={shootT:2,bust:0,leave:false};c.siren=true;c.keep=true;cars.push(c);V5.stats.copBoats++;return c;}return null;}
+function spawnCopBoat5(force){const p=plBody(nearestPlayer(focus.x,focus.y));for(let i=0;i<40;i++){const a=R()*TAU,d=force?rr(260,420):rr(480,720),x=p.x+Math.cos(a)*d,y=p.y+Math.sin(a)*d;
+    if(!openWater5(x,y,40))continue;if(!force&&nearAnyPlayer(x,y,60))continue;const c=makeBoat('policeboat',x,y,a+PI);c.driver='copboat';c.cb={shootT:2,bust:0,leave:false};c.siren=true;c.keep=true;cars.push(c);V5.stats.copBoats++;return c;}return null;}
 function spawnCruiser5(r){const R0=ROUTES5[r],p=focus;const opts=[];for(let i=0;i<R0.length;i++){const q=R0[i],q2=R0[(i+1)%R0.length];for(let s=0;s<1;s+=.25){const x=q[0]+(q2[0]-q[0])*s,y=q[1]+(q2[1]-q[1])*s,d=Math.hypot(x-p.x,y-p.y);
-      if(d>420&&d<1300&&!inView(x,y,80)&&openWater5(x,y,30))opts.push({x,y,i:(i+1)%R0.length,a:Math.atan2(q2[1]-q[1],q2[0]-q[0])});}}
+      if(d>420&&d<1300&&outOfSightAll(x,y,80)&&openWater5(x,y,30))opts.push({x,y,i:(i+1)%R0.length,a:Math.atan2(q2[1]-q[1],q2[0]-q[0])});}}
   if(!opts.length)return null;const o=pick(opts),c=makeBoat(pick(['speedboat','speedboat','fishing','jetski']),o.x,o.y,o.a);c.driver='boatai';c.bai={r,i:o.i,cruise:rr(.45,.7)};cars.push(c);V5.stats.cruisers++;return c;}
 // ---------------------------------------------------------------- moorings
 function v5Moor(){if(!V4READY)return;for(const m of M5.moor){if(m.c&&cars.includes(m.c)){const c=m.c,away=Math.hypot(c.x-m.x,c.y-m.y);
-      if(away>200&&c!==player.inCar&&!inView(c.x,c.y,80)&&Math.hypot(c.x-focus.x,c.y-focus.y)>1500){c._gone=true;m.c=null;}continue;}
-    if(inView(m.x,m.y,80)&&state==='play'&&m.spawned)continue;
+      if(away>200&&c!==player.inCar&&outOfSightAll(c.x,c.y,80)&&plDist(c.x,c.y)>1500){c._gone=true;m.c=null;}continue;}
+    if(nearAnyPlayer(m.x,m.y,80)&&state==='play'&&m.spawned)continue;
     const kind=m.kind==='police'?'policeboat':m.kind||pick(['speedboat','speedboat','fishing','jetski']);const c=makeBoat(kind,m.x,m.y,m.a);c.moor=m;m.c=c;m.spawned=true;cars.push(c);}}
 function v5Tick(dt){
   for(let i=wakes5.length-1;i>=0;i--){wakes5[i].t+=dt;if(wakes5[i].t>1.8)wakes5.splice(i,1);}
@@ -3664,7 +3664,7 @@ function v5Tick(dt){
   if(state==='play'&&gtime-(V5.wetT||-99)>25)for(const c of cops)c.cb.leave=true;
   for(let r=0;r<ROUTES5.length;r++){const has=cars.some(c=>c.driver==='boatai'&&c.bai&&c.bai.r===r);if(has)continue;
     const near=ROUTES5[r].some(q=>Math.hypot(q[0]-focus.x,q[1]-focus.y)<1800);if(near&&R()<ch60(.25,dt))spawnCruiser5(r);}
-  for(const c of cars){if(c.driver==='boatai'&&Math.hypot(c.x-focus.x,c.y-focus.y)>2000&&!inView(c.x,c.y,80))c._gone=true;
+  for(const c of cars){if(c.driver==='boatai'&&plDist(c.x,c.y)>2000&&outOfSightAll(c.x,c.y,80))c._gone=true;
     if(c.boat&&!c.moor&&!c.driver&&c!==player.inCar&&c.everPlayer&&Math.hypot(c.x-focus.x,c.y-focus.y)>2600)c._gone=true;}
   if(cars.some(c=>c._gone)){for(const c of cars)if(c._gone&&c.moor&&c.moor.c===c)c.moor.c=null;cars=cars.filter(c=>!c._gone||c===player.inCar);}}
 update=(o=>function(dt){o(dt);if(state==='play'||state==='title')v5Tick(dt);})(update);
@@ -5042,11 +5042,11 @@ function o_poiNear(x,y,h){for(const o of pois){if(o===h)continue;if(o.spot&&Math
 function tokGold(c){c.color='#d9a514';c.roof='#ffe27a';c.dark='#8a6200';c.tok8Gold=true;}
 function tokCarTick(){const R=TKR();
   if(R.ms[30]&&!cars.some(c=>c.tok8Car&&!c.wreck)){const h=tokHome();if(h&&Math.hypot(h.spot.x-focus.x,h.spot.y-focus.y)<1000&&typeof W4!=='undefined'){let b=null,bd=1e9;
-      for(const st of W4.stalls){if(st.kind!=='curb'||st.res)continue;const oc=st.car;if(oc&&(oc===player.inCar||!oc.rest||oc.everPlayer||inView(st.x,st.y,40)))continue;
+      for(const st of W4.stalls){if(st.kind!=='curb'||st.res)continue;const oc=st.car;if(oc&&(oc===player.inCar||!oc.rest||oc.everPlayer||nearAnyPlayer(st.x,st.y,40)))continue;
         const d=Math.hypot(st.x-h.spot.x,st.y-h.spot.y)+(oc?150:0);if(d<bd&&d<750&&(oc||!carNear(st.x,st.y,24))){bd=d;b=st;}}
       if(b){if(b.car){const oc=b.car,i=cars.indexOf(oc);if(i>=0)cars.splice(i,1);b.car=null;oc.curb=null;b.occ=false;}const c=makeCar('sport',b.x,b.y,b.a);tokGold(c);Object.assign(c.up,{eng:3,brk:2,arm:3,tire:2,bpt:1});applyUpgrades(c);c.hp=c.maxHp;c.keep=true;c.everPlayer=true;c.stolen=false;c.tok8Car=true;cars.push(c);TK8.stats.car++;}}}
   if(R.ms[40]&&!cars.some(c=>c.tok8Boat&&!c.wreck&&!c._gone)&&typeof M5!=='undefined'){const ms=M5.moor.filter(m=>m.zone==='marina'&&m.kind!=='police');
-    const m=ms.find(m=>Math.hypot(m.x-focus.x,m.y-focus.y)<1500&&!inView(m.x,m.y,80)&&!(m.c&&m.c===player.inCar));
+    const m=ms.find(m=>plDist(m.x,m.y)<1500&&outOfSightAll(m.x,m.y,80)&&!(m.c&&m.c===player.inCar));
     if(m){if(m.c&&cars.includes(m.c))m.c._gone=true;cars=cars.filter(c=>!c._gone||c===player.inCar);const c=makeBoat('speedboat',m.x,m.y,m.a);tokGold(c);c.everPlayer=true;c.keep=true;c.tok8Boat=true;c.moor=m;m.c=c;m.spawned=true;cars.push(c);TK8.stats.boat++;}}}
 // ---------------------------------------------------------------- per-frame
 function tokTick(dt){const L=tokBuild(),R=TKR(),p=player;if(TK8.banner){TK8.banner.t-=dt;if(TK8.banner.t<=0)TK8.banner=null;}
@@ -5182,7 +5182,7 @@ updatePlayer=(o=>function(dt){garCall(player,true,()=>o(dt));if(GAR.active||play
 carCar=(o=>function(a,c){if((a.lvl|0)!==(c.lvl|0)||a._fly||c._fly)return;return o(a,c);})(carCar);
 // ---------------------------------------------------------------- deck population + roof jump
 GAR.dim=.16;const GAR_TYPES=['sedan','sport','taxi','van','pickup','compact'];
-function garManage(){for(const G of GAR.list){const d=Math.hypot(focus.x-G.cx,focus.y-G.cy),vis=inView(G.cx,G.cy,200);
+function garManage(){for(const G of GAR.list){const d=plDist(G.cx,G.cy),vis=nearAnyPlayer(G.cx,G.cy,200);
   if(d<1500){for(const s of G.stalls){const c=s.car;if(c&&cars.includes(c)&&!c.wreck&&c.gar===G.id&&Math.hypot(c.x-s.x,c.y-s.y)<60)continue;
       if(c&&c.gar===G.id&&(c.driver||c.wreck)){c.gar=null;if(!c.missionCar)c.keep=false;}s.car=null;if(vis&&s.filled)continue;
       if(cars.some(q=>(q.lvl|0)===s.lvl&&Math.hypot(q.x-s.x,q.y-s.y)<26))continue;
@@ -5835,7 +5835,7 @@ updatePed=(o=>function(p,dt){
   if(!p.cop||!p.w8car||p.dead)return o(p,dt);
   const c=p.w8car,ok=cars.includes(c)&&!c.wreck&&!c.driver;
   if(!ok){p.w8car=null;p.w8back=false;return o(p,dt);}
-  const tg=player.inCar||player,d=Math.hypot(tg.x-p.x,tg.y-p.y),see=d<W8.lostD&&los(p.x,p.y,tg.x,tg.y)&&(tg.lvl|0)===(p.lvl|0);
+  const P=plChaseTarget(p),tg=plBody(P),d=Math.hypot(tg.x-p.x,tg.y-p.y),see=d<W8.lostD&&los(p.x,p.y,tg.x,tg.y)&&((P&&(P.lvl|0))===(p.lvl|0));
   p.w8lost=see?Math.max(0,p.w8lost-dt*2):p.w8lost+dt;
   if(!p.w8back&&(stars===0||p.w8lost>W8.lostT||d>W8.lostD*1.6)){p.w8back=true;W8.stats.back++;}
   else if(p.w8back&&stars>0&&see&&d<200){p.w8back=false;p.w8lost=0;p.w8bt=0;}
@@ -5843,7 +5843,7 @@ updatePed=(o=>function(p,dt){
   const s0=stars;stars=0;try{o(p,dt);}finally{stars=s0;}
   const dx=c.x-p.x,dy=c.y-p.y,dd=Math.hypot(dx,dy)||1;p.a=Math.atan2(dy,dx);p.bust=0;
   if(carDist(c,p.x,p.y)<9||dd<c.L/2+6){p.w8gone=true;p.dead=true;p.deadT=99;p.hp=0;p.state='dead';p.noBody=true;c.w8crew=Math.max(0,(c.w8crew|0)-1);if(c.w8crew<=0)w8Reboard(c);return;}
-  p.w8bt=(p.w8bt||0)+dt;const far=p.w8bt>25||(p.w8bt>10&&!inView(p.x,p.y,20)&&!inView(c.x,c.y,20));// stuck somewhere off screen: count them as back in
+  p.w8bt=(p.w8bt||0)+dt;const far=p.w8bt>25||(p.w8bt>10&&outOfSightAll(p.x,p.y,20)&&outOfSightAll(c.x,c.y,20));// stuck somewhere off screen: count them as back in
   if(far||walkTo(p,c.x,c.y,stars>=3?100:90,dt,c.L/2+6)){p.w8gone=true;p.dead=true;p.deadT=99;p.hp=0;p.state='dead';p.noBody=true;c.w8crew=Math.max(0,(c.w8crew|0)-1);if(c.w8crew<=0)w8Reboard(c);}p.moving=true;})(updatePed);
 // officers who got back in are removed from the street (no body)
 manage=(o=>function(){peds=peds.filter(p=>!p.w8gone);for(const c of cars)if(c.w8hold&&gtime>c.w8hold){c.w8hold=0;if(c.driver==='cop'&&(c.w8crew|0)===0)c.deployed=false;}const k=stars;if(!(k>=1))return o();
@@ -5873,14 +5873,14 @@ function w9Crew(){// crews that were culled or died no longer hold a unit slot; 
     if(n!==(c.w8crew|0)){W9.stats.staleCrew++;c.w8crew=n;}if(n===0&&c.type==='police'&&c.ai)w8Reboard(c);}}
 function w9Responding(){for(const c of cars)if(c.type==='police'&&c.driver==='cop'&&!c.wreck&&c.ai&&c.ai.mode==='chase')return c;
   for(const p of peds)if(p.cop&&!p.dead&&!p.off&&!p.w8back&&!p.w8gone&&p.w8car)return p.w8car;return null;}
-function w9Dispatch(){const tg=player.inCar||player;let c=null,best=W9.patrolR;
+function w9Dispatch(){const tg=plBody(nearestPlayer(focus.x,focus.y));let c=null,best=W9.patrolR;
   for(const k of cars){if(k.type!=='police'||k.driver!=='cop'||k.wreck||k.deployed||!k.ai||k.ai.mode==='chase'||k.ai.job)continue;const d=Math.hypot(k.x-tg.x,k.y-tg.y);if(d<best){best=d;c=k;}}
   if(c){c.ai.mode='chase';c.ai.stuck=0;c.ai.rev=0;c.ai.navT=0;W9.stats.patrol++;}
   else{const n0=cars.length;for(let i=0;i<6&&cars.length===n0;i++)spawnChase(W9.spawnR[0],W9.spawnR[1]);if(cars.length>n0){c=cars[cars.length-1];W9.stats.spawn++;}}
   if(!c){W9.stats.fail++;return null;}c.siren=true;c.w9resp=true;W9.stats.dispatch++;try{if(typeof AL!=='undefined')AL.gate=null;}catch(e){}return c;}
 function w9Spotted(tg){for(const c of cars)if(c.driver==='cop'&&!c.wreck&&c.ai&&c.ai.mode==='chase'&&Math.hypot(c.x-tg.x,c.y-tg.y)<360&&los(c.x,c.y,tg.x,tg.y))return true;
   for(const p of peds)if(p.cop&&!p.dead&&!p.off&&Math.hypot(p.x-tg.x,p.y-tg.y)<300&&los(p.x,p.y,tg.x,tg.y))return true;return false;}
-function w9Tick(dt,h0){if(state!=='play')return;const S=W9.st,tg=player.inCar||player;
+function w9Tick(dt,h0){if(state!=='play')return;const S=W9.st,tg=plBody(nearestPlayer(focus.x,focus.y));
   // below one star it's only suspicion: it fades slowly, so a string of small crimes adds up (3 quick witnessed muggings = 1 star)
   if(stars<1&&heat>0&&heat<h0&&h0-heat<4){heat=Math.max(0,h0-W9.susDecay*dt);}
   if(stars<1||!player.active){if(S.phase!=='none'){S.phase='none';S.unit=null;}return;}
@@ -5893,7 +5893,7 @@ function w9Tick(dt,h0){if(state!=='play')return;const S=W9.st,tg=player.inCar||p
     if(!ok){S.phase='due';S.t=0;S.due=1;}
     else{if(u.driver==='cop'&&u.ai&&u.ai.mode!=='chase'&&!u.deployed)u.ai.mode='chase';const d=Math.hypot(u.x-tg.x,u.y-tg.y);
       if(d<W9.arriveR||u.deployed){S.phase='search';W9.stats.arrive++;W9.stats.arriveT.push(+(S.tAll=(S.tAll||0)+S.t).toFixed(1));S.t=0;}
-      else if(S.t>9&&d>W9.arriveR*2&&(S.re|0)<2&&!inView(u.x,u.y,40)&&u.w9resp){S.re=(S.re|0)+1;S.tAll=(S.tAll||0)+S.t;S.t=0;W9.stats.redispatch=(W9.stats.redispatch|0)+1;cars.splice(cars.indexOf(u),1);const sr=W9.spawnR;W9.spawnR=[420,600];let c;try{c=w9Dispatch();}finally{W9.spawnR=sr;}S.unit=c;if(!c){S.phase='due';S.due=S.t+.5;}}
+      else if(S.t>9&&d>W9.arriveR*2&&(S.re|0)<2&&outOfSightAll(u.x,u.y,40)&&u.w9resp){S.re=(S.re|0)+1;S.tAll=(S.tAll||0)+S.t;S.t=0;W9.stats.redispatch=(W9.stats.redispatch|0)+1;cars.splice(cars.indexOf(u),1);const sr=W9.spawnR;W9.spawnR=[420,600];let c;try{c=w9Dispatch();}finally{W9.spawnR=sr;}S.unit=c;if(!c){S.phase='due';S.due=S.t+.5;}}
       else if((S.tAll||0)+S.t>W9.maxEnroute){S.phase='search';S.t=0;}}}
   else if(S.phase==='search'){S.t+=dt;if(S.t>W9.searchT)S.phase='burn';}
   else if(S.phase==='burn'){if(!resp&&!peds.some(p=>p.cop&&!p.dead&&p.w8car)){S.phase='due';S.t=0;S.due=rr(4,8);}}// nobody left on it: send another
@@ -6047,7 +6047,7 @@ function pzPlain(p){return p.kind==='ped'&&!p.gang&&!p.hostile&&!p.job&&!p.goCar
 function pzCalmGang(p){return p.gang&&!p.hostile&&!(p.r7angry>0)&&!p.r7target&&!p.job&&!p.mission;}
 // spread rule used by ringTile while PZ.spreadOn: off-screen with margin, nobody within 90 px
 ringTile=(o=>function(r0,r1,pred){if(!PZ.spreadOn)return o(r0,r1,pred);
-  return o(r0,r1,(t,tx,ty)=>{if(!pred(t,tx,ty))return false;const x=(tx+.5)*T,y=(ty+.5)*T;if(inView(x,y,40)){PZ.stats.rej++;return false;}
+  return o(r0,r1,(t,tx,ty)=>{if(!pred(t,tx,ty))return false;const x=(tx+.5)*T,y=(ty+.5)*T;if(nearAnyPlayer(x,y,40)){PZ.stats.rej++;return false;}
     for(const q of peds)if(!q.dead&&Math.abs(q.x-x)<90&&Math.abs(q.y-y)<90&&Math.hypot(q.x-x,q.y-y)<90){PZ.stats.rej++;return false;}return true;});})(ringTile);
 function pzSpawnOne(r0){const n0=peds.length;PZ.spreadOn=true;try{spawnPed(r0,r0+220);}finally{PZ.spreadOn=false;}
   if(peds.length===n0)return 0;const {LR}=pzR(),cap=pzGangCap();let g=0;
@@ -6071,7 +6071,7 @@ function pzThin(dt){if(state!=='play'||interior||PZ.tgt<0)return;const {LR,vr}=p
   PZ.thinAcc+=dt*Math.min(4,1+Math.max(over,farOver,0)*.25);if(PZ.thinAcc<1)return;PZ.thinAcc-=1;
   // farthest off-screen plain ped first; gang members only when the crew is over its cap
   let best=null,bd=-1,gangOver=L.g>pzGangCap()+1;
-  for(const p of peds){if(!pzCountable(p)||inView(p.x,p.y,80))continue;const d=Math.hypot(p.x-focus.x,p.y-focus.y);
+  for(const p of peds){if(!pzCountable(p)||nearAnyPlayer(p.x,p.y,80))continue;const d=Math.hypot(p.x-focus.x,p.y-focus.y);
     if(d<vr*.6)continue;const ok=pzPlain(p)||(gangOver&&pzCalmGang(p)&&d<LR);if(!ok)continue;if(over<=0&&d<LR&&!(gangOver&&p.gang))continue;
     if(d>bd){bd=d;best=p;}}
   if(best){const i=peds.indexOf(best);if(i>=0){peds.splice(i,1);PZ.stats.thin++;if(best.gang)PZ.stats.thinG++;DN.thinned=(DN.thinned||0)+1;}}}
@@ -6081,7 +6081,7 @@ update=(o=>function(dt){o(dt);try{pzThin(dt);}catch(e){}})(update);
 function pzSnap(trim){PZ.tgt=pzWantAt(focus.x,focus.y);PZ.acc=0;PZ.thinAcc=0;PZ.lastT=gtime;if(!trim)return;
   const keep=Math.ceil(PZ.tgt*1.1)+2;const pl=peds.filter(p=>pzCountable(p)&&pzPlain(p));let n=peds.filter(pzCountable).length;
   pl.sort((a,b)=>Math.hypot(b.x-focus.x,b.y-focus.y)-Math.hypot(a.x-focus.x,a.y-focus.y));
-  for(const p of pl){if(n<=keep)break;if(inView(p.x,p.y,0)&&n<=keep*1.6)continue;const i=peds.indexOf(p);if(i>=0){peds.splice(i,1);n--;}}}
+  for(const p of pl){if(n<=keep)break;if(nearAnyPlayer(p.x,p.y,0)&&n<=keep*1.6)continue;const i=peds.indexOf(p);if(i>=0){peds.splice(i,1);n--;}}}
 startGame=(o=>function(){const r=o.apply(this,arguments);try{focus.x=player.x;focus.y=player.y;pzSnap(true);}catch(e){}return r;})(startGame);
 respawn=(o=>function(){const r=o.apply(this,arguments);try{pzSnap(false);}catch(e){}return r;})(respawn);
 if(typeof __game!=='undefined')__game.pz=PZ;
@@ -6939,9 +6939,9 @@ function cpPace(c,tA,tgt,rIn,far){if(!c||c.type!=='police')return;const pl=tgt==
 CP.stats.relocated=0;
 function cpCatchUp(dt){for(const c of cars){const L=c.cpPlan;if(!L)continue;const ai=c.ai;
     const on=ai&&!c.wreck&&c.driver==='cop'&&(L.tgt==='player'?(ai.job&&ai.job.kind==='pcall'&&ai.mode==='respond'):(ai.job===L.tgt&&ai.mode==='respond'&&!L.tgt.done));
-    if(!on){c.cpPlan=null;continue;}L.t=(L.t||0)-dt;if(L.t>0)continue;L.t=1;if(L.n>=2||inView(c.x,c.y,60)||ai.uturn)continue;{const q=cpTgtPos(L);if(Math.hypot(q.x-c.x,q.y-c.y)<600)continue;}
+    if(!on){c.cpPlan=null;continue;}L.t=(L.t||0)-dt;if(L.t>0)continue;L.t=1;if(L.n>=2||nearAnyPlayer(c.x,c.y,60)||ai.uturn)continue;{const q=cpTgtPos(L);if(Math.hypot(q.x-c.x,q.y-c.y)<600)continue;}
     const tg=cpTgtPos(L),rem=Math.max(0,L.tA-gtime),e=cpRouteEst(c,tg.x,tg.y);if(e<=rem+3)continue;
-    const r=cpPickSpot({x:tg.x,y:tg.y});if(!r||r.est>=e-1||inView(r.sp.x,r.sp.y,60))continue;const sp=r.sp;
+    const r=cpPickSpot({x:tg.x,y:tg.y});if(!r||r.est>=e-1||nearAnyPlayer(r.sp.x,r.sp.y,60))continue;const sp=r.sp;
     c.x=sp.x;c.y=sp.y;c.a=sp.dir*PI/2;c.vx=DX[sp.dir]*60;c.vy=DY[sp.dir]*60;ai.dir=sp.dir;ai.L=sp.L;ai.lo=sp.o;ai.home=sp.o;ai.uturn=null;prepUnit(c);L.n++;CP.stats.relocated++;}}
 
 const cpTgtPos=P=>P.tgt==='player'?(player.inCar||player):P.tgt;
@@ -7002,12 +7002,12 @@ alTickPlayer=function(dt){for(const q of AL.pq.slice()){q.t+=dt;if(q.t<q.dur)con
 // sent from beyond a cop's line of sight (380 px) and off screen, so it is not seen crawling in
 // candidate spots 2-3 junctions out by road, on a street that leads towards you (one-ways respected), out of sight;
 // the one with the shortest drive wins (plain street spots as a fallback)
-function cpPickSpot(pj){let sp=null,be=1e9;for(let k=0;k<3;k++){const u=upstreamSpot(pj.x,pj.y,470,640);if(u&&!inView(u.x,u.y,40)&&Math.hypot(u.x-pj.x,u.y-pj.y)>420)return{sp:u,est:Math.hypot(u.x-pj.x,u.y-pj.y)/120};}
+function cpPickSpot(pj){let sp=null,be=1e9;for(let k=0;k<3;k++){const u=upstreamSpot(pj.x,pj.y,470,640);if(u&&outOfSightAll(u.x,u.y,40)&&Math.hypot(u.x-pj.x,u.y-pj.y)>420)return{sp:u,est:Math.hypot(u.x-pj.x,u.y-pj.y)/120};}
   const tn=nearestNode(pj.x,pj.y),D=tn?alDist(tn.id):null;const cand=[];
   if(D)for(const nd of NODES){const h=D[nd.id];if(h<2||h>3)continue;const dd=Math.hypot(nd.cx-pj.x,nd.cy-pj.y);if(dd<450||dd>950)continue;
     for(let o2=0;o2<4;o2++){if(!canGo(nd,o2))continue;const m=alNb(nd,o2);if(!m||D[m.id]!==h-1)continue;const s=upstreamSpot(nd.cx+DX[o2]*150,nd.cy+DY[o2]*150,40,120);if(s&&s.dir===o2)cand.push(s);}}
   for(let k=0;k<6;k++){const s=(k<2&&upstreamSpot(pj.x,pj.y,470,640))||laneSpot(pj.x,pj.y,460+(k%4)*60,640+(k%4)*80,true,true);if(s)cand.push(s);}
-  for(const s of cand){if(inView(s.x,s.y,40)||Math.hypot(s.x-pj.x,s.y-pj.y)<=420)continue;const e=cpRouteEst({x:s.x,y:s.y,ai:{dir:s.dir,L:s.L}},pj.x,pj.y);if(e<be){be=e;sp=s;}}
+  for(const s of cand){if(nearAnyPlayer(s.x,s.y,40)||Math.hypot(s.x-pj.x,s.y-pj.y)<=420)continue;const e=cpRouteEst({x:s.x,y:s.y,ai:{dir:s.dir,L:s.L}},pj.x,pj.y);if(e<be){be=e;sp=s;}}
   return sp?{sp,est:be}:null;}
 function cpSpawnFor(pj){const r=cpPickSpot(pj);if(!r)return null;const sp=r.sp;const u=makeUnit('police',sp);u.siren=true;alAssign(pj,u);AL.stats.spawned++;return u;}
 // W9 does not run its own 4-8 s timer while the 911 plan is in charge: it waits (no fresh spawns at 1 star) and adopts the planned unit once it is chasing
@@ -7090,5 +7090,127 @@ loadGame=(o=>function(){let flat=null;try{const raw=JSON.parse(localStorage.getI
   const r=o.apply(this,arguments);if(r){try{svApplyExtra(flat);svWrite();}catch(e){SV.stats.err++;}SV.stats.loads++;}return r;})(loadGame);
 window.__game=window.__game||{};window.__game.sv={SV,pack:svPack,toFlat:svToFlat,wid:svWid,write:svWrite,v:SV.v};
 window.PTA=window.PTA||{};PTA.save={v:SV.v,pack:svPack,migrate:svToFlat};
+
+// ======================================================================
+//  v9id (CN-19 / p0e stages 11-12): entity IDs, a players list, and
+//  'near any player' / 'out of sight of all players' helpers.
+//  IDs come from a monotonic allocator (no Math.random, no R()), so a
+//  seeded game still plays the same.  In single-player the local player's
+//  real camera frustum is used, so spawn / despawn / AI sight matches the
+//  old inView checks exactly.  Other players get a same-size virtual view
+//  centred on them.  HUD and the camera stay on localPlayer.
+// ======================================================================
+const EID={next:1,map:new Map(),stats:{alloc:0,stamp:0}};
+function eidAlloc(e){if(!e)return 0;if(e.eid){EID.map.set(e.eid,e);if(e.eid>=EID.next)EID.next=e.eid+1;return e.eid;}
+  const id=EID.next++;e.eid=id;EID.map.set(id,e);EID.stats.alloc++;return id;}
+function eidGet(id){return id?EID.map.get(id)||null:null;}
+function eidDrop(e){if(e&&e.eid)EID.map.delete(e.eid);}
+function eidReset(){EID.next=1;EID.map.clear();}
+function eidStampAll(){if(typeof player!=='undefined')eidAlloc(player);
+  if(typeof players!=='undefined')for(const p of players)eidAlloc(p);
+  for(const a of[typeof cars!=='undefined'?cars:null,typeof peds!=='undefined'?peds:null,typeof pickups!=='undefined'?pickups:null,typeof bullets!=='undefined'?bullets:null,typeof explosions!=='undefined'?explosions:null])
+    if(a)for(const e of a)eidAlloc(e);EID.stats.stamp++;}
+
+let players=typeof player!=='undefined'?[player]:[];
+let localPlayer=typeof player!=='undefined'?player:null;
+if(localPlayer){localPlayer.local=true;eidAlloc(localPlayer);}
+
+function plBody(p){return(p&&p.inCar)||p;}
+function plAlive(p){return !!(p&&p.active!==false&&!p.dead);}
+function forPlayers(fn){for(const p of players)if(plAlive(p))fn(p);}
+function nearestPlayer(x,y){let b=localPlayer,bd=1e15;for(const p of players){if(!plAlive(p))continue;const t=plBody(p),d=Math.hypot(t.x-x,t.y-y);if(d<bd){bd=d;b=p;}}return b;}
+function plChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?eidGet(ai.tgtEid):null;
+  if(!plAlive(p))p=nearestPlayer(c?c.x:(typeof focus!=='undefined'?focus.x:0),c?c.y:(typeof focus!=='undefined'?focus.y:0));
+  if(ai&&p)ai.tgtEid=p.eid;return p;}
+function eidSetRef(o,key,ent){if(!ent){o[key]=null;o[key+'Eid']=0;return null;}
+  if(typeof ent==='number'){o[key+'Eid']=ent;o[key]=eidGet(ent);return o[key];}
+  eidAlloc(ent);o[key]=ent;o[key+'Eid']=ent.eid;return ent;}
+function eidResolve(o,key){const e=o[key];if(e&&e.eid&&EID.map.get(e.eid)===e)return e;
+  if(o[key+'Eid']){const f=eidGet(o[key+'Eid']);if(f)o[key]=f;return f||null;}return e||null;}
+
+// local player: the real camera (vx* from render). everyone else: same-size box on their body.
+function plInView(p,x,y,m){if(!plAlive(p))return false;m=m||0;if(p===localPlayer||p===player)return inView(x,y,m);
+  const t=plBody(p),hw=LW/2/S,hh=LH/2/S;return x>t.x-hw-m&&x<t.x+hw+m&&y>t.y-hh-m&&y<t.y+hh+m;}
+function nearAnyPlayer(x,y,m){m=m||0;if(inView(x,y,m))return true;if(players.length<=1)return false;
+  for(const p of players)if(p!==localPlayer&&p!==player&&plInView(p,x,y,m))return true;return false;}
+function outOfSightAll(x,y,m){return !nearAnyPlayer(x,y,m);}
+// distance used like hypot(., focus) in single-player (identical); min distance to any other player's body too
+function plDist(x,y){let d=Math.hypot(x-focus.x,y-focus.y);if(players.length<=1)return d;
+  for(const p of players){if(p===localPlayer||p===player||!plAlive(p))continue;const t=plBody(p);d=Math.min(d,Math.hypot(t.x-x,t.y-y));}return d;}
+
+function plInit(fresh){if(fresh||!players.length){players.length=0;players.push(player);localPlayer=player;player.local=true;}
+  eidAlloc(player);eidStampAll();}
+
+makeCar=(o=>function(){const c=o.apply(this,arguments);eidAlloc(c);return c;})(makeCar);
+makePed=(o=>function(){const p=o.apply(this,arguments);eidAlloc(p);return p;})(makePed);
+if(typeof makeBoat==='function')makeBoat=(o=>function(){const c=o.apply(this,arguments);eidAlloc(c);return c;})(makeBoat);
+if(typeof fire==='function')fire=(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)eidAlloc(bullets[i]);return r;})(fire);
+if(typeof spawnPickup==='function')spawnPickup=(o=>function(){const n=pickups.length;const r=o.apply(this,arguments);for(let i=n;i<pickups.length;i++)eidAlloc(pickups[i]);return r;})(spawnPickup);
+
+startGame=(o=>function(fresh){if(fresh!==false){eidReset();if(typeof player!=='undefined')player.eid=0;if(typeof players!=='undefined')for(const q of players)if(q)q.eid=0;eidAlloc(player);}const r=o.apply(this,arguments);try{plInit(fresh!==false);}catch(e){EID.err=String(e);}return r;})(startGame);
+
+// keep entities that the original manage() dropped only because they sat near a remote player
+manage=(o=>function(){if(players.length<=1)return o.apply(this,arguments);
+  const vr=Math.hypot(LW,LH)/2/S,r0=vr+30,r1=r0+300,dr=r1+260,keepC=new Set(),keepP=new Set(),keepK=new Set();
+  for(const p of players){if(p===localPlayer||p===player||!plAlive(p))continue;const t=plBody(p);
+    for(const c of cars)if(c===p.inCar||Math.hypot(c.x-t.x,c.y-t.y)<dr+240)keepC.add(c);
+    for(const q of peds)if(Math.hypot(q.x-t.x,q.y-t.y)<dr+40)keepP.add(q);
+    for(const k of pickups)if(Math.hypot(k.x-t.x,k.y-t.y)<dr+500)keepK.add(k);}
+  const oldC=cars.slice(),oldP=peds.slice(),oldK=pickups.slice();
+  const r=o.apply(this,arguments);
+  for(const c of oldC)if(keepC.has(c)&&!cars.includes(c))cars.push(c);
+  for(const q of oldP)if(keepP.has(q)&&!peds.includes(q))peds.push(q);
+  for(const k of oldK)if(keepK.has(k)&&!pickups.includes(k))pickups.push(k);
+  try{plTopUp();}catch(e){EID.err=String(e);}return r;})(manage);
+
+function plTopUp(){if(players.length<=1)return;const fx=focus.x,fy=focus.y,vr=Math.hypot(LW,LH)/2/S,r0=vr+30;
+  for(const p of players){if(p===localPlayer||p===player||!plAlive(p))continue;const t=plBody(p);
+    let np=0,nc=0,npark=0;for(const q of peds)if(!q.dead&&!q.cop&&Math.hypot(q.x-t.x,q.y-t.y)<vr+240)np++;
+    for(const c of cars){const d=Math.hypot(c.x-t.x,c.y-t.y);if(d>vr+400)continue;if(c.driver==='ai'||(c.driver==='cop'&&c.ai&&c.ai.mode==='traffic'))nc++;else if(!c.driver&&!c.wreck)npark++;}
+    focus.x=t.x;focus.y=t.y;
+    if(typeof pzSpawnOne==='function'){if(np<12){const n0=peds.length;try{pzSpawnOne(r0);}catch(e){if(np<8)spawnPed(r0,r0+220);}if(peds.length===n0&&np<8)spawnPed(r0,r0+220);}}
+    else if(np<12)spawnPed(r0,r0+220);
+    if(nc<Math.max(4,TRAFFIC/3))spawnTraffic(r0,r0+450,false);
+    if(npark<Math.max(3,PARKED/4))spawnParked(r0,r0+500);}
+  focus.x=fx;focus.y=fy;}
+
+// pickup collection for non-local players (updatePlayer only runs for the human)
+updatePlayer=(o=>function(dt){const r=o.apply(this,arguments);if(players.length>1)for(const p of players){if(p===localPlayer||p===player||!plAlive(p))continue;plCollect(p);}return r;})(updatePlayer);
+function plCollect(p){const body=plBody(p);for(let i=pickups.length-1;i>=0;i--){const k=pickups[i];if(Math.hypot(k.x-body.x,k.y-body.y)>(p.inCar?22:15))continue;
+  let took=true;if(k.type==='cash')p.money=(p.money|0)+(k.val||0);else if(k.type==='health'){if(p.hp>=100)took=false;else p.hp=Math.min(100,p.hp+40);}
+  else if(k.type==='smg'||k.type==='shotgun'){const wi=k.type==='smg'?4:5;if(p.ammo)p.ammo[wi]=(p.ammo[wi]|0)+30;if(p.owned)p.owned[wi]=true;}
+  if(took)pickups.splice(i,1);}}
+
+// cop bullets / explosions can hit any player (SP: same as hitting `player`)
+updateWorld=(o=>function(dt){const r=o.apply(this,arguments);if(players.length>1)plHitExtra();return r;})(updateWorld);
+function plHitExtra(){for(const p of players){if(p===localPlayer||p===player||!plAlive(p)||p.inCar)continue;
+  for(let i=bullets.length-1;i>=0;i--){const bl=bullets[i];if(bl.owner==='cop'&&Math.hypot(bl.x-p.x,bl.y-p.y)<8){p.hp-=bl.dmg;p.hurtT=.25;bullets.splice(i,1);}}}}
+
+function plAddDummy(x,y){const d={x:x,y:y,a:0,vx:0,vy:0,hp:100,inCar:null,wp:0,ammo:(player.ammo?player.ammo.slice():[Infinity,0,0]),
+  owned:(player.owned?player.owned.slice():[]),money:0,lives:3,active:true,shootT:0,walk:0,hurtT:0,wantEnter:false,
+  skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,gun:false,cop:false,dead:false,
+  dummy:true,local:false,inv:[]};eidAlloc(d);players.push(d);return d;}
+function plRemoveDummy(d){const i=players.indexOf(d);if(i>0){players.splice(i,1);eidDrop(d);}return i>0;}
+
+// persist allocator + player eid (v9sv pack already ran if we wrap after it)
+if(typeof svPack==='function')svPack=(o=>function(){const s=o.apply(this,arguments);try{if(s&&s.world)s.world.eid={next:EID.next};if(s&&s.profile)s.profile.eid=player.eid;}catch(e){}return s;})(svPack);
+if(typeof loadGame==='function')loadGame=(o=>function(){const r=o.apply(this,arguments);try{const raw=(typeof SV!=='undefined'&&SV.lastRaw)||null;
+  const w=raw&&(raw.world||raw),p=raw&&(raw.profile||raw);
+  if(w&&w.eid&&w.eid.next)EID.next=Math.max(EID.next,w.eid.next|0);
+  if(p&&p.eid){player.eid=p.eid;EID.map.set(player.eid,player);if(player.eid>=EID.next)EID.next=player.eid+1;}
+  plInit(false);}catch(e){EID.err=String(e);}return r;})(loadGame);
+
+
+// a traffic cop who sights any wanted player switches to chase (covers remote players; local already did this)
+if(typeof updateCar==='function')updateCar=(o=>function(c,dt){const r=o.apply(this,arguments);
+  if(c&&c.driver==='cop'&&c.ai&&c.ai.mode==='traffic'&&stars>0){const P=nearestPlayer(c.x,c.y);if(plAlive(P)){const tg=plBody(P);
+    if(Math.hypot(tg.x-c.x,tg.y-c.y)<380&&los(c.x,c.y,tg.x,tg.y)){c.ai.mode='chase';c.ai.tgtEid=P.eid;c.ai.stuck=0;c.ai.rev=0;c.ai.navT=0;}}}
+  return r;})(updateCar);
+
+window.__game=window.__game||{};
+window.__game.pl={players:()=>players,local:()=>localPlayer,addDummy:plAddDummy,removeDummy:plRemoveDummy,
+  nearest:nearestPlayer,body:plBody,near:nearAnyPlayer,outOfSight:outOfSightAll,dist:plDist,chase:plChaseTarget,
+  eid:{alloc:eidAlloc,get:eidGet,next:()=>EID.next,stamp:eidStampAll,reset:eidReset,stats:EID.stats,map:EID.map}};
+window.PTA=window.PTA||{};PTA.players={list:()=>players,local:()=>localPlayer,nearest:nearestPlayer,near:nearAnyPlayer,outOfSight:outOfSightAll,eid:eidGet};
 
 </script></body></html>
