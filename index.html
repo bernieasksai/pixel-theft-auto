@@ -5372,10 +5372,15 @@ function dnRGB(h){h=h.replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).
 function dnGlowSpr(col){const key='g'+col;if(DN.spr[key])return DN.spr[key];const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),[r,gg,b]=dnRGB(col);
   const gr=x.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,`rgba(${r},${gg},${b},1)`);gr.addColorStop(.25,`rgba(${r},${gg},${b},.8)`);gr.addColorStop(.6,`rgba(${r},${gg},${b},.28)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
   x.fillStyle=gr;x.fillRect(0,0,64,64);return DN.spr[key]=c;}
+// soft round ground pool: bright-ish core, long smooth falloff, no rim (used by streetlamps)
+function dnPoolSpr(col){const key='p'+col;if(DN.spr[key])return DN.spr[key];const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d'),[r,gg,b]=dnRGB(col);
+  const gr=x.createRadialGradient(48,48,0,48,48,48);gr.addColorStop(0,`rgba(${r},${gg},${b},1)`);gr.addColorStop(.12,`rgba(${r},${gg},${b},.9)`);gr.addColorStop(.32,`rgba(${r},${gg},${b},.45)`);gr.addColorStop(.6,`rgba(${r},${gg},${b},.14)`);gr.addColorStop(.82,`rgba(${r},${gg},${b},.04)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
+  x.fillStyle=gr;x.fillRect(0,0,96,96);return DN.spr[key]=c;}
 function dnConeSpr(col){const key='c'+col;if(DN.spr[key])return DN.spr[key];const c=document.createElement('canvas');c.width=128;c.height=96;const x=c.getContext('2d'),[r,gg,b]=dnRGB(col);
-  const gr=x.createRadialGradient(4,48,0,4,48,124);gr.addColorStop(0,`rgba(${r},${gg},${b},1)`);gr.addColorStop(.45,`rgba(${r},${gg},${b},.7)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
-  try{x.filter='blur(5px)';}catch(e){}x.fillStyle=gr;x.beginPath();x.moveTo(4,44);x.lineTo(124,6);x.lineTo(124,90);x.lineTo(4,52);x.closePath();x.fill();
-  try{x.filter='none';}catch(e){}const g2=x.createRadialGradient(6,48,0,6,48,22);g2.addColorStop(0,`rgba(${r},${gg},${b},.9)`);g2.addColorStop(1,`rgba(${r},${gg},${b},0)`);x.fillStyle=g2;x.fillRect(0,26,30,44);
+  const lobe=(y0,y1,ye0,ye1)=>{const gr=x.createRadialGradient(6,y0,0,6,(y0+y1)/2,124);gr.addColorStop(0,`rgba(${r},${gg},${b},1)`);gr.addColorStop(.35,`rgba(${r},${gg},${b},.7)`);gr.addColorStop(.72,`rgba(${r},${gg},${b},.22)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
+    x.fillStyle=gr;x.beginPath();x.moveTo(6,y0);x.lineTo(124,ye0);x.lineTo(124,ye1);x.lineTo(6,y1);x.closePath();x.fill();};
+  try{x.filter='blur(6px)';}catch(e){}lobe(32,44,6,40);lobe(52,64,56,90);
+  try{x.filter='none';}catch(e){}const g2=x.createRadialGradient(8,48,0,8,48,26);g2.addColorStop(0,`rgba(${r},${gg},${b},.85)`);g2.addColorStop(1,`rgba(${r},${gg},${b},0)`);x.fillStyle=g2;x.fillRect(0,24,32,48);
   return DN.spr[key]=c;}
 // ---- streetlights: sidewalk tiles beside a road, every 4th tile along the curb, bucketed in 12x12 tile cells
 function dnBuildLamps(){const B=new Map();let n=0;const nb=[[0,-1],[1,0],[0,1],[-1,0]];
@@ -5419,18 +5424,18 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
   // streetlights
   if(on>0){if(!DN.lamps)dnBuildLamps();const c0=Math.floor((vx0-vm)/T/12),c1=Math.floor((vx1+vm)/T/12),r0=Math.floor((vy0-vm)/T/12),r1=Math.floor((vy1+vm)/T/12);
     for(let cy=r0;cy<=r1;cy++)for(let cx=c0;cx<=c1;cx++){const arr=DN.lamps.get(cx*1000+cy);if(!arr)continue;for(const Lm of arr){if(Lm.down)continue;const x=Lm.hx,y=Lm.hy;if(x<vx0-90||x>vx1+90||y<vy0-90||y>vy1+90)continue;
-      // v6l: the pool of light is on the ground under the lamp head; the head itself glows up at lamp height
-      const p=Pj(x,y,0),hp=Pj(x,y,LAMP.H);glow(p[0],p[1],80*sc,.92*on,'#ffa040',.24*on);hi(1);G2.push([0,hp[0],hp[1],7*sc,'#fff0c0',.6*on]);hi(0);}}}
+      // v6l: a round warm pool sits on the ground under the lamp head; a small glow stays on the head itself
+      const p=Pj(x,y,0),hp=Pj(x,y,LAMP.H),pr=100*sc;P.push([3,p[0],p[1],pr,.9*on]);G2.push([3,p[0],p[1],pr,'#ffc060',.16*on]);hi(1);G2.push([0,hp[0],hp[1],8*sc,'#fff5d0',.65*on]);hi(0);}}}
   // cars: headlights, tail lights, police bars, burning wrecks
   const fl=Math.floor(gtime*7)%2;
   for(const c of cars){if(c.x<vx0-200||c.x>vx1+200||c.y<vy0-200||c.y>vy1+200)continue;if(c._fly)continue;
     if(c.wreck){if(c.fire>0||c.smokeT>0){const p=Pj(c.x,c.y,0),f=.8+.2*Math.sin(gtime*20+c.id);glow(p[0],p[1],60*sc*f,.7,'#ff7020',.45*f);}continue;}
     const driven=!!c.driver||player.inCar===c;if(!driven)continue;
     const ca=Math.cos(c.a),sa=Math.sin(c.a),hl=c.L/2,hw=c.W/2;
-    if(on>0){const fx=c.x+ca*hl,fy=c.y+sa*hl,p=Pj(fx,fy,0),len=(c.boat?120:195)*sc,wid=(c.boat?80:115)*sc;
-      P.push([1,p[0],p[1],len,wid,c.a,.95*on]);G2.push([1,p[0],p[1],len,wid,c.a,'#fff0c8',.24*on]);
-      for(const s of [-1,1]){const hx=fx+(-sa)*hw*.6*s,hy=fy+ca*hw*.6*s,hp=Pj(hx,hy,0);G2.push([0,hp[0],hp[1],5*sc,'#fffbe8',.9*on]);}
-      for(const s of [-1,1]){const tx=c.x-ca*hl+(-sa)*hw*.65*s,ty=c.y-sa*hl+ca*hw*.65*s,tp=Pj(tx,ty,0),br=c.braking?1:.55;G2.push([0,tp[0],tp[1],(c.braking?11:7)*sc,'#ff2020',br*on]);}}
+    if(on>0){const fx=c.x+ca*hl,fy=c.y+sa*hl,p=Pj(fx,fy,0),len=(c.boat?110:200)*sc,wid=(c.boat?80:120)*sc;
+      P.push([1,p[0],p[1],len,wid,c.a,.9*on]);G2.push([1,p[0],p[1],len,wid,c.a,'#fff0c8',.34*on]);
+      for(const s of [-1,1]){const hx=fx+(-sa)*hw*.55*s,hy=fy+ca*hw*.55*s,hp=Pj(hx,hy,0);G2.push([0,hp[0],hp[1],6*sc,'#fffbe8',.85*on]);}
+      for(const s of [-1,1]){const tx=c.x-ca*hl+(-sa)*hw*.65*s,ty=c.y-sa*hl+ca*hw*.65*s,tp=Pj(tx,ty,0),br=c.braking?1:.6;G2.push([0,tp[0],tp[1],(c.braking?12:8)*sc,'#ff2020',br*on]);}}
     if(c.type==='police'&&c.driver==='cop'&&(stars>0||(c.ai&&c.ai.mode==='chase'))){const p=Pj(c.x,c.y,.06);
       glow(p[0]-(-sa)*0,p[1],95*sc,.55,fl?'#ff2a2a':'#2a5aff',.55);G2.push([0,p[0],p[1],22*sc,fl?'#ff6060':'#6a8aff',.9]);}}
   // garage lights (roof lamps + ground-floor glow)
@@ -5455,12 +5460,12 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
   // roofs (screen rects at roof height) mask the ground lights so a street lamp never shines through a building
   const roofs=[];for(const bd of buildings){if(bd.x1<vx0-80||bd.x0>vx1+80||bd.y1<vy0-80||bd.y0>vy1+80||!bd.h)continue;if(typeof cutRoofRects==='function'){cutRoofRects(bd,roofs);continue;}const a=Pj(bd.x0,bd.y0,bd.h),b=Pj(bd.x1,bd.y1,bd.h);roofs.push([a[0],a[1],b[0]-a[0],b[1]-a[1]]);}
   if(typeof GAR!=='undefined')for(const Gg of GAR.list){if(Gg.x1<vx0-80||Gg.x0>vx1+80||Gg.y1<vy0-80||Gg.y0>vy1+80)continue;const a=Pj(Gg.x0,Gg.y0,Gg.H[2]),b=Pj(Gg.x1,Gg.y1,Gg.H[2]);roofs.push([a[0],a[1],b[0]-a[0],b[1]-a[1]]);}
-  const wg=dnGlowSpr('#ffffff'),wc=dnConeSpr('#ffffff');
-  const punch=(X,list)=>{X.globalCompositeOperation='destination-out';for(const l of list){if(l[0]===0){const [,x,y,r,a]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(a,0,1);X.drawImage(wg,(x-r)*q,(y-r)*q,2*r*q,2*r*q);}
+  const wg=dnGlowSpr('#ffffff'),wp=dnPoolSpr('#ffffff'),wc=dnConeSpr('#ffffff');
+  const punch=(X,list)=>{X.globalCompositeOperation='destination-out';for(const l of list){if(l[0]===0||l[0]===3){const [,x,y,r,a]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(a,0,1);X.drawImage(l[0]===3?wp:wg,(x-r)*q,(y-r)*q,2*r*q,2*r*q);}
     else if(l[0]===2){const [,x,y,w2,h2,a]=l;X.globalAlpha=clamp(a,0,1);X.fillStyle='#000';X.fillRect(x*q,y*q,w2*q,h2*q);}
     else{const [,x,y,len,wid,ang,a]=l;X.globalAlpha=clamp(a,0,1);X.setTransform(Math.cos(ang)*q,Math.sin(ang)*q,-Math.sin(ang)*q,Math.cos(ang)*q,x*q,y*q);X.drawImage(wc,-len*4/124,-wid/2,len*128/124,wid);X.setTransform(1,0,0,1,0,0);}}
     X.globalAlpha=1;X.globalCompositeOperation='source-over';};
-  const add=(X,list,k)=>{X.globalCompositeOperation='lighter';for(const l of list){if(l[0]===0){const [,x,y,r,col,ca]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(ca,0,1);X.drawImage(dnGlowSpr(col),(x-r)*k,(y-r)*k,2*r*k,2*r*k);}
+  const add=(X,list,k)=>{X.globalCompositeOperation='lighter';for(const l of list){if(l[0]===0||l[0]===3){const [,x,y,r,col,ca]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(ca,0,1);X.drawImage((l[0]===3?dnPoolSpr:dnGlowSpr)(col),(x-r)*k,(y-r)*k,2*r*k,2*r*k);}
     else if(l[0]===1){const [,x,y,len,wid,ang,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.setTransform(Math.cos(ang)*k,Math.sin(ang)*k,-Math.sin(ang)*k,Math.cos(ang)*k,x*k,y*k);X.drawImage(dnConeSpr(col),-len*4/124,-wid/2,len*128/124,wid);X.setTransform(1,0,0,1,0,0);}
     else{const [,x0,y0,x1,y1,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.strokeStyle=col;X.lineWidth=Math.max(1,2.2*sc*k);X.strokeRect(x0*k,y0*k,(x1-x0)*k,(y1-y0)*k);X.globalAlpha=clamp(ca*.3,0,1);X.lineWidth=Math.max(2,9*sc*k);X.strokeRect(x0*k,y0*k,(x1-x0)*k,(y1-y0)*k);}}
     X.globalAlpha=1;X.globalCompositeOperation='source-over';};
@@ -6174,18 +6179,18 @@ function wxPool(){const M=900;if(!WXD.x){WXD.x=new Float32Array(M);WXD.y=new Flo
     for(let i=0;i<M;i++){WXD.x[i]=wxR();WXD.y[i]=wxR();WXD.l[i]=.6+wxR()*.4;}}
   const w=Math.max(2,Math.ceil(LW/2)),h=Math.max(2,Math.ceil(LH/2));if(!WXD.can){WXD.can=document.createElement('canvas');WXD.cx=WXD.can.getContext('2d');}
   if(WXD.can.width!==w||WXD.can.height!==h){WXD.can.width=w;WXD.can.height=h;}}
-function wxReflSpr(warm){const key=warm;if(WXD.refl&&WXD.refl[key])return WXD.refl[key];WXD.refl=WXD.refl||{};const c=document.createElement('canvas');c.width=16;c.height=64;const x=c.getContext('2d');
-  const col=warm==='w'?'255,214,150':warm==='r'?'255,60,50':'230,240,255';const gr=x.createLinearGradient(0,0,0,64);gr.addColorStop(0,'rgba('+col+',.9)');gr.addColorStop(.35,'rgba('+col+',.45)');gr.addColorStop(1,'rgba('+col+',0)');
-  x.fillStyle=gr;x.beginPath();x.ellipse(8,26,7,30,0,0,TAU);x.fill();WXD.refl[key]=c;return c;}
+function wxReflSpr(warm){const key='p'+warm;if(WXD.refl&&WXD.refl[key])return WXD.refl[key];WXD.refl=WXD.refl||{};const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+  const col=warm==='w'?'255,214,150':warm==='r'?'255,60,50':'230,240,255';const gr=x.createRadialGradient(32,32,0,32,32,30);gr.addColorStop(0,'rgba('+col+',.5)');gr.addColorStop(.4,'rgba('+col+',.16)');gr.addColorStop(1,'rgba('+col+',0)');
+  x.fillStyle=gr;x.fillRect(0,0,64,64);WXD.refl[key]=c;return c;}
 function wxPre(){if(interior||state==='title')return;const c=WX.cloud;if(c<.01)return;const k=(WX.fx>0?.34:.22)*c*(1-.55*DN.dark);
   g.fillStyle='rgba(38,50,66,'+k.toFixed(3)+')';g.fillRect(0,0,LW,LH);}
 function wxPost(){if(interior||state==='title')return;const t0=performance.now();WX.stats.frames++;const fx=WX.fx,dm=WX_FX_DROPS[fx];
   // wet reflections of street lamps + car lights at night
   WX.stats.refl=0;if(fx>0&&WX.wet>.08&&DN.dark>.15&&DN.on){const a=WX.wet*Math.min(1,DN.dark*1.4),sc=S;g.globalCompositeOperation='lighter';
-    const one=(x,y,kind,al,len)=>{const p=Pj(x,y,0);if(p[0]<-20||p[0]>LW+20||p[1]<-40||p[1]>LH+10)return;g.globalAlpha=Math.min(1,al);const s=wxReflSpr(kind);g.drawImage(s,p[0]-5*sc,p[1]-4*sc,10*sc,len*sc);WX.stats.refl++;};
-    if(typeof lampEach==='function')lampEach(40,L=>{if(L.down>0)return;one(L.hx,L.hy+6,L.kind==='pink'?'r':'w',.55*a,30+22*WX.wet);});
+    const one=(x,y,kind,al,rad)=>{const p=Pj(x,y,0);if(p[0]<-40||p[0]>LW+40||p[1]<-40||p[1]>LH+40)return;g.globalAlpha=Math.min(1,al);const s=wxReflSpr(kind),r=rad*sc;g.drawImage(s,p[0]-r,p[1]-r*1.06,2*r,2*r*1.12);WX.stats.refl++;};
+    if(typeof lampEach==='function')lampEach(40,L=>{if(L.down>0)return;one(L.hx,L.hy,L.kind==='pink'?'r':'w',.28*a,24+8*WX.wet);});
     for(const c of cars){if(c.wreck||!(c.driver||player.inCar===c)||c.boat||!inView(c.x,c.y,60))continue;const ca=Math.cos(c.a),sa=Math.sin(c.a),hl=c.L/2;
-      one(c.x+ca*(hl+14),c.y+sa*(hl+14)+4,'c',.45*a,26);one(c.x-ca*hl,c.y-sa*hl+3,'r',.35*a,16);}
+      one(c.x+ca*(hl+10),c.y+sa*(hl+10),'c',.28*a,18);one(c.x-ca*hl,c.y-sa*hl,'r',.22*a,12);}
     g.globalAlpha=1;g.globalCompositeOperation='source-over';}
   // rain streaks + splashes on a half-res layer (pooled)
   const r=WX.rain;WX.stats.drops=0;WX.stats.splash=0;
