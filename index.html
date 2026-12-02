@@ -440,6 +440,76 @@ function simAdvance(raw){raw=Math.min(.25,Math.max(0,raw));                     
 function frame(now){const raw=Math.max(0,(now-last)/1000);last=now;fpsAcc+=Math.min(.25,raw);fpsN++;if(fpsAcc>1){fps=fpsN/fpsAcc;fpsAcc=0;fpsN=0;}
   simAdvance(raw);updateAudio();render();requestAnimationFrame(frame);}
 
+// v0h (CN-23 / p0 stage 10): ordered hook lists instead of nested
+//   f=(o=>function(){...o()...})(f)
+// wrappers. hookify(name, core) installs a runner; hookWrap(name, id, factory)
+// is a drop-in for that pattern (factory is o=>function(...){...}).
+// Hooks are appended in assemble order, so the last registered is outermost —
+// the same execution order as the old wrap chain. before / after / replace
+// are also available. The composed function is rebuilt on each add so a tick
+// is one call, not a walk of the list.
+const _HK=Object.create(null);
+function _hkCompose(rec){
+  let fn=rec.core;
+  for(const h of rec.hooks){
+    if(h.kind==='before'){const inner=fn,g=h.fn;fn=function(){g.apply(this,arguments);return inner.apply(this,arguments);};}
+    else if(h.kind==='after'){const inner=fn,g=h.fn;fn=function(){const r=inner.apply(this,arguments);const r2=g.call(this,r,...arguments);return r2===undefined?r:r2;};}
+    else if(h.kind==='replace'){fn=h.fn;}
+    else fn=h.factory(fn);
+  }
+  rec.composed=fn;
+}
+function hookify(name,core){
+  if(_HK[name])return _HK[name].runner;
+  const rec={name,core,hooks:[],composed:core};
+  rec.runner=function(){return rec.composed.apply(this,arguments);};
+  rec.runner._hook=name;
+  _HK[name]=rec;
+  return rec.runner;
+}
+function hookWrap(name,id,factory){
+  const rec=_HK[name];
+  if(!rec)throw new Error('hookWrap: '+name+' is not hookify()d');
+  rec.hooks.push({id:id,kind:'around',factory:factory});
+  _hkCompose(rec);
+  return rec.runner;
+}
+function hookAdd(name,id,fn,opts){
+  opts=opts||{};
+  const rec=_HK[name];
+  if(!rec)throw new Error('hookAdd: '+name+' is not hookify()d');
+  const kind=opts.phase||opts.kind||'around';
+  const h={id:id,kind:kind};
+  if(kind==='around')h.factory=fn;
+  else h.fn=fn;
+  if(opts.order!=null)h.order=+opts.order;
+  rec.hooks.push(h);
+  if(rec.hooks.some(x=>x.order!=null)){
+    rec.hooks.forEach((x,i)=>{if(x.order==null)x.order=i;});
+    rec.hooks.sort((a,b)=>(a.order-b.order)||0);
+  }
+  _hkCompose(rec);
+  return rec.runner;
+}
+function hookBefore(name,id,fn,opts){return hookAdd(name,id,fn,Object.assign({},opts,{phase:'before'}));}
+function hookAfter(name,id,fn,opts){return hookAdd(name,id,fn,Object.assign({},opts,{phase:'after'}));}
+function hookReplace(name,id,fn,opts){return hookAdd(name,id,fn,Object.assign({},opts,{phase:'replace'}));}
+function hookDump(){
+  const o={};
+  for(const n of Object.keys(_HK)){
+    const rec=_HK[n];
+    o[n]=rec.hooks.map((h,i)=>({i:i,id:h.id,kind:h.kind,order:h.order}));
+  }
+  return o;
+}
+window.PTA=window.PTA||{};
+PTA.hooks={add:hookAdd,wrap:hookWrap,before:hookBefore,after:hookAfter,replace:hookReplace,dump:hookDump,
+  get(name){return _HK[name]?_HK[name].hooks.map((h,i)=>({i:i,id:h.id,kind:h.kind})):null;},
+  names(){return Object.keys(_HK);},
+  _raw:_HK};
+// cores defined in build_v1 (assembled before this file) are hookify'd here so _HK is initialized
+if(typeof updateAudio==='function')updateAudio=hookify('updateAudio',updateAudio);
+
 
 // ======================================================================
 //  V2 SYSTEMS: POIs, interiors, shops, garages, phone, missions, rep
@@ -653,9 +723,12 @@ function menuKey(code){const m=menu,n=m.items.length;
   if(code==='ArrowUp'||code==='KeyW'){m.sel=(m.sel-1+n)%n;}else if(code==='ArrowDown'||code==='KeyS'){m.sel=(m.sel+1)%n;}
   else if(code==='Enter'||code==='KeyE'||code==='Space'){activateMenuItem(m.sel);}
   else if(code==='Escape'||code==='Backspace'||code==='KeyQ'||code==='KeyC'){if(m.back&&code!=='KeyC')m.back();else closeMenu();}}
+menuKey=hookify('menuKey',menuKey);
 function activateMenuItem(i){const m=menu,it=m.items[i];if(!it)return;m.sel=i;if(it.dis){msg(it.why||'NOT AVAILABLE','#f88',1.4);sfx('hurt');return;}it.act();if(menu===m)refreshMenu();}
+activateMenuItem=hookify('activateMenuItem',activateMenuItem);
 function buy(price,fn,req){return()=>{if(req&&level()<req){msg('REQUIRES REP LEVEL '+req,'#f88');sfx('hurt');return;}if(player.money<price){msg('NOT ENOUGH CASH','#f88');sfx('hurt');return;}
   player.money-=price;fn();sfx('cash');saveT=Math.min(saveT,2);};}
+buy=hookify('buy',buy);
 function bankTx(v){if(v>0){v=Math.min(v,player.money);if(v<=0){msg('NO CASH IN WALLET','#f88');return;}player.money-=v;bank+=v;banklog.unshift('DEPOSIT   +$'+v);}
   else{v=Math.min(-v,bank);if(v<=0){msg('ACCOUNT IS EMPTY','#f88');return;}bank-=v;player.money+=v;banklog.unshift('WITHDRAW  -$'+v);}
   banklog=banklog.slice(0,6);sfx('cash');saveT=Math.min(saveT,2);}
@@ -910,6 +983,7 @@ function phoneView(){const a=phone.app,v={title:(APPS.find(x=>x.id===a)||{}).nam
   else if(a==='system'){v.items.push({label:'Save game',act:()=>{saveGame();msg('GAME SAVED','#8f8',1.5);}},{label:muted?'Sound: OFF':'Sound: ON',act:()=>{muted=!muted;}},
     {label:'Delete save + new game',act:()=>{try{localStorage.removeItem(SAVE_KEY);}catch(e){}startGame(true);}},{label:'Pixels: '+(HIRES?'HI-RES':'RETRO'),act:()=>{HIRES=!HIRES;try{localStorage.setItem('pta_lores',HIRES?'0':'1');}catch(e){}resize();}},{label:'Display & text size  \u203a',right:'',act:()=>{phone.app='display';phone.sel=0;}},...touchSysItems(),{label:'Close phone',act:()=>{phone.open=false;}});v.foot.push('Autosaves every 30s and after big events.');}
   return v;}
+phoneView=hookify('phoneView',phoneView);
 function phoneKey(code){const up=code==='ArrowUp'||code==='KeyW',dn=code==='ArrowDown'||code==='KeyS',lf=code==='ArrowLeft'||code==='KeyA',rt=code==='ArrowRight'||code==='KeyD',ok=code==='Enter'||code==='KeyE'||code==='Space',back=code==='Escape'||code==='Backspace';
   if(code==='KeyC'||code==='KeyI'){phone.open=false;return;}
   if(phone.app==='home'){const na=APPS.length;if(lf)phone.sel=(phone.sel+na-1)%na;if(rt)phone.sel=(phone.sel+1)%na;const pc=phone.cols||2;if(up)phone.sel=(phone.sel+na-pc)%na;if(dn)phone.sel=(phone.sel+pc)%na;
@@ -917,6 +991,7 @@ function phoneKey(code){const up=code==='ArrowUp'||code==='KeyW',dn=code==='Arro
   const v=phoneView(),n=v.items.length;if((lf||rt)&&v.items[phone.sel]&&v.items[phone.sel].adj){v.items[phone.sel].adj(rt?1:-1);sfx('phone');return;}if(back&&phone.app==='display'){phone.app='system';phone.sel=0;return;}if(up&&n)phone.sel=(phone.sel-1+n)%n;if(dn&&n)phone.sel=(phone.sel+1)%n;
   if(ok&&v.items[phone.sel]){v.items[phone.sel].act();sfx('phone');}
   if(back){phone.sel=APPS.findIndex(x=>x.id===phone.app);phone.app='home';}}
+phoneKey=hookify('phoneKey',phoneKey);
 function openPhone(app){phone.open=true;phone.app=app||'home';phone.sel=0;sfx('phone');}
 
 // ---------- save ----------
@@ -949,6 +1024,7 @@ function startGame(fresh){initAudio();cars=[];peds=[];bullets=[];parts=[];pickup
   pickups.push({type:'smg',x:player.x,y:player.y+64,t:0,life:1e9,val:0});
   for(let i=0;i<PEDS;i++)spawnPed(60,700);for(let i=0;i<TRAFFIC;i++)spawnTraffic(120,900,R()<.12);for(let i=0;i<PARKED;i++)spawnParked(100,1000);for(let i=0;i<6;i++)spawnPickup(150,900);
   refreshOffers();msg(loaded?'WELCOME BACK. '+(TOUCHUI?'TAP \u260e FOR YOUR PHONE':'PRESS '+KL('phone')+' FOR YOUR PHONE'):'WELCOME TO THE CITY. '+(TOUCHUI?'TAP \u260e FOR YOUR PHONE':'PRESS '+KL('phone')+' FOR YOUR PHONE'),'#ffd23a',4);}
+startGame=hookify('startGame',startGame);
 // isSimPaused is defined once in v9ps (SP freezes the sim; MP can set freezeSim=false).
 function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(state==='title'){if(code==='Enter'||code==='Space')startGame(false);else if(code==='KeyN')startGame(true);return;}
@@ -965,6 +1041,7 @@ function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(code==='KeyR'){if(prompts.R)prompts.R.act();return;}
   if(code==='KeyQ'||code==='Tab')cycleWeapon();
   {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&player.ammo[i]>0)player.wp=i;}}
+onPress=hookify('onPress',onPress);
 function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.pausedT||0)+dt;return;}gtime+=dt;
   if(fade){fade.t+=dt;if(!fade.done&&fade.t>=.35){fade.done=true;const f=fade.mid;if(f)f();}if(fade&&fade.t>=.7+fade.hold)fade=null;return;}
   if(isSimPaused())return;
@@ -976,6 +1053,7 @@ function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.p
   const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
   updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
   if(state==='play'){saveT-=dt;if(saveT<=0){saveT=30;saveGame();}}}
+update=hookify('update',update);
 
 
 // ---------- car physics (upgrades, skill, nitro, flats) ----------
@@ -1117,6 +1195,7 @@ function drawHUD(){const u=U,p=player;ctx.save();ctx.textBaseline='top';ctx.line
   if(!interior&&districtT>0&&district>=0){ctx.globalAlpha=Math.min(1,districtT);ctx.font='bold italic '+Math.round(28*u)+'px '+FONT;outline(DISTRICTS[district].name,W/2,districtY(),'#9ef',5*u);ctx.globalAlpha=1;}
   if(state==='dead'){const big=deadMsg==='WASTED';ctx.font='bold '+Math.round(90*u)+'px '+FONT;ctx.textBaseline='middle';const s=1+Math.max(0,deadT-3)*.6;ctx.save();ctx.translate(W/2,H*.42);ctx.scale(s,s);outline(deadMsg,0,0,big?'#d81818':'#3a6aff',10*u);ctx.restore();}
   ctx.restore();}
+drawHUD=hookify('drawHUD',drawHUD);
 
 // ---------- phone UI ----------
 function phoneGeom(){const ps=DISP.phone;let u=Math.min(U*ps,(H-30*U)/560,(W-30*U)/300),pw=300*u,ph=Math.min(H-40*U,560*u),px=Math.max(10*U,Math.min(W-pw-200*U,W*.6,W-pw-10*U)),py=(H-ph)/2,big=false;
@@ -1222,6 +1301,7 @@ function render(){uiRects=[];
   if(state==='title')drawTitle();
   else{drawHUD();drawHUD3();if(phone.open)drawPhone();if(menu)drawMenu();if(state==='pause')bigText('PAUSED','#fff',TOUCHUI?'Tap anywhere to resume':'Press P to resume');}
   if(fade)drawFade();}
+render=hookify('render',render);
 cv.addEventListener('mousedown',e=>{if(!(menu||phone.open))return;if(typeof isSimPaused==='function'&&isSimPaused())return;mouse.down=false;for(const r of uiRects)if(mouse.x>=r.x&&mouse.x<=r.x+r.w&&mouse.y>=r.y&&mouse.y<=r.y+r.h){r.fn();sfx('phone');return;}});
 addEventListener('wheel',e=>{if(menu)menuKey(e.deltaY>0?'ArrowDown':'ArrowUp');else if(phone.open&&phone.app!=='home')phoneKey(e.deltaY>0?'ArrowDown':'ArrowUp');},{passive:true});
 
@@ -1238,6 +1318,7 @@ window.__game={get state(){return state;},player,get cars(){return cars;},get pe
     carAt:(type,x,y)=>{const c=makeCar(type||'sedan',x,y,0);cars.push(c);return c;},
     enterCar:c=>{player.inCar=c;c.driver='player';player.active=true;}},
   stepFrames:(n,dt)=>{for(let i=0;i<n;i++)update(dt||1/60);render();}};
+try{if(window.PTA&&PTA.hooks)window.__game.hooks=PTA.hooks;}catch(e){}
 requestAnimationFrame(frame);
 
 
@@ -1616,6 +1697,7 @@ function initV3(){player.outfit=DEFAULT_OUTFIT();player.inv=[];player.pick=null;
 function saveGame(){try{const o=player.outfit;localStorage.setItem(SAVE_KEY,JSON.stringify({v:3,money:player.money,bank,xp,skillPts,stats,career,ammo:player.ammo.map(a=>a===Infinity?-1:a),owned:player.owned||[],armor:Math.round(player.armor),
   outfit:{shirt:o.top.c,pants:o.pants.c,hat:o.hat?o.hat.c:null},outfit3:o,banklog,wardrobe:[...wardrobe],inv:player.inv,stash:{cash:stash.cash,items:stash.items,ammo:stash.ammo.map(a=>a===Infinity?-1:a)},
   garages,tools,apts:pois.filter(q=>q.type==='apt'&&q.owned).map(q=>q.name)}));}catch(e){}}
+saveGame=hookify('saveGame',saveGame);
 function loadGame(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(!s)return false;player.money=s.money|0;bank=s.bank|0;xp=s.xp|0;skillPts=s.skillPts|0;Object.assign(stats,s.stats||{});Object.assign(career,s.career||{});
   if(s.ammo&&s.ammo.length===7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);player.owned=s.owned||[];player.armor=s.armor||0;banklog=s.banklog||[];
   if(s.outfit3&&s.outfit3.top)player.outfit=s.outfit3;else if(s.outfit){const o=DEFAULT_OUTFIT();if(s.outfit.shirt)o.top.c=s.outfit.shirt;if(s.outfit.pants)o.pants.c=s.outfit.pants;if(s.outfit.hat)o.hat={t:'cap',c:s.outfit.hat};player.outfit=o;}
@@ -1623,6 +1705,7 @@ function loadGame(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null
   if(s.stash)stash={cash:s.stash.cash|0,items:s.stash.items||[],ammo:Array.from({length:Math.max(WEAPONS.length,(s.stash.ammo||[]).length)},(_,i)=>{const a=(s.stash.ammo||[])[i];return a==null?0:a<0?Infinity:a;})};
   garages=s.garages||{};tools=Object.assign({lockpick:false,bag:false},s.tools||{});if(s.apts)for(const o of pois)if(o.type==='apt'&&s.apts.includes(o.name))o.owned=true;
   return true;}catch(e){return false;}}
+loadGame=hookify('loadGame',loadGame);
 player.outfit=DEFAULT_OUTFIT();player.inv=[];addOutfitToWardrobe();
 Object.defineProperties(window.__game.dbg,Object.getOwnPropertyDescriptors({get inv(){return player.inv;},get stash(){return stash;},get garages(){return garages;},get tools(){return tools;},get wardrobe(){return wardrobe;},
   openPawn,openStash,openClothing,addLoot,storeCar,takeCar,startPick,kickDoor,intimidate,wear,buyApt,
@@ -1746,7 +1829,7 @@ function touchPre(){if(!TOUCHUI)return;const L=menu||phone.open;
   const a=TS.aim;if(a&&state==='play'&&!L){if(a.l>AIM_DEAD){const [sx,sy]=playerScreen(),d=170*DPRS;mouse.x=sx+a.vx/a.l*d;mouse.y=sy+a.vy/a.l*d;mouse.last=gtime;mouse.down=a.l>FIRE_R;}else mouse.down=false;}
   else if(a)mouse.down=false;
   if(L&&TS.joy)TS.joy=null;}
-update=(function(orig){return function(dt){touchPre();orig(dt);};})(update);
+hookWrap('update','v3m.touchPre',(function(orig){return function(dt){touchPre();orig(dt);};}));
 moveOnFoot=(function(orig){return function(dt,collide){const j=TS.joy;if(!TOUCHUI||!j||j.l<.18||phone.open||menu)return orig(dt,collide);
   const p=player,mx=j.vx/j.l,my=j.vy/j.l,amt=Math.min(1,(j.l-.18)/.5);
   const sprint=(keys.ShiftLeft||keys.ShiftRight)&&(p.stam>2||buffs.stam>0);const spd=sprint?150+8*stats.stam:100*(.4+.6*amt);
@@ -1792,7 +1875,7 @@ function drawTouch(){const D=DPRS;layoutTouch();ctx.save();ctx.textAlign='center
       ctx.fillStyle='rgba(0,0,0,.75)';uiRRect(ctx,W/2-w/2,y-20*D,w,40*D,10*D);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=2*D;ctx.stroke();
       ctx.font='bold '+Math.round(14*D)+'px '+FONT;outline('\u27f3 ROTATE TO LANDSCAPE',W/2,y,'#ffd23a',3*D);}}else TS.portraitT=0;
   ctx.restore();}
-render=(function(orig){return function(){orig();if(TOUCHUI)drawTouch();};})(render);
+hookWrap('render','v3m.render',(function(orig){return function(){orig();if(TOUCHUI)drawTouch();};}));
 Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get touch(){return{view:viewInfo(),on:TOUCHUI,cap:TOUCHCAP,dpr:DPRS,W,H,U,LW,LH,S,pref:TS.pref,joy:TS.joy,aim:TS.aim,held:Object.keys(TS.held),
   btns:layoutTouch().map(b=>({id:b.id,label:b.label,x:Math.round((b.rect?b.rect[0]+b.rect[2]/2:b.x)/DPRS+CVL),y:Math.round((b.rect?b.rect[1]+b.rect[3]/2:b.y)/DPRS+CVT),r:Math.round((b.r||20)/DPRS)})),rects:uiRects.map(r=>({tag:r.tag,x:Math.round(r.x/DPRS+CVL),y:Math.round(r.y/DPRS+CVT),w:Math.round(r.w/DPRS),h:Math.round(r.h/DPRS)}))};},
   setTouch:v=>setTouchUI(v)}));
@@ -2511,7 +2594,7 @@ function checkRedRun(dt){redCool-=dt;const c=player.inCar;if(!c||state!=='play'|
       if(nd.ctrl==='light'&&sp>70){const vert=Math.abs(c.vy)>Math.abs(c.vx),st=lightState(nd,vert);
         if(st==='r'){REDRUNS++;if(redCool<=0&&copWitness(c.x,c.y)){redCool=8;addHeat(32);msg('RAN A RED LIGHT IN FRONT OF A COP!','#f66',2);}}}}
     redBox=id;}}
-update=(o=>function(dt){o(dt);if(state==='play')checkRedRun(dt);})(update);
+hookWrap('update','v4d.checkRedRun',(o=>function(dt){o(dt);if(state==='play')checkRedRun(dt);}));
 // GPS: breadth-first search over intersections (ignores one-way rules - the GPS line may point the wrong way down a one-way)
 const NADJ=NODES.map(()=>[]);for(const k in vN){const l=vN[k];for(let i=0;i+1<l.length;i++){NADJ[l[i].id].push(l[i+1].id);NADJ[l[i+1].id].push(l[i].id);}}
 for(const k in hN){const l=hN[k];for(let i=0;i+1<l.length;i++){NADJ[l[i].id].push(l[i+1].id);NADJ[l[i+1].id].push(l[i].id);}}
@@ -2524,7 +2607,7 @@ function routePts(t){const s={x:focus.x,y:focus.y},a=nearestNode(s.x,s.y),b=near
     _rc.k=key;_rc.p=path.map(n=>({x:n.cx,y:n.cy}));}
   return[s,..._rc.p,t];}
 // never start on something solid / off the map
-startGame=(o=>function(...a){const r=o(...a);const p=player;if(p.x<8||p.y<8||p.x>WORLD-8||p.y>WORLD-8||solid(tileW(p.x,p.y))){const s={x:(5*P-1+.5)*T,y:(4*P+6+.5)*T};p.x=s.x;p.y=s.y;}return r;})(startGame);
+hookWrap('startGame','v4d.startGame',(o=>function(...a){const r=o(...a);const p=player;if(p.x<8||p.y<8||p.x>WORLD-8||p.y>WORLD-8||solid(tileW(p.x,p.y))){const s={x:(5*P-1+.5)*T,y:(4*P+6+.5)*T};p.x=s.x;p.y=s.y;}return r;}));
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get roads(){return{NODES,VL,HL,N,CITYN,PASSES,OVERTAKES,REDRUNS,lightState,isRuralT,districtAt,nodeAt:k=>NODEAT[k]};}}));
 
 // ======================================================================
@@ -2619,7 +2702,7 @@ function kbDown(e){const code=e.code;if(!code)return;
 function kbUp(e){const code=e.code;if(!code)return;KB.phys[code]=false;if(KB.swallow[code]){delete KB.swallow[code];return;}
   for(const id of KB.map[code]||[]){const c=KB_BY[id].canon;keys[c]=KB.b[id].some(k=>k&&KB.phys[k])||!!(GP.held&&GP.held[c]);}}
 addEventListener('blur',()=>{KB.phys={};KB.swallow={};});
-onPress=(o=>function(code){if(code==='WeapPrev'){if(state==='play'&&!menu&&!phone.open&&!fade){const p=player;for(let i=1;i<=7;i++){const n=(p.wp-i+70)%7;if(p.ammo[n]>0){p.wp=n;return;}}}return;}return o(code);})(onPress);
+hookWrap('onPress','v4k.onPress',(o=>function(code){if(code==='WeapPrev'){if(state==='play'&&!menu&&!phone.open&&!fade){const p=player;for(let i=1;i<=7;i++){const n=(p.wp-i+70)%7;if(p.ammo[n]>0){p.wp=n;return;}}}return;}return o(code);}));
 // ---------------- phone screens ----------------
 function kbSysIdx(){const v=phoneViewBase('system');return Math.max(0,v.items.findIndex(it=>/^Controls/.test(it.label)));}
 const phoneViewBase=a=>{const s=phone.app;phone.app=a;const v=phoneView();phone.app=s;return v;};
@@ -2640,13 +2723,13 @@ function kbView(v){if(phone.app==='keys'){v.title='CONTROLS';
   v.items.push({label:'Reset this action',right:a.def.filter(Boolean).map(KN).join(' / '),act:()=>kbResetAction(a.id)});
   v.items.push({label:'\u2039 Back to Controls',act:()=>{phone.app='keys';phone.sel=KB_IDX[a.id];KB.note='';}});
   v.foot.push('Taken keys are swapped, not lost.');}
-phoneView=(o=>function(){const a=phone.app;if(a==='keys'||a==='keybind'){const v={title:'CONTROLS',lines:[],items:[],foot:[]};kbView(v);return v;}
-  const v=o();if(a==='system'){const i=v.items.findIndex(it=>/^Display/.test(it.label));v.items.splice(i+1,0,{label:'Controls / key bindings  \u203a',right:'',act:()=>{phone.app='keys';phone.sel=0;KB.note='';}});}return v;})(phoneView);
-phoneKey=(o=>function(code){
+hookWrap('phoneView','v4k.phoneView',(o=>function(){const a=phone.app;if(a==='keys'||a==='keybind'){const v={title:'CONTROLS',lines:[],items:[],foot:[]};kbView(v);return v;}
+  const v=o();if(a==='system'){const i=v.items.findIndex(it=>/^Display/.test(it.label));v.items.splice(i+1,0,{label:'Controls / key bindings  \u203a',right:'',act:()=>{phone.app='keys';phone.sel=0;KB.note='';}});}return v;}));
+hookWrap('phoneKey','v4k.phoneKey',(o=>function(code){
   if(KB.cap){kbCancel();return;}// only taps / clicks / wheel get here while capturing; they cancel
   if(code==='Escape'){phone.open=false;return;}// Esc always closes the phone
   if(code==='Backspace'&&(phone.app==='keys'||phone.app==='keybind')){if(phone.app==='keybind'){phone.app='keys';phone.sel=KB_IDX[phone.kbAct]||0;}else{phone.app='system';phone.sel=kbSysIdx();}KB.note='';return;}
-  return o(code);})(phoneKey);
+  return o(code);}));
 // title-screen controls list from the live bindings
 function titleKeyLines(){const P=id=>KB.b[id][0],S=id=>KB.b[id][1],mv=['up','left','down','right'];
   const def=mv.every(id=>P(id)===KB_BY[id].def[0]),arr=mv.every(id=>S(id)===KB_BY[id].def[1]);
@@ -2817,11 +2900,11 @@ document.addEventListener('touchstart',e=>{for(const t of e.changedTouches){cons
 // ---------- Messages app ----------
 APPS.push({id:'msgs',col:'#ffc400',g:'\u2709',get name(){const n=NOTE?NOTE.unread:0;return n?'MSGS '+Math.min(99,n):'MSGS';}});
 function noteAgo(t){const s=Math.max(0,Math.round(rtNow()-t));return s<60?s+'s ago':s<3600?Math.floor(s/60)+'m ago':Math.floor(s/3600)+'h ago';}
-phoneView=(o=>function(){if(phone.app!=='msgs')return o();const N=noteInit();N.unread=0;const v={title:'MESSAGES',lines:[],items:[],foot:[]};
+hookWrap('phoneView','v4n.phoneView',(o=>function(){if(phone.app!=='msgs')return o();const N=noteInit();N.unread=0;const v={title:'MESSAGES',lines:[],items:[],foot:[]};
   if(!N.hist.length)v.lines.push('No messages yet.','Job texts, cop alerts, cash and','pickups show up here.');
   for(const h of N.hist){const C=NCAT[h.cat]||NCAT.info,d=h.date;v.items.push({label:C.g+'  '+h.text,right:'',sub:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+'  '+C.n+'  \u2022 '+noteAgo(h.t0),act:()=>{}});}
   if(N.hist.length)v.items.push({label:'Clear all messages',act:()=>{N.hist.length=0;N.q.length=0;N.cur=null;phone.sel=0;}});
-  v.foot.push('Newest first. Last 50 kept.');return v;})(phoneView);
+  v.foot.push('Newest first. Last 50 kept.');return v;}));
 // ticker speed in Display settings
 displayView=(o=>function(v){o(v);const i=v.items.findIndex(x=>x.label==='View zoom');
   v.items.splice(i<0?v.items.length-2:i+1,0,{label:'Ticker speed',adj:d=>{let j=TICK_STEPS.indexOf(TICK_SPEED);j=clamp((j<0?2:j)+d,0,TICK_STEPS.length-1);TICK_SPEED=TICK_STEPS[j];try{localStorage.setItem('pta_ticker',String(TICK_SPEED));}catch(e){}},
@@ -3090,7 +3173,7 @@ drawPed=(o=>function(p,G){o(p,G);G=G||g;
   else if(p.cuffed&&!p.dead){G.save();G.fillStyle='#9cf';G.fillRect(p.x-2,p.y-10,4,2);G.restore();}})(drawPed);
 // ---------------------------------------------------------------- reset + debug
 function evReset(){EV.jobs=[];EV.accT=70;EV.mugT=85;EV.lastCrash=-99;EV.lastMed=-99;EV.lastCrime=null;for(const k in EV.stats)EV.stats[k]=0;}
-startGame=(o=>function(){evReset();return o.apply(this,arguments);})(startGame);
+hookWrap('startGame','v4e.startGame',(o=>function(){evReset();return o.apply(this,arguments);}));
 window.__game.ev={EV,reset:evReset,EVCFG,startCrash,startMug,startMed,triggerCareless,dispatchCop,dispatchAmb,mkTurn,laneSpot,
   forceCrash:(minD)=>{const cs=cars.filter(c=>c.driver==='ai'&&c.ai&&c.ai.mode==='traffic'&&c.type!=='ambulance'&&sceneFree(c)&&Math.hypot(c.x-focus.x,c.y-focus.y)>=(minD||0)).sort((a,b)=>Math.hypot(a.x-focus.x,a.y-focus.y)-Math.hypot(b.x-focus.x,b.y-focus.y));
     if(cs.length<2)return null;const a=cs[0],b=cs[1];b.x=a.x+Math.cos(a.a)*(a.L/2+b.L/2-4);b.y=a.y+Math.sin(a.a)*(a.L/2+b.L/2-4);EV.lastCrash=-99;return startCrash(a,b,true);}};
@@ -3331,7 +3414,7 @@ function w4TowAction(){const t=player.inCar;if(!t||t.type!=='tow'||interior||sta
   if(Math.hypot(t.vx,t.vy)>45){msg('SLOW DOWN TO HOOK UP','#fc6',1.4);return false;}const c=hc.c;
   if(c.driver==='ai'||c.driver==='cop'){if(Math.hypot(c.vx,c.vy)>20){msg("CAN'T HOOK A MOVING CAR",'#fc6',1.4);return false;}const cop=c.driver==='cop';ejectDriver(c);addHeat(cop?60:12);}
   w4Attach(t,c,hc.end);W4.stats.playerHook++;sfx('door');msg(CAR_TYPES[c.type].name+' HOOKED UP','#fc6',1.4);return true;}
-onPress=(o=>function(code){if(code==='TowHook'){if(!menu&&!phone.open&&!fade)w4TowAction();return;}return o(code);})(onPress);
+hookWrap('onPress','v4w.onPress',(o=>function(code){if(code==='TowHook'){if(!menu&&!phone.open&&!fade)w4TowAction();return;}return o(code);}));
 tryEnter=(o=>function(){o();const c=player.inCar;if(c&&c.towed){const t=c.towed;const mine=W4.scene&&W4.scene.car===c;w4Release(t,c);if(c.everPlayer&&!mine)msg('GOT YOUR CAR BACK','#8f8',1.6);}
   if(c&&W4.scene&&(W4.scene.truck===c||W4.scene.car===c))w4EndScene(W4.scene,false);})(tryEnter);
 layoutTouch=(o=>function(){const out=o();const c=player.inCar;
@@ -3686,7 +3769,7 @@ function v5Tick(dt){
   for(const c of cars){if(c.driver==='boatai'&&plDist(c.x,c.y)>2000&&outOfSightAll(c.x,c.y,80))c._gone=true;
     if(c.boat&&!c.moor&&!c.driver&&c!==player.inCar&&c.everPlayer&&Math.hypot(c.x-focus.x,c.y-focus.y)>2600)c._gone=true;}
   if(cars.some(c=>c._gone)){for(const c of cars)if(c._gone&&c.moor&&c.moor.c===c)c.moor.c=null;cars=cars.filter(c=>!c._gone||c===player.inCar);}}
-update=(o=>function(dt){o(dt);if(state==='play'||state==='title')v5Tick(dt);})(update);
+hookWrap('update','v5m.v5Tick',(o=>function(dt){o(dt);if(state==='play'||state==='title')v5Tick(dt);}));
 // ---------------------------------------------------------------- car physics hook: boats, sinking cars, water modes
 function v5Bail(c,txt){if(player.inCar!==c)return;player.inCar=null;c.driver=null;c.th=c.st=0;c.hb=false;player.x=c.x;player.y=c.y;player.swim=true;
   V5.stats.bails++;msg(txt||'YOU BAILED OUT - SWIM!','#7cf',2.2);sfx('door');for(let i=0;i<10;i++)addP(c.x+rr(-10,10),c.y+rr(-10,10),rr(-40,40),rr(-40,40),rr(.3,.6),rr(2,3),'#dff',false);}
@@ -3728,9 +3811,9 @@ shootPlayer=(o=>function(x,y,a,car){if(player.swim&&!player.inCar)return;return 
 function landNear5(x,y){const tx0=Math.floor(x/T),ty0=Math.floor(y/T);for(let r=1;r<80;r++)for(let k=-r;k<=r;k++)for(const [tx,ty] of[[tx0+k,ty0-r],[tx0+k,ty0+r],[tx0-r,ty0+k],[tx0+r,ty0+k]]){
     if(tx<1||ty<1||tx>=N-1||ty>=N-1)continue;const t=map[ty*N+tx];if(t===SIDE||t===SAND)return{x:(tx+.5)*T,y:(ty+.5)*T};}return null;}
 respawn=(o=>function(){player.swim=false;player.breath=1;const r=o.apply(this,arguments);const p=player;if(!p.inCar&&seaAt5(p.x,p.y)){const q=landNear5(p.x,p.y);if(q){p.x=q.x;p.y=q.y;cam.x=p.x;cam.y=p.y;}}return r;})(respawn);
-drawHUD=(o=>function(){o();const p=player;if(state!=='play'||interior||!p.swim||p.inCar)return;const u=U,w=150*u,h=9*u,x=W/2-w/2,y=H*.16;
+hookWrap('drawHUD','v5m.drawHUD',(o=>function(){o();const p=player;if(state!=='play'||interior||!p.swim||p.inCar)return;const u=U,w=150*u,h=9*u,x=W/2-w/2,y=H*.16;
   ctx.save();ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(x-3*u,y-3*u,w+6*u,h+6*u);ctx.fillStyle=p.breath>.3?'#5ad0ff':(Math.floor(gtime*6)%2?'#ff5050':'#ffb040');ctx.fillRect(x,y,w*p.breath,h);
-  ctx.font='bold '+Math.round(11*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='bottom';outline(p.breath>0?'STAMINA (SWIMMING)':'DROWNING!',W/2,y-4*u,p.breath>0?'#bfe8ff':'#ff6060',3*u);ctx.restore();})(drawHUD);
+  ctx.font='bold '+Math.round(11*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='bottom';outline(p.breath>0?'STAMINA (SWIMMING)':'DROWNING!',W/2,y-4*u,p.breath>0?'#bfe8ff':'#ff6060',3*u);ctx.restore();}));
 // ---------------------------------------------------------------- drawing
 function drawBoat5(c){const L=c.L,Wd=c.W,hl=L/2,hw=Wd/2;g.save();g.translate(c.x,c.y);g.rotate(c.a);const sk=c.wreck?Math.max(.4,1-(c.sinkT||0)/6):1;if(c.wreck)g.globalAlpha=sk;
   const hull=()=>{g.beginPath();g.moveTo(hl,0);g.quadraticCurveTo(hl*.55,-hw,-hl*.15,-hw);g.lineTo(-hl,-hw*.88);g.lineTo(-hl,hw*.88);g.lineTo(-hl*.15,hw);g.quadraticCurveTo(hl*.55,hw,hl,0);g.closePath();};
@@ -4264,8 +4347,8 @@ function v6Land(F){const c=F.catch,f=c.f,L=FL(),p=player,prevN=L.n[f.id]||0,prev
   else if(isNew&&!f.junk)msg('NEW SPECIES: '+f.name.toUpperCase(),'#7df',2);
   if(!kept)msg('COOLER FULL ('+cool6()+') - THREW IT BACK. SELL YOUR CATCH','#fc8',2.4);
   sfx(f.tier>=2?'level':'cash');buzz(40);F.st='card';F.t=0;F.card={f,lb:c.lb,val:c.val,isNew,isBest:isBest&&prevN>0,kept,xp:xpv,axp,big:!!F.big,runs:F.runs||0,drag:Math.round((F.dragD||0)/8)};saveT=Math.min(saveT,3);}
-update=(o=>function(dt){o(dt);try{v6Tick(dt);}catch(e){console.error(e);F6=null;}})(update);
-onPress=(o=>function(code){if(code==='FishKey'){if(state==='play'&&!menu&&!phone.open&&!fade)F6K.tap=true;return;}return o(code);})(onPress);
+hookWrap('update','v5f.v6Tick',(o=>function(dt){o(dt);try{v6Tick(dt);}catch(e){console.error(e);F6=null;}}));
+hookWrap('onPress','v5f.onPress',(o=>function(code){if(code==='FishKey'){if(state==='play'&&!menu&&!phone.open&&!fade)F6K.tap=true;return;}return o(code);}));
 hurtPlayer=(o=>function(d){o(d);if(F6&&d>.5&&state==='play'&&F6.st!=='card')v6Cancel('OUCH - FISHING INTERRUPTED');})(hurtPlayer);
 moveOnFoot=(o=>function(dt,collide){if(F6&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=TS.joy;if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);})(moveOnFoot);
 computePrompts=(o=>function(){o();const p=player;if(!p.active||state!=='play'||fade||interior)return;
@@ -4309,15 +4392,15 @@ function v6PerksView(){const L=FL(),v={title:'ANGLER PERKS',lines:[],items:[],fo
       act:()=>perkBuy6(p.id,'pt')});}
   v.items.push({label:'\u2039 Back to the fishing log',act:()=>{phone.app='fish';phone.sel=0;}});
   if(!TOUCHUI)v.foot.push('Level up by catching fish (bigger + rarer = more XP).','Gear at Bait & Tackle (marina) unlocks the same perks for cash.');return v;}
-phoneKey=(o=>function(code){if(phone.open&&phone.app==='fishperks'&&code==='Backspace'){phone.app='fish';phone.sel=0;return;}return o(code);})(phoneKey);
-phoneView=(o=>function(){if(phone.app==='fishperks')return v6PerksView();if(phone.app!=='fish')return o();const L=FL(),v={title:'FISHING LOG',lines:[],items:[],foot:[]};
+hookWrap('phoneKey','v5f.phoneKey',(o=>function(code){if(phone.open&&phone.app==='fishperks'&&code==='Backspace'){phone.app='fish';phone.sel=0;return;}return o(code);}));
+hookWrap('phoneView','v5f.phoneView',(o=>function(){if(phone.app==='fishperks')return v6PerksView();if(phone.app!=='fish')return o();const L=FL(),v={title:'FISHING LOG',lines:[],items:[],foot:[]};
   const found=FISH6.filter(f=>L.n[f.id]).length;v.lines.push('ANGLER LV '+L.lvl+'   XP '+L.axp+'/'+axpNeed(L.lvl)+'   PERK POINTS '+L.pp,'CAUGHT '+L.tot+'    SPECIES '+found+'/'+FISH6.length,'BIGGEST: '+(L.big?FISH6_BY[L.big.sp].name+' '+L.big.lb+' lb':'-'),
     'EARNED $'+(L.cash|0)+'   COOLER '+player.inv.filter(x=>x.k==='fish').length+'/'+cool6(),'BAIT: shrimp '+L.bait.shrimp+'  lures '+L.bait.lure);
   v.xpbar=L.lvl>=20?1:L.axp/axpNeed(L.lvl);v.items.push({label:'\u2605 PERKS & UPGRADES  \u203a',right:L.pp?L.pp+' POINT'+(L.pp>1?'S':'')+'!':'',sub:'Spend perk points: better rod, trolling, fish finder, deep-sea license',act:()=>{phone.app='fishperks';phone.sel=0;}});
   for(const f of FISH6){const n=L.n[f.id]||0;v.items.push({label:n?f.name:'???',right:n?'x'+n+(L.best[f.id]?'  '+L.best[f.id]+' lb':''):'',sub:v6Hint(f),act:()=>{}});}
   v.items.push({label:'GPS: nearest fishing spot',act:()=>{gps={type:'fishspot',label:'Fishing Spot'};phone.open=false;msg('GPS: FISHING SPOT','#9cf',1.5);}});
   v.items.push({label:'GPS: Bait & Tackle (marina)',act:()=>{gps={type:'bait',label:'Bait & Tackle'};phone.open=false;msg('GPS: BAIT & TACKLE','#9cf',1.5);}});
-  v.foot.push((TOUCHUI?'FISH button':KL('fish'))+': fish at the fish icons on the map,','or from any boat when stopped. Dawn/dusk + night change the bite.');return v;})(phoneView);
+  v.foot.push((TOUCHUI?'FISH button':KL('fish'))+': fish at the fish icons on the map,','or from any boat when stopped. Dawn/dusk + night change the bite.');return v;}));
 // ---------------------------------------------------------------- touch button
 layoutTouch=(o=>function(){const out=o();if(state==='play'&&!menu&&!phone.open&&!interior&&(F6||V6.avail)){const D=DPRS,m=12*D,B=TS.B||60*D,BA=B*1.18,ax=W-m-BA/2,ay=H-m-BA/2;
     const r=B*(F6?.62:.5),slots=[[ax-BA*1.05,ay-BA*1.05],[ax,ay-BA*1.2],[ax-BA*2.2,ay+BA*.06],[ax-BA*2.1,ay-BA*1.1],[ax-BA*1.2,ay-BA*2.1]];let pos=slots[slots.length-1];
@@ -4401,7 +4484,7 @@ function v6Pill(txt,key,col,cx,cy,u){ctx.font='bold '+Math.round(16*u)+'px '+FON
   let x=cx-tw/2+10*u;if(key){ctx.fillStyle=col;ctx.fillRect(x,cy-11*u,kw,22*u);ctx.fillStyle='#000';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(key,x+kw/2,cy+1*u);x+=kw+8*u;}
   ctx.textAlign='left';ctx.textBaseline='middle';outline(txt,x,cy+1*u,'#fff',3*u);}
 function v6Txt(t,x,y,sz,col,u,al){ctx.font='bold '+Math.round(sz*u)+'px '+FONT;ctx.textAlign=al||'center';ctx.textBaseline='middle';outline(t,x,y,col,Math.max(2,sz*u*.2));}
-drawHUD=(o=>function(){o();if(state!=='play'||interior||menu||phone.open||fade)return;const F=F6,u=fu6();ctx.save();
+hookWrap('drawHUD','v5f.drawHUD',(o=>function(){o();if(state!=='play'||interior||menu||phone.open||fade)return;const F=F6,u=fu6();ctx.save();
   try{const kk=TOUCHUI?'':KL('fish');
   if(V6.lvlUp)v6DrawLvl(u);
   if(!F){const av=V6.avail;if(av){const pu=U*TXS(),y=(TS.promptTop||H-90*U)-30*pu;v6Pill(av.troll?'Troll: put lines out (keep it slow)'+(av.zone==='deep'?' - deep':''):av.mode==='boat'?'Fish from the boat'+(av.zone==='deep'?(PK('license')&&player.inCar&&v6Offshore(player.inCar.x,player.inCar.y)?' (OFFSHORE)':' (deep water)'):''):'Fish here ('+ZN6[av.zone]+')',kk||'FISH','#30d0ff',W/2,y,pu);}ctx.restore();return;}
@@ -4421,7 +4504,7 @@ drawHUD=(o=>function(){o();if(state!=='play'||interior||menu||phone.open||fade)r
     else v6Pill(TOUCHUI?'TAP HOOK!':'PRESS '+kk+' - HOOK IT!',null,'#ff5050',sx,clamp(y+84*u,40*u,H-30*u),u);}
   else if(F.st==='reel')v6DrawReel(F,sx,sy,u);
   else if(F.st==='card')v6DrawCard(F,u);}catch(e){console.error(e);}
-  ctx.restore();})(drawHUD);
+  ctx.restore();}));
 // reel panel placement: beside the player, away from the status box, phone hub, money and touch buttons
 function v6Place(pw,ph,sx,sy,u){const HL=hudLayout(),ob=[[HL.bx,HL.by,HL.bw,HL.bh+30*U]];if(HL.hub)ob.push([HL.hub.x,HL.hub.y,HL.hub.w,HL.hub.h]);else ob.push([HL.mm.x,HL.mm.y,HL.mm.s,HL.mm.s]);
   if(HL.mon)ob.push([HL.mon.x-HL.mon.f*2.6,HL.mon.y,HL.mon.f*5.2,HL.mon.f*1.6]);if(HL.st)ob.push([W-6*HL.st.step-10*U,0,6*HL.st.step+10*U,HL.st.y+HL.st.r+4*U]);
@@ -4522,8 +4605,8 @@ finePrice5=(o=>function(){return Math.round(o()*(1-GW7.fine[gwTier()]));})(fineP
 // ---------------------------------------------------------------- the per-frame bit
 function r7NearCop(tg,r){let b=null,bd=r||300;for(const q of peds){if(!q.cop||q.dead)continue;const d=Math.hypot(q.x-tg.x,q.y-tg.y);if(d<bd){bd=d;b=q;}}return b;}
 function r7Bubble(p,k){if(p){p.r7b={k,t:2.6};}}
-update=(o=>function(dt){if(state==='play'&&noShoot7()&&stars>0){for(const q of peds)if(q.cop&&!q.dead){if(q.shootT<.3){q.shootT=.3;V7.stats.noShoot+=dt;}}for(const c of cars)if(c.cb&&c.cb.shootT<.3)c.cb.shootT=.3;}
-  o(dt);try{r7Tick(dt);}catch(e){console.error(e);}})(update);
+hookWrap('update','v6r.noShoot',(o=>function(dt){if(state==='play'&&noShoot7()&&stars>0){for(const q of peds)if(q.cop&&!q.dead){if(q.shootT<.3){q.shootT=.3;V7.stats.noShoot+=dt;}}for(const c of cars)if(c.cb&&c.cb.shootT<.3)c.cb.shootT=.3;}
+  o(dt);try{r7Tick(dt);}catch(e){console.error(e);}}));
 function r7Tick(dt){if(state!=='play')return;const R=RP(),p=player,tg=p.inCar||p,t=gwTier();
   // burn-down perk
   if(heat>0&&lastSeen>GW7.seen[t]){const base=stars>=4?22:32,m=lastSeen>5?GW7.burn[t]-1:GW7.burn[t];if(m>0)heat=Math.max(0,heat-base*m*dt);}
@@ -4623,8 +4706,8 @@ drawPed=(o=>function(p,G){o(p,G);if(G&&G!==g)return;const b=p.r7b;const tgt=p.r7
     else g.fillText(b.k==='warn'?'EASY!':b.k==='yo'?'YO!':'!!',x,y-5.5);}
   g.restore();})(drawPed);
 drawCar=(o=>function(c){o(c);if(!c.r7hot||c.wreck)return;g.save();g.strokeStyle=Math.floor(gtime*4)%2?'#ffd23a':'#ff4040';g.lineWidth=2;g.translate(c.x,c.y);g.rotate(c.a);g.strokeRect(-c.L/2-3,-c.W/2-3,c.L+6,c.W+6);g.restore();})(drawCar);
-drawHUD=(o=>function(){o();const T7=V7.task;if(!T7||state!=='play'||interior||menu||phone.open||fade)return;try{const u=U*TXS()*1.05,y=Math.max(70*U,H*.125);
-  v6Pill((T7.giver==='cops'?'COP FAVOR: ':GANG7_BY[T7.giver].name.toUpperCase()+' JOB: ')+T7.obj,null,T7.giver==='cops'?'#6aa0ff':GANG7_BY[T7.giver].col,W/2,y,u);}catch(e){console.error(e);}})(drawHUD);
+hookWrap('drawHUD','v6r.drawHUD',(o=>function(){o();const T7=V7.task;if(!T7||state!=='play'||interior||menu||phone.open||fade)return;try{const u=U*TXS()*1.05,y=Math.max(70*U,H*.125);
+  v6Pill((T7.giver==='cops'?'COP FAVOR: ':GANG7_BY[T7.giver].name.toUpperCase()+' JOB: ')+T7.obj,null,T7.giver==='cops'?'#6aa0ff':GANG7_BY[T7.giver].col,W/2,y,u);}catch(e){console.error(e);}}));
 // ---------------------------------------------------------------- phone app: STANDING
 {const si=APPS.findIndex(a=>a.id==='system');APPS.splice(si<0?APPS.length:si,0,{id:'standing',name:'STANDING',col:'#e8a020',g:'\u2696'});}
 function r7View(){const R=RP(),t=gwTier(),v={title:'STANDING',lines:[],items:[],foot:[],cards:true};if(!V7.offers)r7MakeOffers();
@@ -4638,9 +4721,9 @@ function r7View(){const R=RP(),t=gwTier(),v={title:'STANDING',lines:[],items:[],
       v.items.push({label:o2.kind==='deliver'?'Deliver a package':'Hit a lieutenant',right:war?'AT WAR':'+15 RESP',rcol:war?'#f66':'#9f9',col:war?null:g.col,dis:war,
         sub:g.name+J+'$350',sub2:war?'Won\'t work with you':'-10 '+rv.short+J+'-'+GW7.loss.gangJob+' goodwill',act:()=>war?msg(g.name.toUpperCase()+' WON\'T WORK WITH YOU','#f88',2):r7Accept(o2)});}}
   if(!TOUCHUI)v.foot.push('Gang names are placeholders.','Good deeds raise goodwill.','Killing, hurting cops or crimes','cops see lower it.');return v;}
-phoneView=(o=>function(){if(phone.app==='standing')return r7View();return o();})(phoneView);
+hookWrap('phoneView','v6r.phoneView',(o=>function(){if(phone.app==='standing')return r7View();return o();}));
 // ---------------------------------------------------------------- reset + debug
-startGame=(o=>function(){V7.task=null;V7.offers=null;V7.offerT=30;V7.turf=null;V7.lastCaught=0;V7.cd={};for(const k in V7.stats)V7.stats[k]=0;const r=o.apply(this,arguments);V7.lastCaught=typeof EV!=='undefined'?EV.stats.caught:0;return r;})(startGame);
+hookWrap('startGame','v6r.startGame',(o=>function(){V7.task=null;V7.offers=null;V7.offerT=30;V7.turf=null;V7.lastCaught=0;V7.cd={};for(const k in V7.stats)V7.stats[k]=0;const r=o.apply(this,arguments);V7.lastCaught=typeof EV!=='undefined'?EV.stats.caught:0;return r;}));
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get rep(){return{V7,GW7,GANGS7,GRT7,RP,gwAdd,gAdd,gwTier,gwName,gTier,turf7,noShoot7,r7MakeOffers,r7Accept,r7Done,r7Cancel,r7View,r7GangMember,gwPerks};}}));
 
 // ======================================================================
@@ -5079,7 +5162,7 @@ function tokTick(dt){const L=tokBuild(),R=TKR(),p=player;if(TK8.banner){TK8.bann
     if(s&&R.stashCd<=0&&!p.inCar&&Math.hypot(s.x-p.x,s.y-p.y)<20){R.stashCd=600;TK8.stats.stash++;p.ammo[4]+=120;p.ammo[5]+=24;p.hp=hpMax();let t='STASH: UZI +120, SHOTGUN +24, HEALTH';
       if(R.ms[35]){p.ammo[6]+=12;p.armor=100;t+=', RIFLE +12, ARMOR';}if(p.wp<3)p.wp=4;msg(t,'#ffd23a',2.6);sfx('pick');saveT=Math.min(saveT,1);}}
   TK8.tickT-=dt;if(TK8.tickT<=0){TK8.tickT=1;try{tokCarTick();}catch(e){}}}
-update=(o=>function(dt){o(dt);try{tokTick(dt);}catch(e){if(!TK8.err){TK8.err=String(e);console.error(e);}}})(update);
+hookWrap('update','v6t.tokTick',(o=>function(dt){o(dt);try{tokTick(dt);}catch(e){if(!TK8.err){TK8.err=String(e);console.error(e);}}}));
 // ---------------------------------------------------------------- drawing
 const TOK8_SCALE=.95;function drawTok8(k){g.save();g.translate(k.x,k.y);g.scale(TOK8_SCALE,TOK8_SCALE);g.translate(-k.x,-k.y);drawTok8b(k);g.restore();}
 // v6u: Bernie's face stamped on the tokens (hand-cleaned 20px pixel sprite from art/bernie_face.png, head + cap only) and a 44px one for the banner / app
@@ -5118,7 +5201,7 @@ drawWorldOverlays=(o=>function(){o();if(interior)return;try{setWorld(0);
 drawMiniFish6=(o=>function(M,u,mx0,my0,mw,mh){o(M,u,mx0,my0,mw,mh);try{const R=TKR();for(const k of tokBuild()){if(!R.got[k.key])continue;const [x,y]=M(k.x,k.y);if(x<mx0-5||x>mx0+mw+5||y<my0-5||y>my0+mh+5)continue;
     ctx.fillStyle='#000';ctx.beginPath();ctx.moveTo(x,y-4*u);ctx.lineTo(x+4*u,y);ctx.lineTo(x,y+4*u);ctx.lineTo(x-4*u,y);ctx.closePath();ctx.fill();ctx.fillStyle='#ffd23a';ctx.beginPath();ctx.moveTo(x,y-2.6*u);ctx.lineTo(x+2.6*u,y);ctx.lineTo(x,y+2.6*u);ctx.lineTo(x-2.6*u,y);ctx.closePath();ctx.fill();}
   }catch(e){}})(drawMiniFish6);// v6u: no proximity pulse (it gave tokens away)
-drawHUD=(o=>function(){o();const b=TK8.banner;if(!b||state!=='play'||interior||menu||phone.open||fade)return;try{const u=U*(TOUCHUI?1.15:1),k=b.T-b.t,pop=k<.18?.6+.4*(k/.18)*1.1:k<.3?1.04:1,al=Math.min(1,b.t/.4);
+hookWrap('drawHUD','v6t.drawHUD',(o=>function(){o();const b=TK8.banner;if(!b||state!=='play'||interior||menu||phone.open||fade)return;try{const u=U*(TOUCHUI?1.15:1),k=b.T-b.t,pop=k<.18?.6+.4*(k/.18)*1.1:k<.3?1.04:1,al=Math.min(1,b.t/.4);
   ctx.save();ctx.globalAlpha=al;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';const main='HIDDEN TOKEN '+b.n+'/'+TOK8_TOTAL,sub=b.dn+'  '+b.dg+'/'+b.dt;
   const fz=TOK8_FACE.big?Math.round(Math.min(78*u,H*.15)):0,fg=fz?fz+14*u:0;
   let fs=Math.round(46*u);ctx.font='bold '+fs+'px '+FONT;while(ctx.measureText(main).width>W*.86-fg&&fs>14){fs--;ctx.font='bold '+fs+'px '+FONT;}
@@ -5127,7 +5210,7 @@ drawHUD=(o=>function(){o();const b=TK8.banner;if(!b||state!=='play'||interior||m
   ctx.translate(W/2,cy);ctx.scale(pop,pop);ctx.fillStyle='rgba(10,8,0,.78)';ctx.strokeStyle='#ffd23a';ctx.lineWidth=3*u;ctx.beginPath();ctx.roundRect?ctx.roundRect(-bw/2,-h/2,bw,h,12*u):ctx.rect(-bw/2,-h/2,bw,h);ctx.fill();ctx.stroke();
   if(fz){ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(TOK8_FACE.big,-bw/2+12*u,-fz/2,fz,fz);ctx.restore();}const ox=fg/2,th=fs*1.25+lines.length*f2*1.35;
   let y=-th/2+fs*.62-2*u;ctx.font='bold '+fs+'px '+FONT;outline(main,ox,y,'#ffd23a',6*u);y+=fs*.62+f2*.75;ctx.font='bold '+f2+'px '+FONT;for(const l of lines){outline(l[0],ox,y,l[1],4*u);y+=f2*1.35;}
-  ctx.restore();}catch(e){}})(drawHUD);
+  ctx.restore();}catch(e){}}));
 // ---------------------------------------------------------------- phone app
 {const si=APPS.findIndex(a=>a.id==='system');APPS.splice(si<0?APPS.length:si,0,{id:'tokens',name:'TOKENS',col:'#d8a010',g:'\u25c6'});}
 function tokView(){const v={title:'TOKENS',lines:[],items:[],foot:[],cards:true},R=TKR(),n=tokCount(),nm=tokNextMs(n),J='  \u2022  ';tokBuild();
@@ -5138,10 +5221,10 @@ function tokView(){const v={title:'TOKENS',lines:[],items:[],foot:[],cards:true}
     v.items.push({label:tokPretty(d.dn)+'  '+D.got+'/'+D.tot,right:done?'DONE':'',rcol:'#9f9',col:done?'#60e070':null,sub:done?'Bonus paid: $'+(250*D.tot).toLocaleString('en-US'):'Look: '+left.join(', '),bar:{v:D.got/D.tot,c:done?'#60e070':'#ffd23a'},act:()=>{}});}
   for(const m of TOK8_MS){const got=!!R.ms[m.n];v.items.push({label:m.name,right:got?'GOT':'AT '+m.n,rcol:got?'#9f9':'#ffd23a',col:got?'#ffd23a':null,dis:!got,sub:m.sub,sub2:m.sub2||(got?'Unlocked':m.n+' tokens'),act:()=>{}});}
   if(!TOUCHUI)v.foot.push('Tokens are small worn coins.','They hide well: look closely.');return v;}
-phoneView=(o=>function(){if(phone.app==='tokens')return tokView();return o();})(phoneView);
+hookWrap('phoneView','v6t.phoneView',(o=>function(){if(phone.app==='tokens')return tokView();return o();}));
 drawPhone=(o=>function(){o();try{if(!phone.open||phone.app!=='tokens'||!TOK8_FACE.big)return;const G=phoneGeom(),u=G.u,top=G.big?30*u:40*u,sx=G.px+14*u,sy=G.py+top,hy=sy+22*u,hdrH=Math.max(32*u,G.big?44*DPRS:0);
   ctx.save();ctx.font='bold '+Math.round(17*u)+'px '+FONT;const tw=ctx.measureText('\u2039 TOKENS').width,fz=hdrH*.92;ctx.imageSmoothingEnabled=false;ctx.drawImage(TOK8_FACE.big,sx+10*u+tw+8*u,hy+(hdrH-fz)/2,fz,fz);ctx.restore();}catch(e){}})(drawPhone);
-startGame=(o=>function(){TK8.banner=null;TK8.fx=[];TK8.near=1e9;TK8.stash=null;for(const k in TK8.stats)TK8.stats[k]=0;return o.apply(this,arguments);})(startGame);
+hookWrap('startGame','v6t.startGame',(o=>function(){TK8.banner=null;TK8.fx=[];TK8.near=1e9;TK8.stash=null;for(const k in TK8.stats)TK8.stats[k]=0;return o.apply(this,arguments);}));
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get tok(){return{TK8,TOK8_MS,TOK8_PLAN,TOK8_TOTAL,TOK8_SCALE,TOK8_LOOK,TOK8_FACE,drawTok8,TKR,tokBuild,tokTake,tokCount,tokDist,tokNextMs,tokView,tokStashPos,tokHome,tokCarTick};}}));
 drawCar=(o=>function(c){o(c);if(!c.tok8Gold||c.wreck)return;try{g.save();g.translate(c.x,c.y);g.rotate(c.a);g.fillStyle='#4a2c00';drawStarPath(g,0,0,c.W*.42);g.fill();g.fillStyle='#fff4b0';drawStarPath(g,0,0,c.W*.32);g.fill();g.restore();
   const t=gtime;for(let i=0;i<2;i++){const a=t*1.3+i*PI,rr=c.L*.55,sx=c.x+Math.cos(a)*rr,sy=c.y+Math.sin(a)*rr*.6,s=1.5+2*Math.max(0,Math.sin(t*4.5+i*2));g.fillStyle='#fff';g.fillRect(sx-s,sy-.6,2*s,1.2);g.fillRect(sx-.6,sy-s,1.2,2*s);}}catch(e){}})(drawCar);
@@ -5162,8 +5245,8 @@ function steerView(v){const P=TS.pref,sp=steerParams();v.title='STEERING';
   v.items.push({label:'\u2039 Back to System',act:()=>{phone.app='system';phone.sel=0;}});
   v.foot.push('Lower = gentler steering.','Saved on this device.');}
 touchSysItems=(o=>function(){const L=o();L.unshift({label:'Steering  \u203a',right:steerName(steerParams().s),act:()=>{phone.app='steering';phone.sel=0;}});return L;})(touchSysItems);
-phoneView=(o=>function(){if(phone.app==='steering'){const v={title:'STEERING',lines:[],items:[],foot:[]};steerView(v);return v;}return o();})(phoneView);
-phoneKey=(o=>function(code){if(phone.app==='steering'&&(code==='Escape'||code==='Backspace')){phone.app='system';phone.sel=0;return;}return o(code);})(phoneKey);
+hookWrap('phoneView','v6s.phoneView',(o=>function(){if(phone.app==='steering'){const v={title:'STEERING',lines:[],items:[],foot:[]};steerView(v);return v;}return o();}));
+hookWrap('phoneKey','v6s.phoneKey',(o=>function(code){if(phone.app==='steering'&&(code==='Escape'||code==='Backspace')){phone.app='system';phone.sel=0;return;}return o(code);}));
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get steer(){return{params:steerParams(),def:STEER_DEF,dbg:STEER_DBG,set:steerSet,name:steerName,joyR,touchPrefs};}}));
 
 // ======================================================================
@@ -5233,10 +5316,10 @@ function garFlyStep(c,dt){const f=c._fly;f.t+=dt;const u=Math.min(1,f.t/f.T);
     if(f.pay&&okLand&&c===player.inCar){GAR.stats.jumps=(GAR.stats.jumps||0)+1;const n=GAR.stats.jumps;if(n<=1){addMoney(500);msg('ROOF JUMP!  UNIQUE STUNT BONUS +$500','#ffd23a',2.6);try{sfx('cash');}catch(e){}}else{msg(pondLand?'STUNT!  SPLASHDOWN!':'STUNT!','#ffd23a',1.6);}}
     if(c===player.inCar){player.lvl=0;player._gz=0;}}}
 let _garMT=0;
-update=(o=>function(dt){const me=player.inCar||player;GAR.active=GAR.list.some(G=>Math.hypot(focus.x-G.cx,focus.y-G.cy)<1700);
+hookWrap('update','v6h.garage',(o=>function(dt){const me=player.inCar||player;GAR.active=GAR.list.some(G=>Math.hypot(focus.x-G.cx,focus.y-G.cy)<1700);
   if((me.lvl||me._gz)&&!me._fly&&!garAt(me.x,me.y,2)){me.lvl=0;me._gz=0;player.lvl=0;player._gz=0;}
-  o(dt);if(state==='play'&&!interior&&GAR.list.length){_garMT-=dt;if(_garMT<=0){_garMT=.5;try{garManage();}catch(e){console.error(e);}}try{garJump(dt);}catch(e){}}})(update);
-startGame=(o=>function(){player.lvl=0;player._gz=0;for(const G of GAR.list){for(const s of G.stalls){s.car=null;s.filled=false;}for(const s of G.pedSpots){s.ped=null;s.filled=false;}}return o.apply(this,arguments);})(startGame);
+  o(dt);if(state==='play'&&!interior&&GAR.list.length){_garMT-=dt;if(_garMT<=0){_garMT=.5;try{garManage();}catch(e){console.error(e);}}try{garJump(dt);}catch(e){}}}));
+hookWrap('startGame','v6h.startGame',(o=>function(){player.lvl=0;player._gz=0;for(const G of GAR.list){for(const s of G.stalls){s.car=null;s.filled=false;}for(const s of G.pedSpots){s.ped=null;s.filled=false;}}return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- drawing
 drawCar=(o=>function(c){if((c._gz||0)>.001&&!GAR.drawing)return;if(c._air>0&&GAR.drawing){const t=1-c._air/c._airT,k=1+.32*Math.sin(Math.PI*t);
     g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.ellipse(c.x+6*k,c.y+6*k,c.L*.5,c.W*.5,c.a,0,TAU);g.fill();g.save();g.translate(c.x,c.y);g.scale(k,k);g.translate(-c.x,-c.y);o(c);g.restore();return;}return o(c);})(drawCar);
@@ -5287,12 +5370,12 @@ drawMiniFish6=(o=>function(M,u,mx0,my0,mw,mh){o(M,u,mx0,my0,mw,mh);try{for(const
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get gar(){return{GAR,garAt,garTile,garRampTick,garRoute,garLists,garManage,garDraw};}}));
 // HUD: which deck you are on (big, readable)
 const GAR_LVN=['GROUND LEVEL','LEVEL 2','ROOF'];
-drawHUD=(o=>function(){o();try{if(state!=='play'||interior||menu||phone.open||fade)return;const me=player.inCar||player,G=garAt(me.x,me.y,0);if(!G)return;
+hookWrap('drawHUD','v6h.drawHUD',(o=>function(){o();try{if(state!=='play'||interior||menu||phone.open||fade)return;const me=player.inCar||player,G=garAt(me.x,me.y,0);if(!G)return;
   const u=U*(TOUCHUI?1.15:1),L=me.lvl|0,txt=(me._rmp?'RAMP':GAR_LVN[L]),sub=G.label;let fs=Math.round(24*u);ctx.save();ctx.font='bold '+fs+'px '+FONT;
   while(ctx.measureText(sub+'  '+txt).width>W*.8&&fs>12){fs--;ctx.font='bold '+fs+'px '+FONT;}
   const t2=sub+'  \u2022  '+txt,w=ctx.measureText(t2).width+34*u,h=fs*1.6,x=W/2,y=H*(TOUCHUI?.21:.19);
   ctx.fillStyle='rgba(8,16,40,.78)';ctx.strokeStyle='#5aa0ff';ctx.lineWidth=2.5*u;ctx.beginPath();ctx.roundRect?ctx.roundRect(x-w/2,y-h/2,w,h,10*u):ctx.rect(x-w/2,y-h/2,w,h);ctx.fill();ctx.stroke();
-  ctx.textAlign='center';ctx.textBaseline='middle';outline(t2,x,y+1*u,'#ffffff',4*u);ctx.restore();}catch(e){}})(drawHUD);
+  ctx.textAlign='center';ctx.textBaseline='middle';outline(t2,x,y+1*u,'#ffffff',4*u);ctx.restore();}catch(e){}}));
 
 // v6j: cars in the air are drawn after the buildings (they are above the roof line), shadow on the ground
 drawWorldOverlays=(o=>function(){o();if(interior)return;try{for(const c of cars){if(!c._fly||!inView(c.x,c.y,80))continue;setWorld(0);const u=Math.min(1,c._fly.t/c._fly.T),d=(1-u)*14+4;
@@ -5341,7 +5424,7 @@ function dnSetMin(m,keepDay){const old=DN.min;m=((m%1440)+1440)%1440;if(!keepDay
 function dnTick(dt){if(state!=='play'||phone.open||fade)return;DN.min+=dt*dnRate();if(DN.min>=1440){DN.min-=1440;DN.day++;}dnRefresh();
   for(const f of DN.flashes)f.t-=dt;if(DN.flashes.length&&DN.flashes[0].t<=0)DN.flashes=DN.flashes.filter(f=>f.t>0);
   if(DN.dark>.05)for(const b of bullets)if(!b._dn){b._dn=1;if(DN.flashes.length<24)DN.flashes.push({x:b.x,y:b.y,t:.08});}}
-update=(o=>function(dt){o(dt);dnTick(dt);try{dnThin(dt);}catch(e){}})(update);
+hookWrap('update','v6d.daynight',(o=>function(dt){o(dt);dnTick(dt);try{dnThin(dt);}catch(e){}}));
 // ---- wait / sleep until a time
 function dnWaitUntil(h,why){
   if(stars>0){DN.lastDeny='WANTED';msg('CAN\'T REST WHILE WANTED - LOSE THE COPS FIRST','#ff6a5a',2.6);sfx&&sfx('deny');return false;}
@@ -5352,9 +5435,9 @@ function dnWaitUntil(h,why){
     msg('DAY '+DN.day+'  '+dnClockStr()+(why==='home'?'  -  GAME SAVED':''),'#ffd23a',2.4);},.7);
   return true;}
 // ---- saves carry the clock
-saveGame=(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.tod=Math.round(DN.min*10)/10;s.tday=DN.day;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}})(saveGame);
-loadGame=(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.tod!=null){DN.min=clamp(+s.tod||0,0,1439.9);DN.day=s.tday|0||1;}}catch(e){}}dnRefresh();return r;})(loadGame);
-startGame=(o=>function(fresh){DN.min=DN_START_MIN;DN.day=1;DN.flashes=[];dnRefresh();return o(fresh);})(startGame);
+hookWrap('saveGame','v6d.saveGame',(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.tod=Math.round(DN.min*10)/10;s.tday=DN.day;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}));
+hookWrap('loadGame','v6d.loadGame',(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.tod!=null){DN.min=clamp(+s.tod||0,0,1439.9);DN.day=s.tday|0||1;}}catch(e){}}dnRefresh();return r;}));
+hookWrap('startGame','v6d.startGame',(o=>function(fresh){DN.min=DN_START_MIN;DN.day=1;DN.flashes=[];dnRefresh();return o(fresh);}));
 // ---- safehouse: wait spots next to the bed
 buildRoom3=(o=>function(q){const r=o(q);if(r&&r.type==='apt'){
   r.spots.push({x:44,y:172,r:20,key:'E',label:'Wait until morning (6:00)',act:()=>dnWaitUntil(6,'home')});
@@ -5365,14 +5448,14 @@ function dnSetBright(b){DN.bright=clamp(b|0,1,10);try{localStorage.setItem('pta_
 function dnBrightItem(){return{label:'Night brightness',sub:(DN.bright>=9?'Very bright nights':DN.bright>=6?'Bright nights':DN.bright>=4?'Moody':'Dark')+(DN.bright===DN_BRIGHT_DEF?' (default)':''),right:String(DN.bright),
   adj:d=>dnSetBright(DN.bright+d),act:()=>dnSetBright(DN.bright>=10?1:DN.bright+1)};}
 const DN_PH_NAME={dawn:'DAWN',day:'DAY',dusk:'DUSK',night:'NIGHT'};
-phoneView=(o=>function(){const a=phone.app;
+hookWrap('phoneView','v6d.phoneView',(o=>function(){const a=phone.app;
   if(a==='clock'){const v={title:'CLOCK',lines:[],items:[],foot:[]};
     v.lines.push('DAY '+DN.day+'   '+dnClockStr()+'   '+DN_PH_NAME[DN.phase]);
     v.items.push({label:'Wait until morning (6:00)',sub:stars>0?'Not while wanted':'',act:()=>dnWaitUntil(6,'phone')});
     v.items.push({label:'Wait until night (21:00)',sub:stars>0?'Not while wanted':'',act:()=>dnWaitUntil(21,'phone')});
     v.items.push(dnBrightItem());
     v.foot.push('A full day lasts '+DN_DAY_REAL_MIN+' real minutes.');v.foot.push('Sleep at your apartment to wait and save.');return v;}
-  const v=o();if(a==='system'){let i=v.items.findIndex(it=>/^Controls/.test(it.label));if(i<0)i=v.items.findIndex(it=>/^Display/.test(it.label));v.items.splice(i<0?v.items.length:i+1,0,dnBrightItem());}return v;})(phoneView);
+  const v=o();if(a==='system'){let i=v.items.findIndex(it=>/^Controls/.test(it.label));if(i<0)i=v.items.findIndex(it=>/^Display/.test(it.label));v.items.splice(i<0?v.items.length:i+1,0,dnBrightItem());}return v;}));
 // ---- windows: lit at night (wraps the building wall painter; same grid + hash as the daytime windows)
 const DN_WIN_COL=['#ffd98a','#ffcf70','#ffe6a8','#fff2d6','#9fc4ff'];
 wall=(o=>function(p0,p1,q0,q1,col,bd,len,side){o(p0,p1,q0,q1,col,bd,len,side);if(DN.dark<.08||!DN.on||!bd||!bd.floors)return;
@@ -5644,7 +5727,7 @@ computePrompts=(o=>function(){o();const p=player;if(!p.active||state!=='play'||f
   const c=stNearCar();if(stParkedOk(c)&&c.type!=='police'){const d=carDist(c,p.x,p.y),lv=carToolLv();if(!prompts.R||d<prompts.R.d)prompts.R={d,label:'Pick the car lock (quiet, '+(ST_CPICK[lv]*ST_PERK.pick[stTier()]).toFixed(1)+'s)',act:()=>stStartTask('car',c)};}})(computePrompts);
 // ---------------------------------------------------------------- sneak (crouch-walk) toggle
 function stToggleSneak(v){ST.crouch=v==null?!ST.crouch:!!v;ST.showT=Math.max(ST.showT,3);msg(ST.crouch?'SNEAKING - QUIETER, HARDER TO SEE':'SNEAK OFF','#c8a0ff',1.2);}
-onPress=(o=>function(code){if(code==='SneakKey'){if(state==='play'&&!menu&&!phone.open&&!fade)stToggleSneak();return;}return o(code);})(onPress);
+hookWrap('onPress','v6x.onPress',(o=>function(code){if(code==='SneakKey'){if(state==='play'&&!menu&&!phone.open&&!fade)stToggleSneak();return;}return o(code);}));
 moveOnFoot=(o=>function(dt,collide){if(!ST.crouch||player.inCar)return o(dt,collide);const a=keys.ShiftLeft,b=keys.ShiftRight;keys.ShiftLeft=keys.ShiftRight=false;try{const r=o(dt*ST_CFG.crouchSpd,collide);if(r){player.vx*=1;}return r;}finally{keys.ShiftLeft=a;keys.ShiftRight=b;}})(moveOnFoot);
 layoutTouch=(o=>function(){const out=o();const p=player;if(state==='play'&&!menu&&!phone.open&&!fade&&p.active&&!p.inCar&&(ST.crouch||!interior)&&(ST.crouch||DN.dark>.3||ST.showT>0||ST.task)){
     const D=DPRS,m=12*D,B=TS.B||60*D,BA=B*1.18,ax=W-m-BA/2,ay=H-m-BA/2,r=B*.5;const slots=[[ax-BA*2.2,ay+BA*.06],[ax-BA*1.05,ay-BA*1.05],[ax-BA*2.1,ay-BA*1.1],[ax,ay-BA*2.3],[ax-BA*1.2,ay-BA*2.1]];let pos=slots[slots.length-1];
@@ -5659,8 +5742,8 @@ function stTick(dt){if(state!=='play')return;const p=player;if(p.inCar&&ST.crouc
   for(const k of cars)if(k.alarmOn&&k.alarmOn.cause==='player'&&Math.hypot(k.x-(c||p).x,k.y-(c||p).y)<200){stMakeNoise(.9);break;}
   ST.lightT-=dt;if(ST.lightT<=0){ST.lightT=.1;ST.light=stLight((c||p).x,(c||p).y);}ST.vis=ST.light*(ST.crouch&&!c?ST_CFG.crouchVis:1);
   stTickTask(dt);stTickCalls(dt);}
-update=(o=>function(dt){o(dt);try{stTick(dt);}catch(e){console.error(e);}})(update);
-startGame=(o=>function(){ST.calls=[];ST.task=null;ST.pop=null;ST.noise=0;ST.crouch=false;ST.picked=null;ST.showT=0;for(const k in ST.stats)ST.stats[k]=0;return o.apply(this,arguments);})(startGame);
+hookWrap('update','v6x.stealth',(o=>function(dt){o(dt);try{stTick(dt);}catch(e){console.error(e);}}));
+hookWrap('startGame','v6x.startGame',(o=>function(){ST.calls=[];ST.task=null;ST.pop=null;ST.noise=0;ST.crouch=false;ST.picked=null;ST.showT=0;for(const k in ST.stats)ST.stats[k]=0;return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- HUD: eye meter, popups, witness markers
 function stEye(cx,cy,r,lv,col){ctx.save();ctx.lineWidth=Math.max(2,r*.16);ctx.strokeStyle='#000';ctx.fillStyle=lv<.3?'#55606e':'#f2f2f2';
   ctx.beginPath();ctx.moveTo(cx-r,cy);ctx.quadraticCurveTo(cx,cy-r*(lv<.3?.35:.95),cx+r,cy);ctx.quadraticCurveTo(cx,cy+r*(lv<.3?.35:.95),cx-r,cy);ctx.closePath();ctx.fill();ctx.stroke();
@@ -5684,14 +5767,14 @@ function stDrawHUD(){const u=Math.max(.9,U*(typeof TXS==='function'?TXS():1))*(T
     ctx.strokeStyle='#fff';ctx.lineWidth=4*u;ctx.beginPath();ctx.arc(sx,sy,19*u,-PI/2,-PI/2+TAU*fr);ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold '+Math.round(20*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(c.victim?'\u260e':'!',sx,sy+1);ctx.restore();}
   if(ST.task){const k=ST.task,fr=clamp(k.t/k.dur,0,1),bw=240*u,bx=W/2-bw/2,by=H*.62;ctx.save();ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(bx-4*u,by-4*u,bw+8*u,26*u);ctx.fillStyle='#c8a0ff';ctx.fillRect(bx,by,bw*fr,18*u);
     ctx.font='bold '+Math.round(14*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText(k.kind==='cut'?'CUTTING GLASS':'PICKING LOCK',W/2,by+9*u);ctx.restore();}}
-drawHUD=(o=>function(){o();try{if(state==='play')stDrawHUD();}catch(e){console.error(e);}})(drawHUD);
+hookWrap('drawHUD','v6x.drawHUD',(o=>function(){o();try{if(state==='play')stDrawHUD();}catch(e){console.error(e);}}));
 // ---------------------------------------------------------------- STANDING page + pawn tools
-phoneView=(o=>function(){const v=o();if(phone.app!=='standing'||!v||!v.items)return v;const s=STR(),t=stTier(),nx=ST_TIERS[t+1];
+hookWrap('phoneView','v6x.phoneView',(o=>function(){const v=o();if(phone.app!=='standing'||!v||!v.items)return v;const s=STR(),t=stTier(),nx=ST_TIERS[t+1];
   let i=v.items.findIndex(it=>GANGS7.some(g=>it.label&&it.label.indexOf(g.name)===0));if(i<0)i=v.items.length;const pk=stPerkLines(t);
   const tl=[tools.bypass?'Electronic bypass':tools.lockpick?'Lockpick set':tools.slimjim?'Slim Jim':null,tools.cutter?'Glass cutter':null].filter(Boolean);
   v.items.splice(i,0,{label:'STEALTH  '+s.unseen+' UNSEEN',right:ST_TIERS[t].n,rcol:'#c8a0ff',sub:nx?'Next: '+nx.n+' at '+nx.at+' unseen':'Top rank: GHOST',bar:{v:nx?clamp((s.unseen-ST_TIERS[t].at)/(nx.at-ST_TIERS[t].at),0,1):1,c:'#a070ff'},act:()=>{}},
     {label:'STEALTH PERKS',right:'',sub:pk.slice(0,2).join('  \u2022  '),sub2:pk.slice(2).join('  \u2022  ')||'Seen '+s.seen+'  \u2022  Calls stopped '+s.stopped,act:()=>{}},
-    {label:'THIEF TOOLS',right:tl.length+'/2',sub:tl.join('  \u2022  ')||'None yet',sub2:'Upgrades: pawn shops (quieter + faster)',act:()=>{}});return v;})(phoneView);
+    {label:'THIEF TOOLS',right:tl.length+'/2',sub:tl.join('  \u2022  ')||'None yet',sub2:'Upgrades: pawn shops (quieter + faster)',act:()=>{}});return v;}));
 KB_ACTIONS.length;// (sneak key is declared in v4k)
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get stealth(){return{ST,ST_CFG,ST_TIERS,ST_PERK,ST_TOOLS,SR:STR,stTier,stLight,stVis,stFind,stCrime,stResolve,stCall,stToggleSneak,stStartTask,carToolLv,houseToolLv};}}));
 
@@ -5801,7 +5884,7 @@ let GARP_IN=false;
 function garPlayer(fn){if(GARP_IN||typeof garCall!=='function'||!GAR.active)return fn();GARP_IN=true;let r;try{garCall(player,true,()=>{r=fn();});}finally{GARP_IN=false;}return r;}
 tryEnter=(o=>function(){const a=arguments,t=this;return garPlayer(()=>o.apply(t,a));})(tryEnter);
 stNearCar=(o=>function(){return garPlayer(()=>o());})(stNearCar);
-onPress=(o=>function(code){return garPlayer(()=>o(code));})(onPress);
+hookWrap('onPress','v6p.onPress',(o=>function(code){return garPlayer(()=>o(code));}));
 if(typeof pressBtn==='function')pressBtn=(o=>function(b,t){return garPlayer(()=>o(b,t));})(pressBtn);
 updatePlayer=(o=>function(dt){if(GARP_IN)return o(dt);GARP_IN=true;try{return o(dt);}finally{GARP_IN=false;}})(updatePlayer);
 // ---------------- park pond: the player can swim in it, and a car that comes down in it sinks like it would in the sea
@@ -5884,7 +5967,7 @@ enterInterior=(o=>function(){stClearSneak('enterInterior');return o.apply(this,a
 exitInterior=(o=>function(){stClearSneak('exitInterior');return o.apply(this,arguments);})(exitInterior);
 wasted=(o=>function(){stClearSneak('wasted');return o.apply(this,arguments);})(wasted);
 busted=(o=>function(){stClearSneak('busted');return o.apply(this,arguments);})(busted);
-loadGame=(o=>function(){stClearSneak('loadGame');return o.apply(this,arguments);})(loadGame);
+hookWrap('loadGame','v6p.loadGame',(o=>function(){stClearSneak('loadGame');return o.apply(this,arguments);}));
 startFade=(o=>function(){stClearSneak('startFade');return o.apply(this,arguments);})(startFade);
 tryEnter=(o=>function(){const r=o.apply(this,arguments);if(player.inCar)stClearSneak('car');return r;})(tryEnter);
 __game.snk=SNK;
@@ -5925,7 +6008,7 @@ function w9Tick(dt,h0){if(state!=='play')return;const S=W9.st,tg=plBody(nearestP
   if(!S.seen&&stars<=2&&(S.phase==='due'||S.phase==='enroute'||S.phase==='search')&&heat>0&&heat<h0&&h0-heat<4){heat=h0;stars=Math.max(stars,calcStars());W9.stats.hold++;}}
 // at 1 star the dispatcher sends the one unit (no instant spawn next to you before the call is even routed)
 manage=(o=>function(){if(stars===1&&W9.st.phase==='due'){const v=MAXCOPS[1];MAXCOPS[1]=0;try{return o();}finally{MAXCOPS[1]=v;}}return o();})(manage);
-update=(o=>function(dt){const h0=heat;try{if(state==='play')w9Crew();}catch(e){}o(dt);try{w9Tick(dt,h0);}catch(e){console.error(e);}})(update);
+hookWrap('update','v6p.w9',(o=>function(dt){const h0=heat;try{if(state==='play')w9Crew();}catch(e){}o(dt);try{w9Tick(dt,h0);}catch(e){console.error(e);}}));
 __game.w9=W9;
 
 // v6l: real street lamps.  Every streetlight glow now comes from a visible lamp post: a pole on the sidewalk by the kerb, an arm
@@ -6100,13 +6183,13 @@ function pzThin(dt){if(state!=='play'||interior||PZ.tgt<0)return;const {LR,vr}=p
     if(d>bd){bd=d;best=p;}}
   if(best){const i=peds.indexOf(best);if(i>=0){peds.splice(i,1);PZ.stats.thin++;if(best.gang)PZ.stats.thinG++;DN.thinned=(DN.thinned||0)+1;}}}
 dnThin=function(){};// replaced by pzThin (keeps DN.thinned counting)
-update=(o=>function(dt){o(dt);try{pzThin(dt);}catch(e){}})(update);
+hookWrap('update','v6z.pzThin',(o=>function(dt){o(dt);try{pzThin(dt);}catch(e){}}));
 // fresh game / respawn: snap the target, and trim the start-up crowd off-screen right away
 function pzSnap(trim){PZ.tgt=pzWantAt(focus.x,focus.y);PZ.acc=0;PZ.thinAcc=0;PZ.lastT=gtime;if(!trim)return;
   const keep=Math.ceil(PZ.tgt*1.1)+2;const pl=peds.filter(p=>pzCountable(p)&&pzPlain(p));let n=peds.filter(pzCountable).length;
   pl.sort((a,b)=>Math.hypot(b.x-focus.x,b.y-focus.y)-Math.hypot(a.x-focus.x,a.y-focus.y));
   for(const p of pl){if(n<=keep)break;if(nearAnyPlayer(p.x,p.y,0)&&n<=keep*1.6)continue;const i=peds.indexOf(p);if(i>=0){peds.splice(i,1);n--;}}}
-startGame=(o=>function(){const r=o.apply(this,arguments);try{focus.x=player.x;focus.y=player.y;pzSnap(true);}catch(e){}return r;})(startGame);
+hookWrap('startGame','v6z.startGame',(o=>function(){const r=o.apply(this,arguments);try{focus.x=player.x;focus.y=player.y;pzSnap(true);}catch(e){}return r;}));
 respawn=(o=>function(){const r=o.apply(this,arguments);try{pzSnap(false);}catch(e){}return r;})(respawn);
 if(typeof __game!=='undefined')__game.pz=PZ;
 
@@ -6161,7 +6244,7 @@ function wxBrakeMul(c){if(!WX.wet||c.boat)return 1;return 1-(c===player.inCar?.3
 function wxSightMul(){return 1-.32*WX.rain;}
 function wxHearMul(){return Math.max(.4,1-.33*WX.rain-.3*WX.mask);}
 function wxTag(){const T=WX_ST[WX.st];return T.tag?[T.tag,T.col]:null;}
-update=(o=>function(dt){o(dt);try{wxTick(dt);}catch(e){}})(update);
+hookWrap('update','v7w.weather',(o=>function(dt){o(dt);try{wxTick(dt);}catch(e){}}));
 // ---------------------------------------------------------------- stealth: rain hides you, lightning lights you up
 stVis=(o=>function(){let v=o()*wxSightMul();if(WX.flash>.15&&!interior)v=Math.max(v,.95*WX.flash);return clamp(v,0,1);})(stVis);
 // ---------------------------------------------------------------- peds: fewer out, hurry, umbrellas
@@ -6237,18 +6320,18 @@ function wxAudio(dt){if(typeof AC==='undefined'||!AC)return;try{
   const v=(muted||(typeof isSimPaused==='function'&&isSimPaused()))?0:(.07*WX.rain+.07*WX.rain*WX.rain)*(interior?.35:1)*(player.inCar?.7:1);WX.au.gn.gain.setTargetAtTime(v,AC.currentTime,.4);
   if(player.inCar&&!player.inCar.boat&&WX.rain>.15){WX.wiperT-=dt;if(WX.wiperT<=0){WX.wiperT=WX.rain>.6?.8:1.4;sTone(560,380,.09,.03,'triangle');}}else WX.wiperT=0;}catch(e){}}
 // ---------------------------------------------------------------- saves / new game
-saveGame=(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.wx={st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}})(saveGame);
-loadGame=(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');const w=s&&s.wx;if(w&&WX_ST[w.st]){WX.st=w.st;WX.left=+w.left||60;WX.cloud=clamp(+w.cloud||0,0,1);WX.rain=clamp(+w.rain||0,0,1);WX.wet=clamp(+w.wet||0,0,1);WX.pud=clamp(+w.pud||0,0,1);WX.held=false;WX.light=WX_ST[w.st].l*clamp((WX.rain-.55)/.3,0,1);}}catch(e){}}return r;})(loadGame);
-startGame=(o=>function(){WX.st='clear';WX.left=wxRR(50,140);WX.cloud=WX.rain=WX.light=WX.wet=WX.pud=WX.flash=WX.mask=0;WX.flashT=9;WX.thunder=[];WX.held=false;return o.apply(this,arguments);})(startGame);
+hookWrap('saveGame','v7w.saveGame',(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.wx={st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}));
+hookWrap('loadGame','v7w.loadGame',(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');const w=s&&s.wx;if(w&&WX_ST[w.st]){WX.st=w.st;WX.left=+w.left||60;WX.cloud=clamp(+w.cloud||0,0,1);WX.rain=clamp(+w.rain||0,0,1);WX.wet=clamp(+w.wet||0,0,1);WX.pud=clamp(+w.pud||0,0,1);WX.held=false;WX.light=WX_ST[w.st].l*clamp((WX.rain-.55)/.3,0,1);}}catch(e){}}return r;}));
+hookWrap('startGame','v7w.startGame',(o=>function(){WX.st='clear';WX.left=wxRR(50,140);WX.cloud=WX.rain=WX.light=WX.wet=WX.pud=WX.flash=WX.mask=0;WX.flashT=9;WX.thunder=[];WX.held=false;return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- phone: CLOCK readout + Rain effects setting
 function wxSetFx(v){WX.fx=clamp(v|0,0,3);try{localStorage.setItem('pta_rainfx',String(WX.fx));}catch(e){}}
 function wxFxItem(){return{label:'Rain effects',sub:['Weather still happens; no rain drawn','Light drops, no splashes','Drops + splashes (lighter)','Everything (default)'][WX.fx],right:WX_FX_NAMES[WX.fx].toUpperCase(),
   adj:d=>wxSetFx(WX.fx+d),act:()=>wxSetFx(WX.fx>=3?0:WX.fx+1)};}
 function wxLine(){const T=WX_ST[WX.st];let s='WEATHER  '+T.name;if(WX.wet>.25&&WX.st!=='storm'&&WX.st!=='shower')s+='  (ROADS WET)';return s;}
-phoneView=(o=>function(){const v=o();const a=phone.app;
+hookWrap('phoneView','v7w.phoneView',(o=>function(){const v=o();const a=phone.app;
   if(a==='clock'&&v){v.lines.push(wxLine());if(WX.wet>.4)v.lines.push('Wet roads: brake early.');const bi=v.items.findIndex(it=>it.label==='Night brightness');v.items.splice(bi<0?v.items.length:bi+1,0,wxFxItem());
     v.foot.push('Miami: short storms most afternoons (1-5 PM).');}
-  if(a==='system'&&v){const bi=v.items.findIndex(it=>it.label==='Night brightness');v.items.splice(bi<0?v.items.length:bi+1,0,wxFxItem());}return v;})(phoneView);
+  if(a==='system'&&v){const bi=v.items.findIndex(it=>it.label==='Night brightness');v.items.splice(bi<0?v.items.length:bi+1,0,wxFxItem());}return v;}));
 // ---------------------------------------------------------------- public API
 PTA.weather={states:Object.keys(WX_ST),
   get:()=>({state:WX.st,name:WX_ST[WX.st].name,cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),lightning:+WX.light.toFixed(3),wet:+WX.wet.toFixed(3),puddles:+WX.pud.toFixed(3),held:WX.held,minsLeft:Math.round(WX.left),effects:WX_FX_NAMES[WX.fx]}),
@@ -6534,12 +6617,12 @@ function invKey8(code){const rows=INV8.rowsCache||rows8(),n=rows.length,cur=rows
   if(code==='ArrowDown'||code==='KeyS'){if(n)INV8.sel=(INV8.sel+1)%n;return;}
   const m=/^Digit([1-6])$/.exec(code);let k=-1;if(m)k=+m[1]-1;else if(code==='Enter'||code==='Space'||code==='KeyE'||code==='NumpadEnter')k=0;
   if(k>=0&&cur&&cur.acts&&cur.acts[k]){if(typeof isSimPaused==='function'&&isSimPaused())return;cur.acts[k].fn();INV8.flash=.25;}}
-onPress=(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key:'+e;console.error(e);}return;}
+hookWrap('onPress','v8i.onPress',(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key:'+e;console.error(e);}return;}
   if(code==='KeyI'&&(state==='play'||state==='pause')&&!menu&&!phone.open&&!fade){openInv8();return;}
-  return o.apply(this,arguments);})(onPress);
-update=(o=>function(dt){if(INV8.open&&state==='play'){return;}return o.apply(this,arguments);})(update);
-render=(o=>function(){o.apply(this,arguments);
-  try{if(state!=='title'){if(INV8.open)drawInv8();else{drawPauseInv8();drawGearChip8();}}}catch(e){if(!V8.err){V8.err='draw:'+e;console.error(e);}}})(render);
+  return o.apply(this,arguments);}));
+hookWrap('update','v8i.invOpen',(o=>function(dt){if(INV8.open&&state==='play'){return;}return o.apply(this,arguments);}));
+hookWrap('render','v8i.render',(o=>function(){o.apply(this,arguments);
+  try{if(state!=='title'){if(INV8.open)drawInv8();else{drawPauseInv8();drawGearChip8();}}}catch(e){if(!V8.err){V8.err='draw:'+e;console.error(e);}}}));
 function hit8(x,y){for(let i=INV8.rects.length-1;i>=0;i--){const r=INV8.rects[i];if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;}return null;}
 function tap8(x,y){if(!INV8.open){if(state==='pause'&&INV8.pauseBtn){const b=INV8.pauseBtn;if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){openInv8();return true;}}return false;}
   const r=hit8(x,y);if(r){r.fn();sfx('phone');}return true;}
@@ -6556,7 +6639,7 @@ addEventListener('keydown',e=>{if(INV8.open&&e.code==='Tab'){e.preventDefault();
 // phone app shortcut
 APPS.splice(Math.min(5,APPS.length),0,{id:'inv8',name:'INVENTORY',col:'#ffd23a',g:'\u25a6'});   // where the old BAG app used to sit
 // save/load: state is inside career (already saved); tidy after load
-loadGame=(o=>function(){const r=o.apply(this,arguments);try{I8();attTidy8();}catch(e){}return r;})(loadGame);
+hookWrap('loadGame','v8i.loadGame',(o=>function(){const r=o.apply(this,arguments);try{I8();attTidy8();}catch(e){}return r;}));
 // ---- test / debug API
 window.PTA=window.PTA||{};PTA.inv={V8,I8,ATT8,FG8,INV8,open:openInv8,close:closeInv8,rows:rows8,key:invKey8,tap:tap8,addSpare:addSpare8,spares:spares8,sellSpare:sellSpare8,attach:attach8,detach:detach8,attBuy:attBuy8,attFx:attFx8,
   gearBuy:gearBuy8,gearEquip:gearEquip8,gearBonus:gearBonus8,laser:()=>(laserCalc8(),Object.assign({},LZ8)),tackle:()=>V8T.placed.map(o=>({name:o.name,x:o.door.x,y:o.door.y,spot:o.spot,id:o.id})),tlog:V8T.log};
@@ -6621,10 +6704,10 @@ shopItems=(o=>function(q){const it=o.apply(this,arguments);if(q.type!=='gas')ret
     {label:'Chainsaw fuel +100',price:40,dis:!own,why:'NO CHAINSAW - BUY ONE AT A HARDWARE STORE',note:'Chainsaws are sold at hardware stores',act:buy(40,()=>{p.ammo[WI_SAW]=Math.floor(p.ammo[WI_SAW]||0)+100;msg('FUEL +100','#ff8',1.2);})}];
   const li=it.findIndex(x=>x.label==='Leave counter');it.splice(li<0?it.length:li,0,...add);return it;})(shopItems);
 // Gore setting next to Rain effects (phone > CLOCK)
-phoneView=(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i=v.items.findIndex(it=>it.label==='Rain effects');
-  v.items.splice(i<0?v.items.length:i+1,0,{label:'Gore',sub:['No blood at all','Cartoon blood (default)','Big splats + spray'][V9.gore],right:GORE_NAMES[V9.gore].toUpperCase(),adj:d=>goreSet(V9.gore+d),act:()=>goreSet(V9.gore+1)});}return v;})(phoneView);
+hookWrap('phoneView','v9m.phoneView',(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i=v.items.findIndex(it=>it.label==='Rain effects');
+  v.items.splice(i<0?v.items.length:i+1,0,{label:'Gore',sub:['No blood at all','Cartoon blood (default)','Big splats + spray'][V9.gore],right:GORE_NAMES[V9.gore].toUpperCase(),adj:d=>goreSet(V9.gore+d),act:()=>goreSet(V9.gore+1)});}return v;}));
 window.PTA=window.PTA||{};PTA.melee={V9,swing:swSwing9,goreSet,WI:{katana:WI_KATANA,machete:WI_MACHETE,saw:WI_SAW}};
-loadGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.ammo&&s.ammo.length>7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);}catch(e){}while(player.ammo.length<WEAPONS.length)player.ammo.push(0);return r;})(loadGame);
+hookWrap('loadGame','v9m.loadGame.1',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.ammo&&s.ammo.length>7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);}catch(e){}while(player.ammo.length<WEAPONS.length)player.ammo.push(0);return r;}));
 
 // v9 finish: integer fuel, bust/wasted rules, 10-slot ammo always, limb drops (Gore=Full, sword kills)
 V9.limbs=[];
@@ -6643,7 +6726,7 @@ busted=(o=>function(){if(state!=='play')return o.apply(this,arguments);const k=p
 wasted=(o=>function(){const k=player.ammo.slice();const r=o.apply(this,arguments);if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=k[i]||0;}pad9();V9.saw.rev=false;return r;})(wasted);
 respawn=(o=>function(){const r=o.apply(this,arguments);pad9();return r;})(respawn);
 updatePlayer=(o=>function(){if(player.ammo&&player.ammo.length<WEAPONS.length)pad9();return o.apply(this,arguments);})(updatePlayer);
-loadGame=(o=>function(){const r=o.apply(this,arguments);pad9();return r;})(loadGame);
+hookWrap('loadGame','v9m.loadGame.2',(o=>function(){const r=o.apply(this,arguments);pad9();return r;}));
 PTA.melee.limbs=()=>V9.limbs;
 
 // v9hs: hardware store menu (chainsaw, fuel, machete, tools, sell spares). Gas stations keep fuel only (see v9m).
@@ -6704,12 +6787,12 @@ PTA.crow={V9C,throwHammer:throwHammer9,WI:{crow:WI_CROW,ham:WI_HAM}};
 
 // v9p (Phase 0 cleanup): indoor v9 weapons, all weapon slots reachable, and no game-state changes / gameplay RNG inside drawing.
 // ---- sim-side bits that used to live in render/draw (look unchanged) ----
-update=(o=>function(dt){
+hookWrap('update','v9p.invHop',(o=>function(dt){
   if(phone.open&&phone.app==='inv8'){phone.open=false;openInv8();}          // was in render (v8i)
   if(state==='play'&&!interior)try{for(const c of cams){if(c.flash>0)c.flash-=dt;   // was decremented per drawn frame (v2g)
       if(c.dead>0&&fxR()<.3*dt*60&&inView(c.x,c.y,30))addP(c.x,c.y,-20+fxR()*40,-40+fxR()*30,.3,1.5,'#ff0',true);}  // sparks: cosmetic RNG
     tickLimbs9();}catch(e){if(!V9.err)V9.err='p0:'+e;}
-  return o.apply(this,arguments);})(update);
+  return o.apply(this,arguments);}));
 // ---- indoor combat with the v9 weapons ----
 const IA9=interiorAttack;   // original indoor attack (damage, deaths, heat, clerk/guard reactions)
 const isV9W=wi=>wi===WI_KATANA||wi===WI_MACHETE||wi===WI_SAW||wi===WI_HAM;
@@ -6768,8 +6851,8 @@ function drawRoomV9(r){const p=player,t=V9.sw.trail;
   g.restore();}
 // stash + save: keep one slot per weapon everywhere
 function padStash9(){if(!stash.ammo)stash.ammo=[];while(stash.ammo.length<WEAPONS.length)stash.ammo.push(0);}
-startGame=(o=>function(){const r=o.apply(this,arguments);try{padStash9();pad9();}catch(e){}return r;})(startGame);
-loadGame=(o=>function(){const r=o.apply(this,arguments);try{padStash9();}catch(e){}return r;})(loadGame);
+hookWrap('startGame','v9p.startGame',(o=>function(){const r=o.apply(this,arguments);try{padStash9();pad9();}catch(e){}return r;}));
+hookWrap('loadGame','v9p.loadGame',(o=>function(){const r=o.apply(this,arguments);try{padStash9();}catch(e){}return r;}));
 window.PTA=window.PTA||{};PTA.p0={rmHit:rmHit9,rmSwing:rmSwing9,rmThrow:rmThrow9,isV9W,WKEY_IDX};
 
 // v9q (Phase 0b stage 5): small fixes.
@@ -6823,9 +6906,9 @@ wasted=(o=>function(){if(state!=='play')return o.apply(this,arguments);
   if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{if(bbFence9(gone,at.x,at.y))saveGame();}catch(e){if(!V9.err)V9.err='bb:'+e;}}
   return r;})(wasted);
 // time runs out -> the shop sells it
-update=(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
+hookWrap('update','v9b.buyback',(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
     if(sold.length){BB9.items=left;V9B.stats.sold+=sold.length;notify(BB9.shop.name.toUpperCase()+' SOLD '+(sold.length>1?sold.length+' OF YOUR ITEMS':'YOUR '+sold[0].x.name.toUpperCase())+' \u2014 TOO LATE TO BUY BACK','item',2,{col:'#f98',imp:true});}
-    if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}}return r;})(update);
+    if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}}return r;}));
 // the pawn shop menu: a big YOUR STUFF section on top
 function bbBuy9(e){const p=player,x=e.x,v=bbPrice9(x);if(p.money<v){msg('NOT ENOUGH CASH ($'+v+')','#f88');sfx('hurt');return false;}
   if(carryW()+x.w>carryCap()){msg('TOO HEAVY - SELL OR STASH SOMETHING FIRST','#f88');sfx('hurt');return false;}
@@ -6841,17 +6924,17 @@ function bbDecorate9(sh){if(!menu||!BB9||BB9.shop!==sh||!BB9.items.length)return
 openPawn=(o=>function(sh){const r=o.apply(this,arguments);try{bbDecorate9(sh);}catch(e){if(!V9.err)V9.err='bbm:'+e;}return r;})(openPawn);
 // GPS + minimap
 gpsTarget=(o=>function(){if(gps&&gps.type==='bb9'&&BB9&&!(mission&&mission.target))return{x:BB9.shop.spot.x,y:BB9.shop.spot.y,label:'Your stuff: '+BB9.shop.name};return o.apply(this,arguments);})(gpsTarget);
-phoneView=(o=>function(){const v=o.apply(this,arguments);if(phone.app==='gps'&&v&&v.items&&BB9){const s=BB9.shop.spot,d=Math.round(Math.hypot(s.x-focus.x,s.y-focus.y)/8);
-    v.items.splice(1,0,{label:'\u2605 YOUR STUFF: '+BB9.shop.name+' ('+BB9.items.length+')',right:d+'m  '+bbLeft9(Math.min(...BB9.items.map(e=>e.until))),act:()=>{gps={type:'bb9',label:'Your stuff: '+BB9.shop.name};phone.open=false;msg('GPS: YOUR STUFF AT '+BB9.shop.name.toUpperCase(),'#9cf',1.5);}});}return v;})(phoneView);
+hookWrap('phoneView','v9b.phoneView',(o=>function(){const v=o.apply(this,arguments);if(phone.app==='gps'&&v&&v.items&&BB9){const s=BB9.shop.spot,d=Math.round(Math.hypot(s.x-focus.x,s.y-focus.y)/8);
+    v.items.splice(1,0,{label:'\u2605 YOUR STUFF: '+BB9.shop.name+' ('+BB9.items.length+')',right:d+'m  '+bbLeft9(Math.min(...BB9.items.map(e=>e.until))),act:()=>{gps={type:'bb9',label:'Your stuff: '+BB9.shop.name};phone.open=false;msg('GPS: YOUR STUFF AT '+BB9.shop.name.toUpperCase(),'#9cf',1.5);}});}return v;}));
 drawMiniFish6=(o=>function(M,u,mx0,my0,mw,mh){o.apply(this,arguments);if(!BB9)return;try{let [x,y]=M(BB9.shop.spot.x,BB9.shop.spot.y);const edge=x<mx0||x>mx0+mw||y<my0||y>my0+mh;
     x=clamp(x,mx0+7*u,mx0+mw-7*u);y=clamp(y,my0+7*u,my0+mh-7*u);const k=.5+.5*Math.sin(rtNow()*5);ctx.strokeStyle='rgba(255,210,58,'+(.55+.45*k)+')';ctx.lineWidth=2*u;ctx.beginPath();ctx.arc(x,y,(edge?5:7+2*k)*u,0,TAU);ctx.stroke();
     ctx.fillStyle='#ffd23a';ctx.font='bold '+Math.round(9*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('$',x,y+.5*u);}catch(e){}})(drawMiniFish6);
 // save / load
-saveGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.bb9=BB9&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;})(saveGame);
-loadGame=(o=>function(){const r=o.apply(this,arguments);BB9=null;if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'),b=s&&s.bb9;if(b&&Array.isArray(b.items)&&b.items.length){
+hookWrap('saveGame','v9b.saveGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.bb9=BB9&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;}));
+hookWrap('loadGame','v9b.loadGame',(o=>function(){const r=o.apply(this,arguments);BB9=null;if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'),b=s&&s.bb9;if(b&&Array.isArray(b.items)&&b.items.length){
     let shop=null,bd=1e18;for(const q of pois){if(q.type!=='pawn')continue;const d=Math.hypot(q.spot.x-b.sx,q.spot.y-b.sy)+(q.name===b.shop?0:1e6);if(d<bd){bd=d;shop=q;}}
-    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}}catch(e){}return r;})(loadGame);
-startGame=(o=>function(fresh){if(fresh)BB9=null;return o.apply(this,arguments);})(startGame);
+    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}}catch(e){}return r;}));
+hookWrap('startGame','v9b.startGame',(o=>function(fresh){if(fresh)BB9=null;return o.apply(this,arguments);}));
 window.PTA=window.PTA||{};PTA.bb={get:()=>BB9,set:v=>{BB9=v;},fence:bbFence9,price:bbPrice9,left:bbLeft9,now:bbNow9,decorate:bbDecorate9,V9B,DAYS:BB9_DAYS,RATE:BB9_RATE};
 
 // (MSGS full-text footer moved to v9i)
@@ -6882,7 +6965,7 @@ notify=(o=>function(text,cat,pri,opt){opt=opt||{};const imp=!!opt.imp||IMP9_RE.t
 function imp9Order(){const N=noteInit();let V=V9I.view;if(!V||!phone.open||phone.app!=='msgs')V=null;
   if(!V)V=V9I.view={pin:N.hist.filter(imp9Pinned)};V.pin=V.pin.filter(h=>N.hist.includes(h));for(const h of N.hist)if(!V.pin.includes(h)&&imp9Pinned(h)&&!h.read)V.pin.unshift(h);
   return V.pin.concat(N.hist.filter(h=>!V.pin.includes(h)));}
-phoneView=(o=>function(){if(!phone||phone.app!=='msgs'){V9I.view=null;return o.apply(this,arguments);}
+hookWrap('phoneView','v9i.phoneView',(o=>function(){if(!phone||phone.app!=='msgs'){V9I.view=null;return o.apply(this,arguments);}
   const v=o.apply(this,arguments);try{const N=noteInit(),L=imp9Order(),pinN=V9I.view.pin.length,clr=v.items.find(i=>i.label==='Clear all messages');
     v.items=L.map((h,i)=>{const C=NCAT[h.cat]||NCAT.info,d=h.date,tm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
       return {label:h.imp?h.text:C.g+'  '+h.text,imp:!!h.imp,unread:!!(h.imp&&!h.read),right:h.imp&&!h.read?'NEW':'',rcol:'#ff6060',msg9:h,
@@ -6890,7 +6973,7 @@ phoneView=(o=>function(){if(!phone||phone.app!=='msgs'){V9I.view=null;return o.a
     if(L.length)v.items.push({label:'Clear all messages',act:()=>{N.hist=N.hist.filter(imp9Active);N.q.length=0;N.cur=null;phone.sel=0;V9I.view=null;imp9Store();}});
     const sel=v.items[phone.sel|0],h=sel&&sel.msg9;
     if(h){if(phone.open)imp9Mark(h,true);if(h.text&&h.text.length>26){const w=h.text.split(' '),out=[];let c='';for(const x of w){if((c+' '+x).trim().length>30){out.push(c.trim());c=x;}else c+=' '+x;}if(c.trim())out.push(c.trim());const ln=out.slice(0,5);v.foot=ln.concat(v.foot||[]);if(h.imp)v.footHi=ln.length;}}
-  }catch(e){if(!V9.err)V9.err='imp9:'+e;}return v;})(phoneView);
+  }catch(e){if(!V9.err)V9.err='imp9:'+e;}return v;}));
 // MSGS app icon: red "!" badge while an important message is unread
 {const a=APPS.find(x=>x.id==='msgs');if(a)a.badge=()=>{const n=noteImpUnread();return n?(n>1?'!'+Math.min(9,n):'!'):'';};}
 // touch phone button: same badge
@@ -6899,9 +6982,9 @@ drawTouch=(o=>function(){const r=o.apply(this,arguments);try{const n=noteImpUnre
 // tapping the hub with an important message waiting goes straight to MSGS
 openHub=(o=>function(){if(noteImpUnread()>0){openPhone('msgs');return;}return o.apply(this,arguments);})(openHub);
 // save / load / new game
-saveGame=(o=>function(){const r=o.apply(this,arguments);imp9Store();return r;})(saveGame);
-loadGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');imp9Restore(r&&s?s.msg9:null);}catch(e){}V9I.view=null;return r;})(loadGame);
-startGame=(o=>function(fresh){if(fresh){try{const N=noteInit();N.hist=N.hist.filter(h=>!h.imp);}catch(e){}}return o.apply(this,arguments);})(startGame);
+hookWrap('saveGame','v9i.saveGame',(o=>function(){const r=o.apply(this,arguments);imp9Store();return r;}));
+hookWrap('loadGame','v9i.loadGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');imp9Restore(r&&s?s.msg9:null);}catch(e){}V9I.view=null;return r;}));
+hookWrap('startGame','v9i.startGame',(o=>function(fresh){if(fresh){try{const N=noteInit();N.hist=N.hist.filter(h=>!h.imp);}catch(e){}}return o.apply(this,arguments);}));
 window.PTA=window.PTA||{};PTA.imp={RE:IMP9_RE,unread:noteImpUnread,pinned:imp9Pinned,active:imp9Active,order:imp9Order,mark:imp9Mark,pack:imp9Pack,restore:imp9Restore,V9I};
 
 // v9r (Phase 0 stage 4): seeded gameplay random numbers.
@@ -6911,12 +6994,12 @@ window.PTA=window.PTA||{};PTA.imp={RE:IMP9_RE,unread:noteImpUnread,pinned:imp9Pi
 const fxScope9=f=>(o=>function(){_rngFx++;try{return o.apply(this,arguments);}finally{_rngFx--;}})(f);
 render=fxScope9(render);updateAudio=fxScope9(updateAudio);sfx=fxScope9(sfx);resize=fxScope9(resize);
 if(typeof tokChime==='function')tokChime=fxScope9(tokChime);
-saveGame=(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.rng={s:_simS>>>0,seed:_simSeed>>>0};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;})(saveGame);
-loadGame=(o=>function(){const r=o.apply(this,arguments);if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.rng&&Number.isFinite(s.rng.s)){_simS=s.rng.s>>>0;if(Number.isFinite(s.rng.seed))_simSeed=s.rng.seed>>>0;}}catch(e){}return r;})(loadGame);
+hookWrap('saveGame','v9r.saveGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.rng={s:_simS>>>0,seed:_simSeed>>>0};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;}));
+hookWrap('loadGame','v9r.loadGame',(o=>function(){const r=o.apply(this,arguments);if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.rng&&Number.isFinite(s.rng.s)){_simS=s.rng.s>>>0;if(Number.isFinite(s.rng.seed))_simSeed=s.rng.seed>>>0;}}catch(e){}return r;}));
 window.PTA=window.PTA||{};
 PTA.rng={state:()=>_simS>>>0,seed:n=>{_simS=_simSeed=(n>>>0);_simN=0;return _simS;},set:s=>{_simS=s>>>0;},calls:()=>_simN,startSeed:()=>_simSeed,fxDepth:()=>_rngFx};
 // a new game restarts the gameplay sequence from this session's seed (random per page load, or ?seed=N), so one seed = one game
-startGame=(o=>function(fresh){if(fresh){_simS=_simSeed>>>0;_simN=0;gtime=0;}return o.apply(this,arguments);})(startGame);   // game clock restarts too, so title-screen time can't leak in
+hookWrap('startGame','v9r.startGame',(o=>function(fresh){if(fresh){_simS=_simSeed>>>0;_simN=0;gtime=0;}return o.apply(this,arguments);}));   // game clock restarts too, so title-screen time can't leak in
 // the test/debug hook __game.startGame used to point at the very first startGame (before ~9 later modules wrapped it),
 // so harness games skipped those start-up steps; point it at the real one players get
 try{Object.defineProperty(window.__game,'startGame',{get(){return startGame;},configurable:true});}catch(e){}
@@ -6929,7 +7012,7 @@ try{Object.defineProperty(window.__game,'startGame',{get(){return startGame;},co
 // ======================================================================
 function ch60(p,dt){if(dt==null)dt=TICKDT;if(dt===SIM_STEP)return p;p=p<0?0:p>1?1:p;return 1-Math.pow(1-p,dt*60);}
 function k60(k,dt){if(dt==null)dt=TICKDT;if(dt===SIM_STEP)return k;return Math.pow(k,dt*60);}
-update=(o=>function(dt){TICKDT=dt;return o.apply(this,arguments);})(update);
+hookWrap('update','v9t.tickdt',(o=>function(dt){TICKDT=dt;return o.apply(this,arguments);}));
 // test hooks: hold the live clock, step exact ticks, or feed synthetic display frames at any fps
 Object.assign(window.__game,{
   tick:(n,draw)=>{n=n|0;for(let i=0;i<n;i++){update(SIM_STEP);simTicks++;}if(draw)render();return simTicks;},
@@ -7109,9 +7192,9 @@ function svApplyExtra(flat){if(!flat)return;
   if(flat._settings)svSettingsApply(flat._settings);
   if(flat._impounds&&typeof W4!=='undefined'&&W4.stats&&Number.isFinite(flat._impounds.n))W4.stats.impound=flat._impounds.n;}
 function svWrite(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(svPack()));SV.stats.saves++;}catch(e){SV.stats.err++;}}
-saveGame=(o=>function(){const r=o.apply(this,arguments);svWrite();return r;})(saveGame);
-loadGame=(o=>function(){let flat=null;try{const raw=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');SV.lastRaw=raw;flat=svToFlat(raw);if(flat)localStorage.setItem(SAVE_KEY,JSON.stringify(flat));}catch(e){SV.stats.err++;}
-  const r=o.apply(this,arguments);if(r){try{svApplyExtra(flat);svWrite();}catch(e){SV.stats.err++;}SV.stats.loads++;}return r;})(loadGame);
+hookWrap('saveGame','v9sv.saveGame',(o=>function(){const r=o.apply(this,arguments);svWrite();return r;}));
+hookWrap('loadGame','v9sv.loadGame',(o=>function(){let flat=null;try{const raw=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');SV.lastRaw=raw;flat=svToFlat(raw);if(flat)localStorage.setItem(SAVE_KEY,JSON.stringify(flat));}catch(e){SV.stats.err++;}
+  const r=o.apply(this,arguments);if(r){try{svApplyExtra(flat);svWrite();}catch(e){SV.stats.err++;}SV.stats.loads++;}return r;}));
 window.__game=window.__game||{};window.__game.sv={SV,pack:svPack,toFlat:svToFlat,wid:svWid,write:svWrite,v:SV.v};
 window.PTA=window.PTA||{};PTA.save={v:SV.v,pack:svPack,migrate:svToFlat};
 
@@ -7171,7 +7254,7 @@ if(typeof makeBoat==='function')makeBoat=(o=>function(){const c=o.apply(this,arg
 if(typeof fire==='function')fire=(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)eidAlloc(bullets[i]);return r;})(fire);
 if(typeof spawnPickup==='function')spawnPickup=(o=>function(){const n=pickups.length;const r=o.apply(this,arguments);for(let i=n;i<pickups.length;i++)eidAlloc(pickups[i]);return r;})(spawnPickup);
 
-startGame=(o=>function(fresh){if(fresh!==false){eidReset();if(typeof player!=='undefined')player.eid=0;if(typeof players!=='undefined')for(const q of players)if(q)q.eid=0;eidAlloc(player);}const r=o.apply(this,arguments);try{plInit(fresh!==false);}catch(e){EID.err=String(e);}return r;})(startGame);
+hookWrap('startGame','v9id.startGame',(o=>function(fresh){if(fresh!==false){eidReset();if(typeof player!=='undefined')player.eid=0;if(typeof players!=='undefined')for(const q of players)if(q)q.eid=0;eidAlloc(player);}const r=o.apply(this,arguments);try{plInit(fresh!==false);}catch(e){EID.err=String(e);}return r;}));
 
 // keep entities that the original manage() dropped only because they sat near a remote player
 manage=(o=>function(){if(players.length<=1)return o.apply(this,arguments);
@@ -7218,11 +7301,11 @@ function plRemoveDummy(d){const i=players.indexOf(d);if(i>0){players.splice(i,1)
 
 // persist allocator + player eid (v9sv pack already ran if we wrap after it)
 if(typeof svPack==='function')svPack=(o=>function(){const s=o.apply(this,arguments);try{if(s&&s.world)s.world.eid={next:EID.next};if(s&&s.profile)s.profile.eid=player.eid;}catch(e){}return s;})(svPack);
-if(typeof loadGame==='function')loadGame=(o=>function(){const r=o.apply(this,arguments);try{const raw=(typeof SV!=='undefined'&&SV.lastRaw)||null;
+if(typeof loadGame==='function')hookWrap('loadGame','v9id.loadGame',(o=>function(){const r=o.apply(this,arguments);try{const raw=(typeof SV!=='undefined'&&SV.lastRaw)||null;
   const w=raw&&(raw.world||raw),p=raw&&(raw.profile||raw);
   if(w&&w.eid&&w.eid.next)EID.next=Math.max(EID.next,w.eid.next|0);
   if(p&&p.eid){player.eid=p.eid;EID.map.set(player.eid,player);if(player.eid>=EID.next)EID.next=player.eid+1;}
-  plInit(false);}catch(e){EID.err=String(e);}return r;})(loadGame);
+  plInit(false);}catch(e){EID.err=String(e);}return r;}));
 
 
 // a traffic cop who sights any wanted player switches to chase (covers remote players; local already did this)
@@ -7271,7 +7354,7 @@ function muteSfx(on){if(!AC)return;const t=AC.currentTime,g=sfxBus||master;if(!g
 function setPaused(on){if(on){if(state==='play')state='pause';muteSfx(true);}
   else{if(state==='pause')state='play';muteSfx(false);}return isSimPaused();}
 // ---- input: while the sim is paused, only the pause UI and inventory *viewing* work
-onPress=(o=>function(code){
+hookWrap('onPress','v9ps.onPress',(o=>function(code){
   if(code==='KeyP'||(code==='Escape'&&!menu&&!phone.open&&!(typeof INV8!=='undefined'&&INV8.open))){
     if(state==='play'){setPaused(true);return;}
     if(state==='pause'){setPaused(false);return;}
@@ -7282,14 +7365,14 @@ onPress=(o=>function(code){
     return;
   }
   return o.apply(this,arguments);
-})(onPress);
+}));
 // freeze the whole update chain (weather, wanted, day/night, touch-repeat, ...)
-update=(o=>function(dt){if(isSimPaused())return;return o.apply(this,arguments);})(update);
+hookWrap('update','v9ps.pause',(o=>function(dt){if(isSimPaused())return;return o.apply(this,arguments);}));
 // shops / phone / bank / fines: a second lock so a missed click path cannot spend
-if(typeof activateMenuItem==='function')activateMenuItem=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(activateMenuItem);
-if(typeof menuKey==='function')menuKey=(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);})(menuKey);
-if(typeof phoneKey==='function')phoneKey=(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);})(phoneKey);
-if(typeof buy==='function')buy=(o=>function(price,fn,req){const act=o(price,fn,req);return function(){if(isSimPaused())return;return act.apply(this,arguments);};})(buy);
+if(typeof activateMenuItem==='function')hookWrap('activateMenuItem','v9ps.activateMenuItem',(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);}));
+if(typeof menuKey==='function')hookWrap('menuKey','v9ps.menuKey',(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);}));
+if(typeof phoneKey==='function')hookWrap('phoneKey','v9ps.phoneKey',(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);}));
+if(typeof buy==='function')hookWrap('buy','v9ps.buy',(o=>function(price,fn,req){const act=o(price,fn,req);return function(){if(isSimPaused())return;return act.apply(this,arguments);};}));
 if(typeof bankTx==='function')bankTx=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(bankTx);
 if(typeof payFines5==='function')payFines5=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(payFines5);
 if(typeof openMenu==='function')openMenu=(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);})(openMenu);
@@ -7311,7 +7394,7 @@ document.addEventListener('visibilitychange',()=>{
     else if(!isSimPaused())muteSfx(false);}
 });
 // if something else set state='pause' without setPaused, keep the SFX bus in sync
-updateAudio=(o=>function(){if(isSimPaused()&&!AU9.sfxMuted)muteSfx(true);if(!isSimPaused()&&AU9.sfxMuted&&!muted)muteSfx(false);return o.apply(this,arguments);})(updateAudio);
+hookWrap('updateAudio','v9ps.updateAudio',(o=>function(){if(isSimPaused()&&!AU9.sfxMuted)muteSfx(true);if(!isSimPaused()&&AU9.sfxMuted&&!muted)muteSfx(false);return o.apply(this,arguments);}));
 function sfxSilent9(){if(!AC)return true;const eps=.02;
   const gv=n=>{if(!n)return 0;try{return n.gain.value;}catch(e){return 0;}};
   const bus=AU9.sfxLevel!=null?AU9.sfxLevel:gv(sfxBus);
@@ -7389,5 +7472,6 @@ addEventListener('mousemove',e=>{reconcileModifiers(e);healMouseButtons(e);},tru
 if(typeof setPaused==='function')setPaused=(o=>function(on){if(on)releaseAllInput();return o.apply(this,arguments);})(setPaused);
 window.PTA=window.PTA||{};
 PTA.input={releaseAllInput,reconcileModifiers,healMouseButtons};
+try{window.__game=window.__game||{};if(window.PTA&&PTA.hooks)__game.hooks=PTA.hooks;}catch(e){}
 
 </script></body></html>
