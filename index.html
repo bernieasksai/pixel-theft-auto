@@ -1783,7 +1783,7 @@ function pickTouchSlot(out,r,prefer){const P=touchPad(),D=P.D,gap=8*D,slots=[];
   for(const sl of slots)if(!slotBusy(out,sl[0],sl[1],r,P))return sl;
   return slots.length?slots[slots.length-1]:[W/2,H-P.m-r];}
 
-function packTouchMid(out){const P=touchPad();if(!P||!P.port||!out)return out;
+function packTouchMid(out){if(state!=='play'||menu||phone.open||fade)return out;const P=touchPad();if(!P||!P.port||!out)return out;
   const mid=b=>!b.rect&&b.id!=='run'&&b.id!=='fs'&&b.id!=='phone'&&b.id!=='bag'&&b.id!=='pause'&&b.y>H*.4;
   const items=out.filter(mid);if(!items.length)return out;
   const D=P.D,gap=8*D,midL=P.move.x+P.move.r+gap,midR=P.aim.x-P.aim.r-gap,y0=P.move.y;
@@ -1797,24 +1797,34 @@ function hasTouchGun(){const p=player;if(!p||!p.ammo)return false;for(let i=1;i<
 function ownedWeapList(){const p=player,L=[];for(let i=0;i<WEAPONS.length;i++){const w=WEAPONS[i],a=p.ammo[i];if(i!==0&&!(a>0)&&!(p.owned&&p.owned[i]))continue;
   let ammo='';if(w.saw)ammo='FUEL '+Math.floor(a||0);else if(w.melee||a===Infinity)ammo=i===0?'∞':'MELEE';else ammo=String(Math.floor(a||0));
   L.push({i,name:w.name,ammo,empty:!(a>0),on:p.wp===i});}return L;}
-function weapPickRects(){const D=DPRS,items=ownedWeapList(),n=items.length;if(!n)return[];
-  const sc=clamp(DISP.touch||1,.75,1.5),rh=Math.max(52*D,56*D*sc),rw=Math.min(W-16*D,Math.max(280*D,360*D*sc)),fs=Math.round(Math.max(16*D,18*D*sc));
-  const h=Math.min(n*rh+20*D,H*.7),x=W/2-rw/2,y=Math.max(20*D,H/2-h/2),vis=Math.max(1,Math.floor((h-20*D)/rh));
-  const out=[];for(let i=0;i<Math.min(n,vis);i++)out.push({i:items[i].i,name:items[i].name,ammo:items[i].ammo,empty:items[i].empty,on:items[i].on,x,y:y+10*D+i*rh,w:rw,h:rh-6*D,fs});
+function weapPickRects(){const D=DPRS,items=ownedWeapList(),n=items.length;if(!n){WP=null;return[];}
+  const sc=clamp(DISP.touch||1,.75,1.5),rh=Math.max(58*D,62*D*sc),rw=Math.min(W-16*D,Math.max(300*D,360*D*sc)),fs=Math.round(Math.max(16*D,19*D*sc));
+  const headH=46*D,pad=10*D,ph=Math.min(n*rh+headH+pad*2,H*.82),px=W/2-rw/2,py=Math.max(10*D,H/2-ph/2),lt=py+headH,lb=py+ph-pad;
+  const maxS=Math.max(0,n*rh-(lb-lt)),pk=TS.pick;let sy=0;if(pk){sy=clamp(pk.scroll||0,0,maxS);pk.scroll=sy;}
+  WP={x:px-8*D,y:py,w:rw+16*D,h:ph,lt,lb,maxS,rh};
+  const out=[];for(let i=0;i<n;i++){const y=lt+i*rh-sy;if(y+rh<lt||y>lb)continue;
+    out.push({i:items[i].i,name:items[i].name,ammo:items[i].ammo,empty:items[i].empty,on:items[i].on,x:px,y,w:rw,h:rh-6*D,fs});}
   return out;}
-function hitWeapPick(x,y){if(!TS.pick)return null;for(const r of (TS.pick.rects||weapPickRects()))if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;return null;}
+let WP=null;
+function inWeapPanel(x,y){return !!(WP&&x>=WP.x&&x<=WP.x+WP.w&&y>=WP.y&&y<=WP.y+WP.h);}
+function hitWeapPick(x,y){if(!TS.pick)return null;const rs=TS.pick.rects=weapPickRects();if(!WP||y<WP.lt||y>WP.lb)return null;
+  for(const r of rs)if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;return null;}
 function openWeapPick(){if(typeof isSimPaused==='function'&&isSimPaused())return;if(state!=='play'||menu||phone.open||fade)return;
-  TS.pick={t0:performance.now(),rects:weapPickRects()};try{buzz(18);}catch(e){}}
+  TS.pick={t0:performance.now(),scroll:0,rects:[],hover:null,drag:null};TS.pick.rects=weapPickRects();try{buzz(18);}catch(e){}}
 function closeWeapPick(){TS.pick=null;TS.gunHold=null;}
-function drawWeapPick(){if(!TS.pick)return;const D=DPRS,rects=TS.pick.rects=weapPickRects();
-  ctx.save();ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(0,0,W,H);
-  if(rects.length){const x=rects[0].x-8*D,y=rects[0].y-36*D,w=rects[0].w+16*D,h=rects[rects.length-1].y+rects[rects.length-1].h+12*D-y;
-    ctx.fillStyle='rgba(8,8,12,.94)';uiRRect(ctx,x,y,w,h,14*D);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=2.5*D;ctx.stroke();
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(16*D)+'px '+FONT;outline('WEAPONS',x+w/2,y+18*D,'#ffd23a',3*D);
-    for(const r of rects){ctx.fillStyle=r.on?'rgba(255,210,58,.28)':r.empty?'rgba(40,40,48,.8)':'rgba(255,255,255,.08)';
-      uiRRect(ctx,r.x,r.y,r.w,r.h,10*D);ctx.fill();if(r.on){ctx.strokeStyle='#ffd23a';ctx.lineWidth=2*D;ctx.stroke();}
-      ctx.font='bold '+r.fs+'px '+FONT;ctx.textAlign='left';outline(r.name,r.x+14*D,r.y+r.h/2,r.empty?'#aaa':'#fff',3*D);
-      ctx.textAlign='right';ctx.font='bold '+Math.round(r.fs*.85)+'px '+FONT;outline(r.ammo,r.x+r.w-14*D,r.y+r.h/2,r.empty?'#f88':'#cfe',3*D);}}
+function selectWeapPick(it){if(it){player.wp=it.i;try{sfx('phone');}catch(e){}}closeWeapPick();}
+function drawWeapPick(){if(!TS.pick)return;const D=DPRS,rects=TS.pick.rects=weapPickRects();if(!WP)return;
+  ctx.save();ctx.fillStyle='rgba(0,0,0,.66)';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(8,8,12,.96)';uiRRect(ctx,WP.x,WP.y,WP.w,WP.h,14*D);ctx.fill();ctx.strokeStyle='#ffd23a';ctx.lineWidth=2.5*D;ctx.stroke();
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(16*D)+'px '+FONT;outline('WEAPONS',WP.x+WP.w/2,WP.y+17*D,'#ffd23a',3*D);
+  ctx.font='bold '+Math.round(10.5*D)+'px '+FONT;outline('TAP A WEAPON  \u00b7  TAP OUTSIDE TO CLOSE',WP.x+WP.w/2,WP.y+35*D,'#9ab',2.5*D);
+  ctx.save();ctx.beginPath();ctx.rect(WP.x,WP.lt-2*D,WP.w,WP.lb-WP.lt+4*D);ctx.clip();
+  for(const r of rects){const hov=TS.pick.hover===r.i;ctx.fillStyle=hov?'rgba(255,210,58,.4)':r.on?'rgba(255,210,58,.28)':r.empty?'rgba(40,40,48,.8)':'rgba(255,255,255,.1)';
+    uiRRect(ctx,r.x,r.y,r.w,r.h,10*D);ctx.fill();if(r.on||hov){ctx.strokeStyle='#ffd23a';ctx.lineWidth=2*D;ctx.stroke();}
+    ctx.font='bold '+r.fs+'px '+FONT;ctx.textAlign='left';outline(r.name,r.x+14*D,r.y+r.h/2,r.empty?'#aaa':'#fff',3*D);
+    ctx.textAlign='right';ctx.font='bold '+Math.round(r.fs*.85)+'px '+FONT;outline(r.ammo,r.x+r.w-14*D,r.y+r.h/2,r.empty?'#f88':'#cfe',3*D);}
+  ctx.restore();
+  if(WP.maxS>0){const th=Math.max(24*D,(WP.lb-WP.lt)*(WP.lb-WP.lt)/(WP.lb-WP.lt+WP.maxS)),ty=WP.lt+(WP.lb-WP.lt-th)*(TS.pick.scroll/WP.maxS);ctx.fillStyle='rgba(255,210,58,.6)';uiRRect(ctx,WP.x+WP.w-6*D,ty,3*D,th,2*D);ctx.fill();}
   ctx.restore();}
 function layoutTouch(){const D=DPRS,m=12*D,ts=DISP.touch,B=clamp(clamp(Math.min(W,H)/D*.165,52,72)*ts,44,Math.min(W,H)/D*.2)*D,BA=B*1.18,out=[];TS.B=B;TS.JR=Math.min(58*D*ts,Math.min(W,H)*.2);{const P=touchPad();TS.stickL=P.move;TS.stickR=P.aim;}
   const sm=40*D,topRow=(list)=>{const half=Math.ceil(list.length/2),L=list.slice(0,half),Rr=list.slice(half),gap=8*D,mh=95*U;
@@ -1860,20 +1870,23 @@ function onTouchStart(e){e.preventDefault();TS.lastTouch=performance.now();if(TS
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;const b=hitBtn(x,y);
     if(state==='title'){if(b)b.act?b.act():0;else startGame(false);continue;}
     if(fade)continue;
-    if(TS.pick){const it=hitWeapPick(x,y);if(it){player.wp=it.i;closeWeapPick();}else closeWeapPick();continue;}
-    if(b){b._down=true;pressBtn(b,id);continue;}
+    if(TS.pick){const it=hitWeapPick(x,y);if(!it&&b&&b.id==='gun'){closeWeapPick();continue;}if(it||inWeapPanel(x,y)){TS.pick.drag={id,x0:x,y0:y,sy:TS.pick.scroll||0,moved:false,it};if(it)TS.pick.hover=it.i;}else closeWeapPick();continue;}
+    if(b){b._down=true;pressBtn(b,id);if(TS.gunHold&&TS.gunHold.id===id){TS.gunHold.x0=x;TS.gunHold.y0=y;}continue;}
     if(state==='pause'){onPress('KeyP');continue;}
     if(menu||phone.open){TS.menuDrag={id,x0:x,y0:y,ly:y,moved:false,t0:performance.now()};continue;}
     if(typeof isSimPaused==='function'&&isSimPaused())continue;
-    const P=TS.stickL?{move:TS.stickL,aim:TS.stickR,port:H>W}:touchPad();
-    if(P.port){if(x<P.move.x+P.move.r+24*DPRS&&y>P.move.y-P.move.r-40*DPRS&&!TS.joy)TS.joy={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};
-      else if(x>P.aim.x-P.aim.r-24*DPRS&&y>P.aim.y-P.aim.r-40*DPRS&&!TS.aim)TS.aim={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};}
-    else if(x<W*.42&&!TS.joy)TS.joy={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};
+    if(H>W){if(y<H*.28)continue;if(x<W*.5&&!TS.joy)TS.joy={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};else if(x>=W*.5&&!TS.aim)TS.aim={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};continue;}
+    if(x<W*.42&&!TS.joy)TS.joy={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};
     else if(x>=W*.42&&!TS.aim)TS.aim={id,ox:x,oy:y,x,y,vx:0,vy:0,l:0};}}
 
 function stickMove(s,x,y,R){s.x=x;s.y=y;let dx=x-s.ox,dy=y-s.oy,d=Math.hypot(dx,dy);if(d>R){s.ox=x-dx/d*R;s.oy=y-dy/d*R;dx=x-s.ox;dy=y-s.oy;d=R;}s.vx=dx/R;s.vy=dy/R;s.l=d/R;}
 function onTouchMove(e){e.preventDefault();if(!TOUCHUI)return;const R=TS.JR||58*DPRS,RJ=joyR();
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;
+    if(TS.pick){const pk=TS.pick;
+      if(pk.drag&&pk.drag.id===id){const d=pk.drag;if(Math.abs(y-d.y0)>10*DPRS||Math.abs(x-d.x0)>10*DPRS)d.moved=true;
+        if(d.moved){pk.hover=null;if(WP&&WP.maxS>0)pk.scroll=d.sy-(y-d.y0);}else{const it=hitWeapPick(x,y);pk.hover=it?it.i:null;}}
+      else if(TS.gunHold&&TS.gunHold.id===id){const it=hitWeapPick(x,y);pk.hover=it?it.i:null;}
+      continue;}
     if(TS.joy&&TS.joy.id===id)stickMove(TS.joy,x,y,RJ);
     else if(TS.aim&&TS.aim.id===id)stickMove(TS.aim,x,y,R);
     else if(TS.menuDrag&&TS.menuDrag.id===id){const d=TS.menuDrag,step=(menu?30:26)*U;if(Math.abs(y-d.y0)>10*DPRS||Math.abs(x-d.x0)>10*DPRS)d.moved=true;
@@ -1882,9 +1895,12 @@ function onTouchEnd(e){e.preventDefault();if(!TOUCHUI)return;
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;
     if(TS.joy&&TS.joy.id===id)TS.joy=null;
     if(TS.aim&&TS.aim.id===id){TS.aim=null;mouse.down=false;mouse.last=-99;}
-    if(TS.gunHold&&TS.gunHold.id===id){if(TS.pick){const it=hitWeapPick(x,y);if(it)player.wp=it.i;closeWeapPick();}
-      else if(!(typeof isSimPaused==='function'&&isSimPaused())&&state==='play'&&!menu&&!phone.open)cycleWeapon();
-      TS.gunHold=null;}
+    if(TS.pick&&TS.pick.drag&&TS.pick.drag.id===id){const d=TS.pick.drag;TS.pick.drag=null;
+      if(!d.moved&&e.type==='touchend'){const it=hitWeapPick(x,y);if(it&&d.it&&it.i===d.it.i){selectWeapPick(it);}else TS.pick.hover=null;}else TS.pick.hover=null;}
+    if(TS.gunHold&&TS.gunHold.id===id){const g=TS.gunHold;
+      if(TS.pick){const far=g.x0!=null&&Math.hypot(x-g.x0,y-g.y0)>16*DPRS,it=far&&e.type==='touchend'?hitWeapPick(x,y):null;
+        if(it)selectWeapPick(it);else{TS.pick.hover=null;TS.gunHold=null;}}
+      else{if(e.type==='touchend'&&!(typeof isSimPaused==='function'&&isSimPaused())&&state==='play'&&!menu&&!phone.open)cycleWeapon();TS.gunHold=null;}}
     const h=TS.held[id];if(h){if(h.hold)keys[h.key]=false;delete TS.held[id];}
     for(const b of TS.btns)b._down=false;
     if(TS.menuDrag&&TS.menuDrag.id===id){const d=TS.menuDrag;TS.menuDrag=null;if(!d.moved&&e.type==='touchend'&&(menu||phone.open)&&!(typeof isSimPaused==='function'&&isSimPaused())){for(const r of uiRects)if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h){r.fn();sfx('phone');break;}}}}}
