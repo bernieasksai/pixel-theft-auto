@@ -4012,6 +4012,52 @@ hookWrap('drawPOIGround','v5m.drawPOIGround',(o=>function(){o();
     else if(d.k==='guard'){g.fillStyle='rgba(0,0,0,.25)';g.fillRect(d.x-10,d.y-6,24,18);g.fillStyle='#c8a870';g.fillRect(d.x-14,d.y+2,8,3);}}
   for(const o2 of pois){if(o2.type!=='court')continue;const s=o2.spot;if(!inView(s.x,s.y,80))continue;const nx=o2.n[0],ny=o2.n[1],px=-ny,py=nx;
     for(let i=0;i<3;i++){g.fillStyle=i%2?'#d8d2c0':'#c8c2b0';const cx=s.x-nx*(10-i*5),cy=s.y-ny*(10-i*5),w=46-i*6;g.fillRect(cx-Math.abs(px)*w/2-Math.abs(nx)*2.5,cy-Math.abs(py)*w/2-Math.abs(ny)*2.5,Math.abs(px)*w+Math.abs(nx)*5,Math.abs(py)*w+Math.abs(ny)*5);}}}));
+// p0k: courthouse roof = a real hip roof on the main hall plus a gable portico over the columns (ridge lines, lit slopes,
+// eaves, outlines, pediment face) instead of a flat triangle. Lit from the north-west like the walls; dims at night.
+const PORT5={depth:46,over:6,rise:.08,hip:.13,base:'#e4dac0',hipBase:'#b8a98a',lw:[-.6,-.8],contrast:.36,grad:.16};
+function courtPortico(b,n,hor,ex,ey){const h=b.h,D=PORT5.depth,F=-PORT5.over,u0=(hor?b.x0:b.y0)+4,u1=(hor?b.x1:b.y1)-4,um=(u0+u1)/2;
+  const Dmax=(hor?b.y1-b.y0:b.x1-b.x0)-4;
+  const W_=(u,d)=>hor?[u,ey-n[1]*d]:[ex-n[0]*d,u];
+  const P=(u,d,z)=>{const w=W_(u,d);return Pj(w[0],w[1],z);};
+  const dk=typeof DN!=='undefined'?clamp(DN.dark||0,0,1):0;
+  // brightness of a face from its outward world normal (u,d axes -> world)
+  const nrm=(du,dd)=>{const a=W_(du,dd),o=W_(0,0);let x=a[0]-o[0],y=a[1]-o[1];const l=Math.hypot(x,y)||1;return [x/l,y/l];};
+  const lit=(base,du,dd)=>{const v=nrm(du,dd),k=v[0]*PORT5.lw[0]+v[1]*PORT5.lw[1];return (.86+PORT5.contrast*.5*k)*(1-.12*dk);};
+  // a face lit brighter at the ridge and darker toward its eave reads as a slope
+  const gfill=(sp,[col,f],ridgeIdx)=>{const rp=ridgeIdx.map(i=>sp[i]),ep=sp.filter((q,i)=>!ridgeIdx.includes(i));const av=a=>[a.reduce((s,q)=>s+q[0],0)/a.length,a.reduce((s,q)=>s+q[1],0)/a.length];const A=av(rp),B=av(ep);
+    const gr=g.createLinearGradient(A[0],A[1],B[0],B[1]);gr.addColorStop(0,shade(col,f*(1+PORT5.grad*.6)));gr.addColorStop(1,shade(col,f*(1-PORT5.grad)));return gr;};
+  const poly=(pts,fill,stroke,lw)=>{g.beginPath();pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.strokeStyle=stroke;g.lineWidth=lw||1;g.stroke();}};
+  const line=(a,c,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(c[0],c[1]);g.stroke();};
+  g.setTransform(1,0,0,1,0,0);g.lineJoin='round';
+  // ---- main hall: hip roof
+  {const rH=h+PORT5.hip,d0=D,d1=Dmax,lu=u1-u0,ld=d1-d0,hb=PORT5.hipBase,ol='#5e5442';let R0,R1,faces;
+    if(ld>=lu){R0=[um,d0+lu/2];R1=[um,d1-lu/2];
+      faces=[[[[u0,d0],[u0,d1],R1,R0],-1,0],[[[u1,d0],[u1,d1],R1,R0],1,0],[[[u0,d0],[u1,d0],R0],0,-1],[[[u0,d1],[u1,d1],R1],0,1]];}
+    else{const dm=(d0+d1)/2;R0=[u0+ld/2,dm];R1=[u1-ld/2,dm];
+      faces=[[[[u0,d0],[u1,d0],R1,R0],0,-1],[[[u0,d1],[u1,d1],R1,R0],0,1],[[[u0,d0],[u0,d1],R0],-1,0],[[[u1,d0],[u1,d1],R1],1,0]];}
+    const Z=q=>(q===R0||q===R1)?rH:h;
+    for(const [pts,du,dd] of faces){const sp=pts.map(q=>P(q[0],q[1],Z(q)));const ri=pts.map((q,i)=>(q===R0||q===R1)?i:-1).filter(i=>i>=0);poly(sp,gfill(sp,[hb,lit(hb,du,dd)],ri),null);}
+    // tile courses: inset rings
+    g.strokeStyle='rgba(0,0,0,.10)';g.lineWidth=1;for(const k of[.3,.6]){const lerp=(q,R)=>[q[0]+(R[0]-q[0])*k,q[1]+(R[1]-q[1])*k];
+      const cs=ld>=lu?[[[u0,d0],R0],[[u0,d1],R1],[[u1,d1],R1],[[u1,d0],R0]]:[[[u0,d0],R0],[[u1,d0],R1],[[u1,d1],R1],[[u0,d1],R0]];
+      const ring=cs.map(([q,R])=>{const p=lerp(q,R);return P(p[0],p[1],h+(rH-h)*k);});poly(ring,null,'rgba(0,0,0,.10)',1);}
+    for(const [pts] of faces)poly(pts.map(q=>P(q[0],q[1],Z(q))),null,ol,Math.max(1.3,1.1*S));
+    for(const q of[[u0,d0],[u0,d1],[u1,d0],[u1,d1]])line(P(q[0],q[1],h),P(...(Math.hypot(q[0]-R0[0],q[1]-R0[1])<Math.hypot(q[0]-R1[0],q[1]-R1[1])?R0:R1),rH),'rgba(255,248,225,.7)',Math.max(2,1.6*S));
+    line(P(R0[0],R0[1],rH),P(R1[0],R1[1],rH),'#fff6dc',Math.max(3,2.6*S));line(P(R0[0],R0[1],rH),P(R1[0],R1[1],rH),ol,Math.max(1,.8*S));
+    // roof sign sits on the ridge so it is never buried by the slopes
+    if(b.poi){setWorld(rH);try{drawRoofSign(b);}catch(e){}g.setTransform(1,0,0,1,0,0);}}
+  // ---- portico: gable, ridge perpendicular to the facade, meets the hip slope
+  {const r=h+PORT5.rise,bs=PORT5.base,ol='#6a6454';
+    poly([P(u0+3,D,h),P(u1+3,D,h),P(u1+6,D+8,h),P(u0+6,D+8,h)],'rgba(0,0,0,.22)');
+    poly([P(u0,F,h),P(u1,F,h),P(um,F,r)],'#f2ecd8',ol,1.4);
+    const sA=[P(u0,F,h),P(u0,D,h),P(um,D,r),P(um,F,r)],sB=[P(u1,F,h),P(u1,D,h),P(um,D,r),P(um,F,r)];
+    poly(sA,gfill(sA,[bs,lit(bs,-1,0)],[2,3]),null);poly(sB,gfill(sB,[bs,lit(bs,1,0)],[2,3]),null);
+    g.strokeStyle='rgba(0,0,0,.12)';g.lineWidth=1;for(const k of[.25,.5,.75])for(const ue of[u0,u1]){const u=ue+(um-ue)*k,z=h+(r-h)*k;line(P(u,F,z),P(u,D,z),'rgba(0,0,0,.12)',1);}
+    poly(sA,null,ol,Math.max(1.4,1.2*S));poly(sB,null,ol,Math.max(1.4,1.2*S));
+    line(P(um,F,r),P(um,D,r),'#fffbea',Math.max(3,2.6*S));line(P(um,F,r),P(um,D,r),ol,Math.max(1,.8*S));
+    const a=P(u0,F,h),c=P(u1,F,h),t=P(um,F,r);line([a[0]+(t[0]-a[0])*.14,a[1]+(t[1]-a[1])*.14],[c[0]+(t[0]-c[0])*.14,c[1]+(t[1]-c[1])*.14],'#a09a88',1.2);
+    const w=P(um,F,h+(r-h)*.4);g.fillStyle='#8a8470';g.beginPath();g.arc(w[0],w[1],Math.max(1.5,2.4*S),0,TAU);g.fill();}
+  g.setTransform(1,0,0,1,0,0);}
 drawWorldOverlays=hookify('drawWorldOverlays',drawWorldOverlays);
 hookWrap('drawWorldOverlays','v5m.drawWorldOverlays.1',(o=>function(){o();
   // neon trims on art-deco / shop buildings
@@ -4026,8 +4072,7 @@ hookWrap('drawWorldOverlays','v5m.drawWorldOverlays.1',(o=>function(){o();
   for(const o2 of pois){if(o2.type!=='court')continue;const b=o2.bd;if(b.x1<vx0-80||b.x0>vx1+80||b.y1<vy0-80||b.y0>vy1+80)continue;const n=o2.n,hor=n[1]!==0;
     const ex=n[0]>0?b.x1:b.x0,ey=n[1]>0?b.y1:b.y0,len=hor?b.x1-b.x0:b.y1-b.y0,cnt=Math.max(4,Math.floor(len/28));
     for(let z=0;z<=6;z++){setWorld(b.h*z/6);g.fillStyle=z===6?'#fffbe8':'#ece6d0';for(let i=0;i<cnt;i++){const u=(i+.5)/cnt,x=hor?b.x0+len*u:ex-n[0]*7,y=hor?ey-n[1]*7:b.y0+len*u;g.beginPath();g.arc(x,y,3.2,0,TAU);g.fill();}}
-    setWorld(b.h);g.fillStyle='#f4eed8';g.strokeStyle='#a09a88';g.lineWidth=1;g.beginPath();
-    if(hor){g.moveTo(b.x0+6,ey-n[1]*2);g.lineTo(b.x1-6,ey-n[1]*2);g.lineTo((b.x0+b.x1)/2,ey-n[1]*26);}else{g.moveTo(ex-n[0]*2,b.y0+6);g.lineTo(ex-n[0]*2,b.y1-6);g.lineTo(ex-n[0]*26,(b.y0+b.y1)/2);}g.closePath();g.fill();g.stroke();}
+    courtPortico(b,n,hor,ex,ey);}
   // beach umbrellas + lifeguard towers
   setWorld(.06);for(const d of M5.deco){if(d.k!=='umb'||!inView(d.x,d.y,30))continue;for(let i=0;i<8;i++){g.fillStyle=i%2?d.c:'#f8f8f0';g.beginPath();g.moveTo(d.x,d.y);g.arc(d.x,d.y,9,i*TAU/8,(i+1)*TAU/8);g.closePath();g.fill();}}
   setWorld(.1);for(const d of M5.deco){if(d.k!=='guard'||!inView(d.x,d.y,40))continue;g.fillStyle=d.c;g.fillRect(d.x-11,d.y-9,22,18);g.fillStyle='#f8f8f0';g.fillRect(d.x-11,d.y-9,22,4);g.fillRect(d.x-11,d.y+5,22,4);
@@ -7709,5 +7754,111 @@ if(typeof layoutTouch==='function'&&typeof packTouchMid==='function'){
   if(!layoutTouch._hook)layoutTouch=hookify('layoutTouch',layoutTouch);
   hookWrap('layoutTouch','v9in.packTouchMid',(o=>function(){const out=o();packTouchMid(out);TS.btns=out;return out;}));
 }
+
+// ======================================================================
+//  v9hv (p0k): rooftop HVAC units on BUSINESS roofs only (shops, gas,
+//  bank, clubs, hotels, police, hospital ...; never apartments / houses /
+//  the courthouse). 1-3 small boxes per roof with a fan or a vent grille and
+//  a drop shadow. Placement comes from the building's own seed through a
+//  local hash RNG (no Math.random / R()), so it is identical for every
+//  player and every run, and it never consumes the seeded game RNG.
+//  Drawn inside the roof pass (nkDrawPlain / nkDrawGroup hooks), so a taller
+//  neighbour still covers it and the night light map / rain apply as usual.
+// ======================================================================
+const HV9={skip:new Set(['apt','house','court','marina']),max:3,minRoof:56,size:[16,28],pad:8,signPad:8,riseH:.014,fanSpin:2.2,
+  cols:['#a3a8ad','#b4b8bb','#8f969c','#c1bdb3'],stats:{bld:0,units:0}};
+function hv9Rng(seed){let a=(seed|0)^0x9e3779b9;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=(t+Math.imul(t^t>>>7,61|t))^t;return((t^t>>>14)>>>0)/4294967296;};}
+function hv9Wants(bd){return !!(bd&&bd.poi&&!HV9.skip.has(bd.poi.type)&&!bd.garage&&!bd.ship5&&!bd.rural&&(bd.x1-bd.x0)>=HV9.minRoof&&(bd.y1-bd.y0)>=HV9.minRoof);}
+function hv9Blocks(bd){const out=[],cx=(bd.x0+bd.x1)/2,cy=(bd.y0+bd.y1)/2,P=HV9.signPad;
+  // roof sign (same width rule as drawRoofSign, a little generous)
+  const sw=Math.min(Math.max(bd.x1-bd.x0-14,110),(bd.x1-bd.x0)+40,150);out.push([cx-sw/2-P,cy-12-P,sw+2*P,24+2*P]);
+  for(const q of bd.det||[])out.push([q.x-4,q.y-4,q.w+8,q.h+8]);
+  if(bd.heli){const hx=cx+20,hy=cy+20;out.push([hx-40,hy-40,80,80]);}
+  if(bd.cut){const e=bd.cut;out.push([e.tx*T-6,e.ty*T-6,T+12,T+12]);}
+  return out;}
+function hv9OnRoof(bd,x,y,w,h){const m=HV9.pad;if(x<bd.x0+m||y<bd.y0+m||x+w>bd.x1-m||y+h>bd.y1-m)return false;
+  if(bd.nk&&bd.nk.pcs){const inP=(px,py)=>bd.nk.pcs.some(p=>px>=p.x0+6&&px<=p.x1-6&&py>=p.y0+6&&py<=p.y1-6);if(!(inP(x,y)&&inP(x+w,y)&&inP(x,y+h)&&inP(x+w,y+h)))return false;}
+  return true;}
+function hv9Build(bd){if(bd.hv9)return bd.hv9;const L=[];bd.hv9=L;if(!hv9Wants(bd))return L;
+  const r=hv9Rng((bd.seed|0)*7919+Math.floor(bd.x0)*31+Math.floor(bd.y0)),area=(bd.x1-bd.x0)*(bd.y1-bd.y0);
+  const want=Math.min(HV9.max,1+(area>26000?1:0)+(area>52000?1:0)+(r()<.35?1:0)-(r()<.2?1:0));
+  const B=hv9Blocks(bd),hit=(a,b)=>a[0]<b[0]+b[2]&&a[0]+a[2]>b[0]&&a[1]<b[1]+b[3]&&a[1]+a[3]>b[1];
+  for(let tries=0;tries<40&&L.length<want;tries++){const sc=tries<24?1:.62,w=(HV9.size[0]+r()*(HV9.size[1]-HV9.size[0]))*sc,h=w*(.6+r()*.35),rot=r()<.5;
+    const W_=rot?h:w,H_=rot?w:h,x=bd.x0+HV9.pad+r()*Math.max(1,bd.x1-bd.x0-2*HV9.pad-W_),y=bd.y0+HV9.pad+r()*Math.max(1,bd.y1-bd.y0-2*HV9.pad-H_);
+    const box=[x-5,y-5,W_+10,H_+10];if(!hv9OnRoof(bd,x,y,W_,H_)||B.some(b=>hit(box,b)))continue;
+    L.push({x,y,w:W_,h:H_,fan:r()<.6,c:HV9.cols[Math.floor(r()*HV9.cols.length)],ph:r()*6.28});B.push(box);}
+  if(L.length){HV9.stats.bld++;HV9.stats.units+=L.length;}return L;}
+function hv9Draw(bd){if(interior||!hv9Wants(bd))return;const L=hv9Build(bd);if(!L.length)return;const h=bd.h,hu=h+HV9.riseH;
+  for(const u of L){
+    setWorld(h);g.fillStyle='rgba(0,0,0,.30)';g.fillRect(u.x+3,u.y+3,u.w+1,u.h+1);g.fillStyle=shade(u.c,.62);g.fillRect(u.x,u.y,u.w,u.h);
+    setWorld(hu);g.fillStyle=u.c;g.fillRect(u.x,u.y,u.w,u.h);g.fillStyle='rgba(255,255,255,.22)';g.fillRect(u.x,u.y,u.w,1.5);g.strokeStyle='rgba(0,0,0,.45)';g.lineWidth=1;g.strokeRect(u.x+.5,u.y+.5,u.w-1,u.h-1);
+    if(u.fan){const r=Math.min(u.w,u.h)*.36,cx=u.x+u.w*(u.w>u.h?.36:.5),cy=u.y+u.h*(u.w>u.h?.5:.36);g.fillStyle='#2a2e32';g.beginPath();g.arc(cx,cy,r,0,6.2832);g.fill();
+      g.strokeStyle='#8a9096';g.lineWidth=1.2;const a=u.ph+gtime*HV9.fanSpin;g.beginPath();for(let k=0;k<3;k++){const q=a+k*6.2832/3;g.moveTo(cx,cy);g.lineTo(cx+Math.cos(q)*r*.9,cy+Math.sin(q)*r*.9);}g.stroke();
+      g.strokeStyle='rgba(255,255,255,.25)';g.beginPath();g.arc(cx,cy,r,0,6.2832);g.stroke();
+      const vx=u.w>u.h?u.x+u.w*.72:u.x+3,vy=u.w>u.h?u.y+3:u.y+u.h*.72,vw=u.w>u.h?u.w*.22:u.w-6,vh=u.w>u.h?u.h-6:u.h*.22;g.fillStyle='rgba(0,0,0,.25)';
+      if(u.w>u.h)for(let yy=vy;yy<vy+vh;yy+=2.5)g.fillRect(vx,yy,vw,1);else for(let xx=vx;xx<vx+vw;xx+=2.5)g.fillRect(xx,vy,1,vh);}
+    else{g.fillStyle='rgba(0,0,0,.32)';if(u.w>=u.h)for(let xx=u.x+3;xx<u.x+u.w-3;xx+=3)g.fillRect(xx,u.y+3,1.2,u.h-6);else for(let yy=u.y+3;yy<u.y+u.h-3;yy+=3)g.fillRect(u.x+3,yy,u.w-6,1.2);}}
+  g.setTransform(1,0,0,1,0,0);}
+if(typeof nkDrawPlain==='function'){if(!nkDrawPlain._hook)nkDrawPlain=hookify('nkDrawPlain',nkDrawPlain);
+  hookWrap('nkDrawPlain','v9hv.hvac',(o=>function(bd){const r=o.apply(this,arguments);try{hv9Draw(bd);}catch(e){}return r;}));}
+if(typeof nkDrawGroup==='function'){if(!nkDrawGroup._hook)nkDrawGroup=hookify('nkDrawGroup',nkDrawGroup);
+  hookWrap('nkDrawGroup','v9hv.hvac',(o=>function(bd){const r=o.apply(this,arguments);try{hv9Draw(bd);}catch(e){}return r;}));}
+window.__game&&(window.__game.hvac={HV9,hv9Build,hv9Wants,list:()=>buildings.filter(hv9Wants).map(b=>({type:b.poi.type,units:hv9Build(b)}))});
+
+// ======================================================================
+//  v9cr (p0k): crime reporting odds.  All numbers live in CR9.
+//  1) Petty crimes (CR9.petty: mugging, parked-car theft, house break-in;
+//     the mug victim's own later report too) sometimes never get called in:
+//     the chance is CR9.unrep.lo at rep level 1 and tapers to CR9.unrep.hi
+//     at rep level CR9.unrep.hiLv (~30% around level 4).  Never for murder,
+//     assault, carjacking, cop assault / cop-car theft, or anything a cop sees
+//     or hears (those go straight to addHeat in stResolve and never reach
+//     stCall).  Cue: "NOBODY CALLED IT IN".
+//  2) While the witness is on the phone, every second the crook spends far
+//     away or out of the witness's sight, and the furthest distance reached,
+//     build a fizzle chance rolled when the call would go through.  For a
+//     short window right after a call gets through (CR9.fz.postT, shorter
+//     than the fastest 5-7 s cop ETA) the same roll at CR9.fz.postK weight can
+//     still drop it if no cop has eyes on the crook.  Cue: "THE TRAIL WENT COLD".
+//  Per-player: each call keeps the eid of the player who did it; distances use
+//  that player's body.  All rolls use the seeded R().
+// ======================================================================
+const CR9={petty:{mug:1,theft:1,breakin:1},victimToo:true,
+  unrep:{lo:.40,hi:.15,loLv:1,hiLv:10},
+  fz:{d0:240,dSpan:520,dW:.55,awayW:.09,max:.8,postT:3,postK:.6,copSee:380},
+  stats:{petty:0,unrep:0,fizzle:0,fizzlePost:0,through:0},log:[]};
+function cr9Unrep(lv){const U=CR9.unrep,k=clamp(((lv==null?level():lv)-U.loLv)/Math.max(1,U.hiLv-U.loLv),0,1);return U.lo+(U.hi-U.lo)*k;}
+function cr9Fizzle(dmax,away,k){const F=CR9.fz;return clamp((F.dW*Math.max(0,(dmax-F.d0)/F.dSpan)+F.awayW*away)*(k==null?1:k),0,F.max);}
+function cr9Body(pid){let p=null;try{if(pid!=null&&typeof players!=='undefined')p=players.find(q=>q&&q.eid===pid)||null;}catch(e){}p=p||player;return(typeof plBody==='function'?plBody(p):null)||p.inCar||p;}
+function cr9CopSees(b){for(const q of peds)if(q.cop&&!q.dead&&!q.ko&&Math.hypot(q.x-b.x,q.y-b.y)<CR9.fz.copSee&&los(q.x,q.y,b.x,b.y))return true;
+  for(const c of cars)if(c.driver==='cop'&&!c.wreck&&Math.hypot(c.x-b.x,c.y-b.y)<CR9.fz.copSee&&los(c.x,c.y,b.x,b.y))return true;return false;}
+function cr9Track(c,dt){const q=c.q,b=cr9Body(c.pid);const d=Math.hypot(q.x-b.x,q.y-b.y);const seen=d<ST_CFG.sight*1.15&&los(q.x,q.y,b.x,b.y);
+  c.cr9d=Math.max(c.cr9d||0,d);if(d>CR9.fz.d0||!seen)c.cr9a=(c.cr9a||0)+dt;}
+let CR9pend=null,CR9post=[];
+stCall=hookify('stCall',stCall);
+hookWrap('stCall','v9cr.stCall',(o=>function(q,kind,heat,victim){if(!q||q.dead||ST.calls.some(c=>c.q===q))return o.apply(this,arguments);
+  if(CR9.petty[kind]&&(!victim||CR9.victimToo)){CR9.stats.petty++;const p=cr9Unrep();
+    if(R()<p){CR9.stats.unrep++;CR9.log.push(['unrep',kind,+p.toFixed(2),+gtime.toFixed(1)]);if(CR9.log.length>30)CR9.log.shift();
+      if(!q.cop&&!q.hostile){q.state='flee';q.fx=player.x;q.fy=player.y;q.t=Math.max(q.t||0,3);}
+      CR9pend=['NOBODY CALLED IT IN','#5dff7a',victim?'THE VICTIM LET IT GO':'THE WITNESS LOOKED THE OTHER WAY'];stPop.apply(null,CR9pend.concat([3]));return;}}
+  const r=o.apply(this,arguments);const c=ST.calls.find(z=>z.q===q);if(c){c.pid=player.eid;c.cr9d=0;c.cr9a=0;}return r;}));
+// stResolve pops WITNESSED! after stCall; keep the unreported cue on top
+stResolve=hookify('stResolve',stResolve);
+hookWrap('stResolve','v9cr.stResolve',(o=>function(){CR9pend=null;const r=o.apply(this,arguments);if(CR9pend){stPop.apply(null,CR9pend.concat([3]));CR9pend=null;}return r;}));
+stTickCalls=hookify('stTickCalls',stTickCalls);
+hookWrap('stTickCalls','v9cr.stTickCalls',(o=>function(dt){
+  for(let i=ST.calls.length-1;i>=0;i--){const c=ST.calls[i],q=c.q;if(q.dead||q.down>0||q.ko)continue;cr9Track(c,dt);
+    if(c.t-dt<=0){const p=cr9Fizzle(c.cr9d,c.cr9a);if(p>0&&R()<p){ST.calls.splice(i,1);CR9.stats.fizzle++;CR9.log.push(['fizzle',c.kind,+p.toFixed(2),+gtime.toFixed(1)]);
+        stPop('THE TRAIL WENT COLD','#5dff7a','THE CALL FIZZLED - YOU GOT AWAY',3);continue;}}}
+  const before=ST.calls.slice(),h0=heat,s0=Math.max(stars,calcStars());const r=o.apply(this,arguments);
+  for(const c of before)if(!ST.calls.includes(c)&&c.t<=0&&!c.victim){CR9.stats.through++;if(s0<1&&heat>h0)CR9post.push({c,t:0,dh:heat-h0,pid:c.pid});}
+  for(let i=CR9post.length-1;i>=0;i--){const P=CR9post[i],c=P.c;P.t+=dt;if(!c.q.dead)cr9Track(c,dt);if(P.t<CR9.fz.postT)continue;CR9post.splice(i,1);
+    if(state!=='play'||calcStars()<1||cr9CopSees(cr9Body(P.pid)))continue;const p=cr9Fizzle(c.cr9d,c.cr9a,CR9.fz.postK);
+    if(p>0&&R()<p){CR9.stats.fizzlePost++;CR9.log.push(['fizzlePost',c.kind,+p.toFixed(2),+gtime.toFixed(1)]);heat=Math.min(Math.max(0,heat-P.dh),STAR[1]-4);
+      try{cpEndPJ();AL.gate=null;if(W9.st.phase!=='none'){W9.st.phase='none';W9.st.unit=null;W9.st.t=0;}}catch(e){}
+      stPop('THE TRAIL WENT COLD','#5dff7a','DISPATCH LOST YOU - CALL DROPPED',3);}}
+  return r;}));
+hookWrap('startGame','v9cr.startGame',(o=>function(){CR9post=[];CR9pend=null;for(const k in CR9.stats)CR9.stats[k]=0;CR9.log.length=0;return o.apply(this,arguments);}));
+window.__game&&(window.__game.cr9={CR9,unrep:cr9Unrep,fizzle:cr9Fizzle,post:()=>CR9post});
 
 </script></body></html>
