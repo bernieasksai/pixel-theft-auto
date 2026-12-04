@@ -7861,4 +7861,194 @@ hookWrap('stTickCalls','v9cr.stTickCalls',(o=>function(dt){
 hookWrap('startGame','v9cr.startGame',(o=>function(){CR9post=[];CR9pend=null;for(const k in CR9.stats)CR9.stats[k]=0;CR9.log.length=0;return o.apply(this,arguments);}));
 window.__game&&(window.__game.cr9={CR9,unrep:cr9Unrep,fizzle:cr9Fizzle,post:()=>CR9post});
 
+// ======================================================================
+//  v9pk (p0k): parking lots come alive.
+//  * Lots (8x8 LOT blocks with stall rows 1 and 6) get pre-seeded parked
+//    cars at game start near the players and kept topped up out of sight.
+//  * Now and then a traffic car on a road beside a lot turns in, drives the
+//    aisle, noses into a free stall and its driver gets out as a normal ped.
+//  * The reverse: a ped walks to a parked lot car, gets in, backs out, drives
+//    to the road and joins traffic.
+//  Only lots near a player (nearAnyPlayer), capped, seeded R() for every
+//  choice; lot cars despawn by the normal manage() rule (far / out of view).
+//  Scripted cars run kinematically (ai.mode 'pk'; physics sees zero velocity)
+//  and hand back to traffic if blocked, hit, carjacked or damaged.
+// ======================================================================
+const PK9={maxActive:2,inT:[4,9],outT:[6,13],inP:.9,outP:.6,near:720,seedCap:12,prefill:.38,seedR:950,spdIn:58,spdAisle:34,spdBack:20,
+  turnR:24,waitMax:8,stats:{lots:0,parkIn:0,parkDone:0,leave:0,leaveDone:0,abort:0,seeded:0,popped:0},lots:null,inTm:3,outTm:5,seedTm:1};
+function pk9Build(){const L=[];if(typeof lotSlots==='undefined'||!lotSlots.length)return L;const byB=new Map();
+  for(const s of lotSlots){const bx=Math.floor(s.x/T/P),by=Math.floor(s.y/T/P),k=bx*1000+by;if(!byB.has(k))byB.set(k,[]);byB.get(k).push(s);}
+  for(const [k,sl] of byB){let ox=1e9,oy=1e9;for(const s of sl){ox=Math.min(ox,Math.floor(s.x/T));}
+    const r1=sl.filter(s=>Math.abs(((s.y/T-.5)|0)-((sl[0].y/T-.5)|0))%5===0);oy=Math.min(...sl.map(s=>Math.floor(s.y/T)));
+    // the stall rows are oy+1 / oy+6 of the 8x8 block; re-anchor oy to the block row 0
+    const rows=[...new Set(sl.map(s=>Math.floor(s.y/T)))].sort((a,b)=>a-b);if(!rows.length)continue;const top=rows[0]-1;oy=top;
+    let ok=true;for(let y=oy;y<oy+8&&ok;y++)for(let x=ox;x<ox+8;x++)if(tileAt(x,y)!==LOT){ok=false;break;}if(!ok)continue;
+    const ay=(oy+4)*T,sides=[];
+    for(const s of[-1,1]){const ex=s<0?ox:ox+8;let road=null;for(let i=0;i<5;i++){const tx=s<0?ex-1-i:ex+i,t0=tileAt(tx,oy+4),t1=tileAt(tx,oy+3);
+        if(t0===BLD||t1===BLD||t0===WATER)break;const kk=(oy+4)*N+tx;if(t0===ROAD&&vAt[kk]>=0){road={tx,L:VL[vAt[kk]]};break;}}
+      if(road)sides.push({s,ex:ex*T,inX:(ex*T)-s*T*.6,L:road.L,tx:road.tx});}
+    if(!sides.length)continue;L.push({ox,oy,ay,cx:(ox+4)*T,cy:(oy+4)*T,sides,slots:sl.map(s=>({s,row:Math.floor(s.y/T)-oy}))});}
+  PK9.stats.lots=L.length;return L;}
+function pk9Lots(){if(!PK9.lots||PK9._n!==lotSlots.length){PK9.lots=pk9Build();PK9._n=lotSlots.length;}return PK9.lots;}
+const pk9Free=sl=>!carNear(sl.x,sl.y,22)&&!sl.pkRes;
+function pk9Active(){let n=0;for(const c of cars)if(c.ai&&c.ai.pk)n++;for(const p of peds)if(p.pkGo)n++;return n;}
+function pk9Spawn(sl,type){const c=makeCar(type||pick(['sedan','sedan','sport','van','taxi','sedan']),sl.x,sl.y,sl.a);c.driver=null;c.lotCar=true;try{alRoll(c);}catch(e){}cars.push(c);PK9.stats.seeded++;return c;}
+// ---- lot car seeding: a full-ish lot at start, topped up only where no player can see
+function pk9Prefill(){for(const lot of pk9Lots()){if(!nearAnyPlayer(lot.cx,lot.cy,PK9.seedR))continue;for(const o of lot.slots)if(pk9Free(o.s)&&R()<PK9.prefill)pk9Spawn(o.s);}}
+function pk9TopUp(){let n=0;for(const c of cars)if(c.lotCar&&!c.driver&&!c.wreck&&nearAnyPlayer(c.x,c.y,PK9.seedR))n++;if(n>=PK9.seedCap)return;
+  const L=pk9Lots().filter(l=>nearAnyPlayer(l.cx,l.cy,PK9.seedR));if(!L.length)return;const lot=L[Math.floor(R()*L.length)],o=lot.slots[Math.floor(R()*lot.slots.length)];
+  if(o&&pk9Free(o.s)&&outOfSightAll(o.s.x,o.s.y,40))pk9Spawn(o.s);}
+// ---- kinematic driving along waypoints
+function pk9Blocked(c,back){const f=back?-1:1,ax=c.x+Math.cos(c.a)*f*(c.L/2+10),ay=c.y+Math.sin(c.a)*f*(c.L/2+10);
+  for(const k of cars){if(k===c||k.towed)continue;if(Math.abs(k.x-ax)<40&&Math.abs(k.y-ay)<40&&pointInCar(k,ax,ay,5))return true;}
+  for(const p of peds){if(p.dead||p.pkGo)continue;if(Math.abs(p.x-ax)<12&&Math.abs(p.y-ay)<12)return true;}
+  if(player.active&&!player.inCar&&Math.abs(player.x-ax)<12&&Math.abs(player.y-ay)<12)return true;return false;}
+function pk9ToTraffic(c,dir){c.ai={mode:'traffic',dir:dir!=null?dir:0,cruise:rr(95,140),blockT:0,panic:0,stuck:0,rev:0,navT:0,nav:null};if(dir!=null)c.a=dir*PI/2;trafficInit(c);}
+function pk9Abort(c,why){const P=c.ai.pk;if(P&&P.st)P.st.pkRes=null;PK9.stats.abort++;(PK9.log=PK9.log||[]).push([why,P&&P.ph,P&&P.wi,Math.round(gtime)]);if(PK9.log.length>20)PK9.log.shift();
+  if(c.driver==='ai'&&outOfSightAll(c.x,c.y,60)){const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);return;}
+  if(c.driver==='ai'){if(P&&P.ph==='in'&&P.wi>=3){pk9Done(c);return;}pk9ToTraffic(c,P&&P.dir);}else c.ai=null;}
+function pk9Done(c){const P=c.ai.pk,st=P.st;c.x=st.x;c.y=st.y;c.a=P.fa;c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.driver=null;c.ai=null;c.lotCar=true;st.pkRes=null;st.a=P.fa;
+  const sd=R()<.5?1:-1,nx=Math.sin(c.a)*sd,ny=-Math.cos(c.a)*sd,p=makePed(c.x+nx*(c.W/2+6),c.y+ny*(c.W/2+6),false);p.exitT=.75;p.a=Math.atan2(ny,nx);peds.push(p);
+  c.doorT=1.1;c.doorSide=sd;PK9.stats.parkDone++;sfx('door',c.x,c.y);}
+function pk9Drive(c,dt){const P=c.ai.pk;P.t+=dt;
+  if(P.ph==='back'){const tx=P.bx,ty=P.by,d=Math.hypot(tx-c.x,ty-c.y);if(pk9Blocked(c,true)){P.wait+=dt;if(P.wait>PK9.waitMax)return pk9Abort(c,'wait');return;}P.wait=0;
+    const m=Math.min(d,PK9.spdBack*dt);if(d>.5){c.x+=(tx-c.x)/d*m;c.y+=(ty-c.y)/d*m;}const u=1-clamp(d/P.bd,0,1);c.a=P.a0+angDiff(P.ea,P.a0)*u;
+    if(d<1){P.ph='go';P.wi=0;}return;}
+  const wp=P.wp[P.wi];if(!wp){if(P.ph==='in')return pk9Done(c);// out: join traffic
+    PK9.stats.leaveDone++;pk9ToTraffic(c,P.dir);c.vx=Math.cos(c.a)*30;c.vy=Math.sin(c.a)*30;return;}
+  const last=P.wi===P.wp.length-1&&P.ph==='in';const dx=wp[0]-c.x,dy=wp[1]-c.y,d=Math.hypot(dx,dy);
+  if(last&&d<26){const k=Math.min(1,dt*3.2);c.x+=(wp[0]-c.x)*k;c.y+=(wp[1]-c.y)*k;c.a+=angDiff(P.fa,c.a)*k;if(d<1.2&&Math.abs(angDiff(P.fa,c.a))<.05)P.wi++;return;}
+  if(pk9Blocked(c,false)){P.wait+=dt;P.spd=Math.max(0,P.spd-120*dt);if(P.wait>PK9.waitMax)return pk9Abort(c,'wait');return;}P.wait=0;
+  const tgt=P.wi===0&&P.ph==='in'?PK9.spdIn:PK9.spdAisle;P.spd+=clamp(tgt-P.spd,-90*dt,60*dt);
+  const want=Math.atan2(dy,dx),df=angDiff(want,c.a),tr=P.spd/PK9.turnR*dt;c.a+=clamp(df,-tr,tr);
+  const m=P.spd*dt*(Math.abs(df)>1.2?.5:1);c.x+=Math.cos(c.a)*m;c.y+=Math.sin(c.a)*m;if(d<(last?2:14))P.wi++;if(P.t>40)pk9Abort(c,'slow');}
+// ---- a traffic car turns into a lot
+function pk9TryIn(){if(pk9Active()>=PK9.maxActive||R()>PK9.inP)return false;
+  const cand=[];for(const lot of pk9Lots()){if(!nearAnyPlayer(lot.cx,lot.cy,PK9.near))continue;
+    for(const sd of lot.sides){const rx=(sd.tx+.5)*T;for(const c of cars){if(c.driver!=='ai'||!c.ai||c.ai.mode!=='traffic'||c.ai.pull||c.ai.park||c.ai.job||c.ai.scene||c.ai.panic>0||c.everPlayer||c.tow||c.towed)continue;
+        if(c.type==='police'||c.type==='ambulance'||c.type==='tow'||c.type==='bus'||c.type==='taxi'||c.boat)continue;if(Math.abs(c.x-rx)>T*1.4||Math.abs(Math.cos(c.a))>.25)continue;
+        const al=(lot.ay-c.y)*Math.sin(c.a);if(al<45||al>320||Math.hypot(c.vx,c.vy)>170)continue;cand.push({c,lot,sd});}}}
+  if(!cand.length)return false;const k=cand[Math.floor(R()*cand.length)],{c,lot,sd}=k;
+  const free=lot.slots.filter(o=>pk9Free(o.s));if(!free.length)return false;const o=free[Math.floor(R()*free.length)],st=o.s;
+  const fa=o.row<4?-PI/2:PI/2;st.pkRes=c;const old=c.ai;
+  c.ai={mode:'pk',dir:old.dir,L:old.L,cruise:old.cruise,pk:{ph:'in',st,fa,t:0,wait:0,wi:0,spd:Math.min(Math.hypot(c.vx,c.vy),PK9.spdIn+20),dir:old.dir,
+    wp:[[c.x,lot.ay],[sd.inX,lot.ay],[st.x,lot.ay],[st.x,st.y]]}};c.vx=c.vy=c.vf=0;PK9.stats.parkIn++;return true;}
+// ---- a ped walks to a parked lot car and drives it away
+function pk9TryOut(){if(pk9Active()>=PK9.maxActive||R()>PK9.outP)return false;const cand=[];
+  for(const lot of pk9Lots()){if(!nearAnyPlayer(lot.cx,lot.cy,PK9.near))continue;
+    for(const o of lot.slots){const st=o.s;if(st.pkRes)continue;const c=cars.find(k=>Math.abs(k.x-st.x)<5&&Math.abs(k.y-st.y)<5);
+      if(!c||c.driver||c.wreck||c.everPlayer||c.alarmOn||c.towed||c.fire>0||c.hp<c.maxHp*.9||c.gar!=null)continue;cand.push({c,lot,o});}}
+  if(!cand.length)return false;const {c,lot,o}=cand[Math.floor(R()*cand.length)],sd=lot.sides[Math.floor(R()*lot.sides.length)];
+  let p=null,bd=260;for(const q of peds){if(q.dead||q.cop||q.kind&&q.kind!=='ped'||q.gang||q.hostile||q.state!=='wander'||q.mugV||q.pkGo||q.down>0||q.off||q.medic)continue;const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;p=q;}}
+  if(!p){const sx=sd.inX,sy=lot.ay+(R()<.5?-1:1)*T*.5;if(!outOfSightAll(sx,sy,30))return false;p=makePed(sx,sy,false);peds.push(p);}
+  o.s.pkRes=c;p.pkGo={c,st:o.s,lot,sd,row:o.row,t:0};PK9.stats.leave++;return true;}
+function pk9PedGo(p,dt){const G=p.pkGo,c=G.c;G.t+=dt;
+  if(p.dead||p.down>0||p.state==='flee'||p.hostile||G.t>30||!cars.includes(c)||c.driver||c.wreck||Math.abs(c.x-G.st.x)>6||Math.abs(c.y-G.st.y)>6){G.st.pkRes=null;p.pkGo=null;return false;}
+  const sd=G.sd.s*(Math.cos(c.a)<0?1:1),nx=Math.sin(c.a),ny=-Math.cos(c.a),door=[c.x+nx*(c.W/2+5),c.y+ny*(c.W/2+5)];
+  if(walkTo(p,door[0],door[1],38,dt,2.5)){c.doorT=1.1;c.doorSide=1;p._pkIn=true;sfx('door',c.x,c.y);
+    // in the car: back out into the aisle facing the exit side, drive out, join traffic on the near lane
+    const lot=G.lot,s=G.sd,ea=s.s<0?PI:0,nose=Math.sin(c.a)*(lot.ay-c.y)>0;
+    let dir=s.s<0?3:1;if(!s.L.lanes[dir])dir=s.s<0?1:3;const lanes=s.L.lanes[dir]||[];const pos=(s.tx+.5)*T,oo=Math.floor(pos/T)-s.L.i*P;
+    const lo=lanes.length?lanes.reduce((b,v)=>Math.abs(v-oo)<Math.abs(b-oo)?v:b,lanes[0]):oo,lx=lanes.length?laneXY(s.L,lo):pos;
+    c.driver='ai';c.lotCar=false;c.ai={mode:'pk',dir,pk:{ph:nose?'go':'back',st:G.st,t:0,wait:0,wi:0,spd:0,dir,a0:c.a,ea:nose?c.a:ea,bx:c.x,by:lot.ay,bd:Math.max(1,Math.abs(lot.ay-c.y)),
+      wp:[[s.inX,lot.ay],[s.ex+s.s*T*.5,lot.ay],[lx,lot.ay+DY[dir]*30],[lx,lot.ay+DY[dir]*90]]}};G.st.pkRes=null;p.pkGo=null;p._rm=true;return true;}
+  return true;}
+updateCar=hookify('updateCar',updateCar);
+hookWrap('updateCar','v9pk.updateCar',(o=>function(c,dt){const ai=c.ai;if(ai&&ai.pk){
+    if(c.driver!=='ai'||c.wreck||c.fire>0||c.hp<(ai.pk.hp0==null?(ai.pk.hp0=c.hp):ai.pk.hp0)-8||c.towed){pk9Abort(c,'hit');return o(c,dt);}
+    pk9Drive(c,dt);if(c.ai&&c.ai.pk){c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.hb=false;}}
+  return o(c,dt);}));
+hookWrap('updatePed','v9pk.updatePed',(o=>function(p,dt){if(p.pkGo&&pk9PedGo(p,dt))return;return o(p,dt);}));
+hookWrap('updateWorld','v9pk.updateWorld',(o=>function(dt){o(dt);if(state!=='play'||interior||typeof lotSlots==='undefined')return;
+  if(peds.some(p=>p._pkIn))peds=peds.filter(p=>!p._pkIn);
+  PK9.inTm-=dt;if(PK9.inTm<=0)PK9.inTm=pk9TryIn()?rr(PK9.inT[0]+4,PK9.inT[1]+6):rr(PK9.inT[0],PK9.inT[1]);
+  PK9.outTm-=dt;if(PK9.outTm<=0)PK9.outTm=pk9TryOut()?rr(PK9.outT[0]+4,PK9.outT[1]+6):rr(PK9.outT[0],PK9.outT[1]);
+  PK9.seedTm-=dt;if(PK9.seedTm<=0){PK9.seedTm=1.5;pk9TopUp();}}));
+hookWrap('startGame','v9pk.startGame',(o=>function(){const r=o.apply(this,arguments);PK9.lots=null;for(const k in PK9.stats)PK9.stats[k]=0;PK9.inTm=3;PK9.outTm=5;
+  if(typeof lotSlots!=='undefined'){for(const s of lotSlots)s.pkRes=null;try{pk9Prefill();}catch(e){}}return r;}));
+window.__game&&(window.__game.pk9={PK9,lots:pk9Lots,tryIn:pk9TryIn,tryOut:pk9TryOut,active:pk9Active});
+
+// ======================================================================
+//  v9bu (p0k): cops busting an NPC finish the job.  The existing v4e flow
+//  cuffs the mugger and the officer walks him back (escort follows on foot).
+//  Now, at the cruiser: rear door opens, the perp goes in the back (ped
+//  removed, kept on the car as c.perp), the cruiser drives off with no siren
+//  and despawns once no player can see it.
+//  Edge cases: officer shot / released before the car -> the perp is uncuffed
+//  and runs (v4e) ; player takes the cruiser -> the perp pops out and runs;
+//  cruiser wrecked or burning -> the perp gets out (or dies in the blast).
+// ======================================================================
+const BU9={despawnAfter:2.5,stats:{loaded:0,despawned:0,popped:0,freed:0}};
+crewUpdate=hookify('crewUpdate',crewUpdate);
+hookWrap('crewUpdate','v9bu.crewUpdate',(o=>function(p,dt){const esc=p.escort,car=p.unit,had=esc&&peds.includes(esc)&&!esc.dead;const r=o.apply(this,arguments);
+  if(had&&!peds.includes(esc)&&!peds.includes(p)&&car&&cars.includes(car)&&!car.wreck&&car.driver==='cop'){
+    car.perp={ped:esc,t:gtime};car.bust9={t:0};car.doorT=1.1;car.doorSide=-1;car.siren=false;BU9.stats.loaded++;esc.cuffed=true;
+    try{notify('SUSPECT IN CUSTODY','cops',0);}catch(e){}}
+  return r;}));
+function bu9Pop(c,why){const q=c.perp&&c.perp.ped;c.perp=null;if(!q)return null;const nx=Math.sin(c.a),ny=-Math.cos(c.a),sd=why==='stolen'?-1:1;
+  q.x=c.x+nx*sd*(c.W/2+7);q.y=c.y+ny*sd*(c.W/2+7);q.cuffed=false;q.kind='ped';q.mug=null;q.down=0;q.ko=false;q.dead=false;q.hp=Math.max(q.hp||0,20);
+  q.state='flee';q.fx=c.x;q.fy=c.y;q.t=6;if(!peds.includes(q))peds.push(q);BU9.stats.popped++;
+  if(why==='boom'&&c.wreck)killPed(q,false);return q;}
+hookWrap('tryEnter','v9bu.tryEnter',(o=>function(){const r=o.apply(this,arguments);const c=player.inCar;
+  if(c&&c.perp){bu9Pop(c,'stolen');c.bust9=null;msg('THE PERP BAILED OUT OF THE BACK!','#ffb060',2.2);}return r;}));
+hookWrap('updateWorld','v9bu.updateWorld',(o=>function(dt){o(dt);
+  for(let i=cars.length-1;i>=0;i--){const c=cars[i];if(!c.bust9&&!c.perp)continue;
+    if(c.perp&&(c.wreck||c.fire>0||c.driver!=='cop')){bu9Pop(c,c.wreck?'boom':'fire');c.bust9=null;continue;}
+    if(c.bust9){c.bust9.t+=dt;c.siren=false;if(c.bust9.t>BU9.despawnAfter&&c!==player.inCar&&outOfSightAll(c.x,c.y,70)){cars.splice(i,1);BU9.stats.despawned++;}}}}));
+window.__game&&(window.__game.bu9=BU9);
+// readable cue over a cuffed perp being walked to the car (and over a downed car victim)
+hookWrap('drawPed','v9bu.drawPed',(o=>function(p,G){o(p,G);G=G||g;let t=null,c='#9cf';if(p.cuffed&&!p.dead)t='CUFFED';else if(p.carHit==='ko'&&p.down>0&&!p.dead){t='K.O.';c='#ffd040';}
+  if(!t)return;G.save();G.font='bold 9px '+FONT;G.textAlign='center';G.lineWidth=3;G.strokeStyle='rgba(0,0,0,.85)';G.strokeText(t,p.x,p.y-13);G.fillStyle=c;G.fillText(t,p.x,p.y-13);G.restore();}));
+
+// ======================================================================
+//  v9hc (p0k): peds hit by cars.  Outcome by impact speed (px/s, +/- a
+//  seeded jitter): >= CH9.kill dead (old behaviour, cartoon gore kept),
+//  >= CH9.ko knocked out (lies down CH9.koDown s, then gets up and runs),
+//  >= old 55 px/s threshold mildly hurt (stumbles, limps off for a while).
+//  Paramedics: dead or knocked-out car victims near a player get an
+//  ambulance (existing v4e EMS: startMed / medics / ambulance), at most
+//  CH9.maxCalls medical calls at once; the medics load them either way
+//  (no "saved, walks off" roll for car victims), so no bodies stay in the
+//  street.  Others fall back to the usual body cleanup.
+//  Player as driver: a kill keeps the old scoring/heat (killPed byPlayer).
+//  A knock-out is a witnessed 'assault' (stealth system, never "unreported");
+//  a light hit is a 'hitrun' (smaller heat, also needs a witness).
+//  No money/XP for non-lethal hits.
+// ======================================================================
+const CH9={kill:175,ko:112,jit:30,koDown:[16,24],limp:[8,14],limpK:.45,maxCalls:2,callR:700,callT:1.5,callAge:2,
+  heat:{hitrun:20},copHeat:{hitrun:60},stats:{dead:0,ko:0,hurt:0,calls:0,loaded:0},ctx:null,boom:0,tm:1};
+try{ST_CFG.heat.hitrun=CH9.heat.hitrun;ST_CFG.copHeat.hitrun=CH9.copHeat.hitrun;ST_CFG.callK.hitrun=1;ST_CFG.gang.hitrun=-2;}catch(e){}
+hookWrap('explode','v9hc.explode',(o=>function(){CH9.boom++;try{return o.apply(this,arguments);}finally{CH9.boom--;}}));
+hookWrap('updateCar','v9hc.updateCar',(o=>function(c,dt){const prev=CH9.ctx;CH9.ctx={c,sp:Math.hypot(c.vx,c.vy),by:c.driver==='player'||c===player.inCar};try{return o.apply(this,arguments);}finally{CH9.ctx=prev;}}));
+hookWrap('killPed','v9hc.killPed',(o=>function(p,by){const X=CH9.ctx;if(!X||CH9.boom||!p||p.dead||p.carry||!pointInCar(X.c,p.x,p.y,6))return o.apply(this,arguments);
+  if(p.carHit&&gtime-(p.hitT||-9)<1.2)return;// same contact, still under the car
+  const sp=X.sp+(R()-.5)*CH9.jit,c=X.c;p.hitT=gtime;
+  if(sp>=CH9.kill||(p.carHit==='ko'&&sp>=CH9.ko)){const r=o.apply(this,arguments);if(p.dead){p.carHit='dead';CH9.stats.dead++;}return r;}
+  const ux=(p.x-c.x)||1,uy=(p.y-c.y),ul=Math.hypot(ux,uy)||1;try{pushOutOfCarsSingle(c,p,5);}catch(e){}p.x+=ux/ul*5;p.y+=uy/ul*5;
+  for(let i=0;i<(sp>=CH9.ko?4:2);i++)addP(p.x,p.y,rr(-40,40),rr(-40,40),rr(.15,.35),2,'#a01010');sfx('splat',p.x,p.y);
+  p.mugHeld=false;p.hostile=false;
+  if(sp>=CH9.ko){p.carHit='ko';p.hp=Math.max(1,p.hp-18);p.down=rr(CH9.koDown[0],CH9.koDown[1]);p.ko=true;p.inj=true;p.state='wander';CH9.stats.ko++;
+    if(X.by){msg('HIT AND RUN - KNOCKED OUT','#ffd040',1.4);try{stCrime('assault',p.x,p.y,ST_CFG.heat.assault,{victim:p});}catch(e){}}}
+  else{p.carHit='hurt';p.hp=Math.max(1,p.hp-8);p.down=rr(.8,1.4);p.limp=rr(CH9.limp[0],CH9.limp[1]);CH9.stats.hurt++;
+    if(X.by){try{stCrime('hitrun',p.x,p.y,CH9.heat.hitrun,{victim:p});}catch(e){}}}
+  if(X.by&&c===player.inCar)shakeA=Math.max(shakeA,1.2);}));
+hookWrap('updatePed','v9hc.updatePed',(o=>function(p,dt){if(p.dead||!p.carHit)return o(p,dt);
+  if(p.carHit==='ko'){if(p.medBy||p.claimed&&!p.claimed.done&&p.down>0)p.down=Math.max(p.down,1.5);
+    if(p.down>0){const r=o(p,dt);if(!(p.down>0)){p.inj=false;p.carHit=null;p.hostile=false;p.state='flee';p.fx=p.x+rr(-9,9);p.fy=p.y+rr(-9,9);p.t=4;}return r;}
+    p.carHit=null;p.inj=false;return o(p,dt);}
+  if(p.carHit==='hurt'){const wasDown=p.down>0,x0=p.x,y0=p.y;const r=o(p,dt);if(wasDown&&!(p.down>0)){p.hostile=false;p.state='flee';p.fx=p.x+rr(-9,9);p.fy=p.y+rr(-9,9);p.t=5;}
+    if(!(p.down>0)&&p.limp>0){p.limp-=dt;const k=CH9.limpK*(.75+.25*Math.sin(gtime*9+p.x));p.x=x0+(p.x-x0)*k;p.y=y0+(p.y-y0)*k;if(p.limp<=0)p.carHit=null;}return r;}
+  return o(p,dt);}));
+// medics load car victims either way (no revive-and-walk roll)
+hookWrap('crewUpdate','v9hc.crewUpdate',(o=>function(p,dt){const q=p.pat,ch=q&&q.carHit;const r=o.apply(this,arguments);
+  if(ch&&q&&!p.carry&&p.pat!==q&&peds.includes(q)&&!q.dead&&q.state==='flee'&&q.medBy===null){p.carry=q;q.medBy=p;p.task='return';q.down=999;q.ko=true;q.state='wander';q.inj=false;notify('PARAMEDICS ARE TAKING THE VICTIM IN','news',0);}
+  if(ch&&p.carry===q&&!q._ch9){q._ch9=1;CH9.stats.loaded++;}return r;}));
+function ch9Tick(dt){CH9.tm-=dt;if(CH9.tm>0)return;CH9.tm=CH9.callT;if(typeof EV==='undefined'||EV.off||state!=='play'||interior)return;
+  const act=EV.jobs.filter(j=>j.kind==='med'&&!j.done).length;if(act>=CH9.maxCalls)return;
+  const vs=peds.filter(p=>p.carHit&&!p.claimed&&!p.medBy&&(p.dead?(p.deadT>CH9.callAge&&p.deadT<70):(p.carHit==='ko'&&p.down>0&&gtime-(p.hitT||0)>CH9.callAge))&&nearAnyPlayer(p.x,p.y,CH9.callR));
+  if(!vs.length)return;const p0=vs[0],grp=vs.filter(p=>Math.hypot(p.x-p0.x,p.y-p0.y)<140).slice(0,3);if(startMed(grp)){CH9.stats.calls++;EV.lastMed=gtime;}}
+hookWrap('updateWorld','v9hc.updateWorld',(o=>function(dt){o(dt);ch9Tick(dt);}));
+hookWrap('startGame','v9hc.startGame',(o=>function(){for(const k in CH9.stats)CH9.stats[k]=0;CH9.tm=1;return o.apply(this,arguments);}));
+window.__game&&(window.__game.ch9=CH9);
+
 </script></body></html>
