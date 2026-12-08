@@ -272,11 +272,8 @@ function manage(){manageExtras();const vr=Math.hypot(LW,LH)/2/S,r0=vr+30,r1=r0+3
   if(npk<7)spawnPickup(r0,r1+500);
   if(ndead>30){const i=peds.findIndex(p=>p.dead);if(i>=0)peds.splice(i,1);}
   if(state==='play'&&stars>0){policeT-=.2;if(policeT<=0&&nchase<MAXCOPS[stars]){spawnChase(r0,r0+260);policeT=Math.max(.8,3.6-stars*.5);}}}
-function updateWorld(dt){
-  for(const c of cars)updateCar(c,dt);
-  for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)carCar(cars[i],cars[j]);
-  for(const p of peds)updatePed(p,dt);
-  for(let i=bullets.length-1;i>=0;i--){const bl=bullets[i],ox=bl.x,oy=bl.y;bl.x+=bl.vx*dt;bl.y+=bl.vy*dt;bl.life-=dt;let dead=bl.life<=0;LVC=bl.lvl|0;
+// p1a: one bullet's step, hookable so MP can run it in its owner's context
+function stepBullet(i,dt){const bl=bullets[i],ox=bl.x,oy=bl.y;bl.x+=bl.vx*dt;bl.y+=bl.vy*dt;bl.life-=dt;let dead=bl.life<=0;LVC=bl.lvl|0;
     if(!dead&&(tileW(bl.x,bl.y)===BLD||tileW((bl.x+ox)/2,(bl.y+oy)/2)===BLD)){dead=true;for(let k=0;k<4;k++)addP(ox,oy,rr(-60,60),rr(-60,60),.2,1.5,'#ffd070');}
     if(!dead)for(const c of cars){if(c===bl.ignore||c.wreck||(c.lvl|0)!==LVC)continue;if(Math.abs(c.x-bl.x)>24||Math.abs(c.y-bl.y)>24)continue;if(pointInCar(c,bl.x,bl.y,1)){
       bulletHitCar(c,bl);dead=true;for(let k=0;k<3;k++)addP(bl.x,bl.y,rr(-50,50),rr(-50,50),.2,1.5,'#ffe080');
@@ -285,7 +282,12 @@ function updateWorld(dt){
       if(bl.owner==='cop'&&p.cop)continue;if(bl.owner==='thug'&&(p.kind==='thug'||p.kind==='target'))continue;p.hp-=bl.dmg;dead=true;for(let k=0;k<4;k++)addP(p.x,p.y,bl.vx*.05+rr(-30,30),bl.vy*.05+rr(-30,30),.3,2,'#b01010');
       if(p.hp<=0)killPed(p,bl.owner==='player');else if(bl.owner==='player'&&(sevShot(p),!p.cop)&&(p.kind==='thug'||p.kind==='target'||(p.brave&&p.gun))){p.hostile=true;p.hostT=12;}else if(!p.cop){p.state='flee';p.fx=ox;p.fy=oy;p.t=5;}else if(bl.owner==='player')addHeat(30);break;}}
     if(!dead&&bl.owner!=='player'&&player.active&&!player.inCar&&(player.lvl|0)===LVC&&segCircle(ox,oy,bl.x,bl.y,player.x,player.y,5)){hurtPlayer(bl.dmg);player.hurtT=.25;dead=true;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');}
-    if(dead)bullets.splice(i,1);}LVC=0;
+    if(dead)bullets.splice(i,1);}
+function updateWorld(dt){
+  for(const c of cars)updateCar(c,dt);
+  for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)carCar(cars[i],cars[j]);
+  for(const p of peds)updatePed(p,dt);
+  for(let i=bullets.length-1;i>=0;i--)stepBullet(i,dt);LVC=0;
   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=dt;if(p.life<=0){parts.splice(i,1);continue;}p.x+=p.vx*dt;p.y+=p.vy*dt;const k=Math.exp(-3*dt);p.vx*=k;p.vy*=k;p.size+=p.grow*dt;}
   for(let i=explosions.length-1;i>=0;i--){explosions[i].t+=dt;if(explosions[i].t>.6)explosions.splice(i,1);}
   for(const k of pickups)k.t+=dt;
@@ -7449,7 +7451,7 @@ function plBody(p){return(p&&p.inCar)||p;}
 function plAlive(p){return !!(p&&p.active!==false&&!p.dead);}
 function forPlayers(fn){for(const p of players)if(plAlive(p))fn(p);}
 function nearestPlayer(x,y){let b=localPlayer,bd=1e15;for(const p of players){if(!plAlive(p))continue;const t=plBody(p),d=Math.hypot(t.x-x,t.y-y);if(d<bd){bd=d;b=p;}}return b;}
-function plChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?eidGet(ai.tgtEid):null;
+function plChaseTarget(c){if(players.length>1&&typeof mpChaseTarget==='function')return mpChaseTarget(c);const ai=c&&c.ai;let p=ai&&ai.tgtEid?eidGet(ai.tgtEid):null;
   if(!plAlive(p))p=nearestPlayer(c?c.x:(typeof focus!=='undefined'?focus.x:0),c?c.y:(typeof focus!=='undefined'?focus.y:0));
   if(ai&&p)ai.tgtEid=p.eid;return p;}
 function eidSetRef(o,key,ent){if(!ent){o[key]=null;o[key+'Eid']=0;return null;}
@@ -8020,5 +8022,135 @@ function ch9Tick(dt){CH9.tm-=dt;if(CH9.tm>0)return;CH9.tm=CH9.callT;if(typeof EV
   if(!vs.length)return;const p0=vs[0],grp=vs.filter(p=>Math.hypot(p.x-p0.x,p.y-p0.y)<140).slice(0,3);if(startMed(grp)){CH9.stats.calls++;EV.lastMed=gtime;}}
 hookWrap('updateWorld','v9hc.updateWorld',(o=>function(dt){o(dt);ch9Tick(dt);}));
 hookWrap('startGame','v9hc.startGame',(o=>function(){for(const k in CH9.stats)CH9.stats[k]=0;CH9.tm=1;return o.apply(this,arguments);}));
+
+// v9mp (p1a / MP phase 1): per-player foundation, no networking.
+//   Single player never enters any of this: every hook below falls straight
+//   through to o() unless MP.on (set only by the ?p2=1 debug flag for now).
+//   Design: an "actor window". The world code still talks to `player` and the
+//   wanted globals; to run code for another player we swap that player's data
+//   into the `player` object (and its heat/stars/lastSeen/xp/stats/... into the
+//   globals), run, and swap back. Each player keeps its own money, XP, weapons,
+//   wanted level and death/busted state. Cops chase the nearest WANTED player;
+//   the cop total is MAXCOPS of the highest wanted level (split, not added).
+//   Pause / phone / menus are local overlays in MP: the world keeps running.
+//   Nothing here assumes a local player exists (a headless host may have none).
+stepBullet=hookify('stepBullet',stepBullet);
+const MP={on:false,mode:'sp',ff:false,act:null,max:4,prev:{},keys:{
+    up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',fire:'Period',enter:'Slash',weap:'Comma',sprint:'ShiftRight'},
+  stats:{win:0,p2kills:0,p2deaths:0,p2busts:0},err:''};
+(function(){try{const q=new URLSearchParams(location.search);if(q.get('p2')==='1'){MP.on=true;MP.mode=q.get('pvp')==='1'?'pvp':'coop';MP.ff=MP.mode==='pvp';}}catch(e){}})();
+// ---- helpers usable by the rest of the game ----
+function mpOthers(){const r=[];for(const q of players)if(q&&q!==player)r.push(q);return r;}
+function plStars(o){return o&&o.mpG?o.mpG.stars:stars;}          // wanted level of a player object (outside or inside a window)
+function plWanted(o){return plStars(o)>0;}
+function mpByEid(id){if(!id)return null;for(const q of players)if(q&&q.eid===id)return q;return null;}
+function mpIsLocal(o){return !!o&&o===player&&!MP.act;}
+// cops: keep their current target if it is still alive and wanted, else the nearest wanted player, else nearest
+function mpChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?mpByEid(ai.tgtEid):null;if(p&&plAlive(p)&&plWanted(p))return p;
+  const x=c?c.x:focus.x,y=c?c.y:focus.y;let b=null,bd=1e15,n=null,nd=1e15;
+  for(const q of players){if(!plAlive(q))continue;const t=plBody(q),d=Math.hypot(t.x-x,t.y-y);if(plWanted(q)&&d<bd){bd=d;b=q;}if(d<nd){nd=d;n=q;}}
+  return b||n||localPlayer;}
+// ---- the actor window ----
+function mpGetG(){const pr={};for(const k in prompts)pr[k]=prompts[k];
+  return{heat,stars,lastSeen,xp,skillPts,buffs,state,deadT,deadMsg,stats:Object.assign({},stats),prompts:pr};}
+function mpSetG(o){heat=o.heat;stars=o.stars;lastSeen=o.lastSeen;xp=o.xp;skillPts=o.skillPts;buffs=o.buffs;state=o.state;deadT=o.deadT;deadMsg=o.deadMsg;
+  Object.assign(stats,o.stats);for(const k in prompts)prompts[k]=null;Object.assign(prompts,o.prompts);}
+function mpSwapFields(a,b){const ta=Object.assign({},a),tb=Object.assign({},b);
+  for(const k in ta)if(!(k in tb))delete a[k];Object.assign(a,tb);for(const k in tb)if(!(k in ta))delete b[k];Object.assign(b,ta);}
+function mpMapFix(){for(const q of players)if(q&&q.eid)EID.map.set(q.eid,q);}
+function mpPlayerKeys(){const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
+  keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
+// run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
+function mpRun(q,fn,input){if(!q||q===player||MP.act)return fn();
+  const fx=focus.x,fy=focus.y,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
+  mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;mpMapFix();
+  MP.act=q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
+  try{return fn();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);console.error(e);}
+  finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=null;
+    focus.x=fx;focus.y=fy;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
+    if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
+// ---- debug second local player ----
+function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;const q={};
+  for(const k in player){const v=player[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local')continue;
+    try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
+  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),shirt:'#2a8cff',pants:'#203050',mpName:'P2',mpCol:'#4fb4ff'});
+  const s=ringTile(30,90,t=>t===SIDE)||{x:player.x+24,y:player.y};q.x=s.x;q.y=s.y;
+  q.mpG={heat:0,stars:0,lastSeen:99,xp:0,skillPts:0,buffs:{regen:0,dmg:0,stam:0},state:'play',deadT:0,deadMsg:'',stats:{hp:0,stam:0,melee:0,drive:0,aim:0},prompts:{E:null,R:null}};
+  player.mpName='P1';player.mpCol='#ffe040';eidAlloc(q);players.push(q);
+  // P2 owns the arrow keys + right shift; take them off P1 for this session only (not saved)
+  try{for(const id of ['up','down','left','right','sprint'])KB.b[id]=KB.b[id].map(c=>c&&(/^Arrow/.test(c)||c==='ShiftRight')?null:c);kbRebuild();}catch(e){}
+  try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
+  return q;}
+addEventListener('keydown',e=>{if(!MP.on||players.length<2||state!=='play')return;const K=MP.keys;if(e.code===K.enter||e.code===K.weap||e.code===K.fire)e.preventDefault();},true);
+hookWrap('startGame','v9mp.startGame',(o=>function(){const r=o.apply(this,arguments);if(MP.on)try{mpAddP2();}catch(e){MP.err=String(e);}return r;}));
+// one tick for a non-local player: input, death timer, wanted
+function mpTickOther(q,dt){mpRun(q,()=>{const P=KB.phys,K=MP.keys;
+  if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();return;}
+  if(state!=='play'||!player.active)return;
+  const ed=!!P[K.enter],wp=!!P[K.weap];
+  if(ed&&!MP.prev.enter){if(player.inCar)exitCar();else tryEnter();}
+  if(wp&&!MP.prev.weap){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}
+  MP.prev.enter=ed;MP.prev.weap=wp;
+  updatePlayer(dt);updateWanted(dt);},true);}
+function mpRespawnActor(){const s=ringTile(60,220,t=>t===SIDE)||{x:player.x,y:player.y};
+  Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
+  state='play';msg(deadMsg==='WASTED'?'BACK IN THE GAME':'RELEASED ON BAIL','#fff',3);}
+// death / busted for a non-local actor: its own state only (no menus, mission, save, or global resets)
+hookWrap('wasted','v9mp.wasted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
+  state='dead';deadT=3.5;deadMsg='WASTED';MP.stats.p2deaths++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
+  const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0});peds.push(c);killPed(c,false);
+  player.money=0;player.inv=[];player.pick=null;player.active=false;msg('WASTED','#f66',3);sfx('hurt');}));
+hookWrap('busted','v9mp.busted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
+  state='dead';deadT=3.5;deadMsg='BUSTED';MP.stats.p2busts++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
+  player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;
+  player.inv=[];player.pick=null;player.active=false;msg('BUSTED'+(fine>0?'  FINE -$'+fine:''),'#f88',3);}));
+hookWrap('killPed','v9mp.killPed',(o=>function(p,by){if(MP.act&&by&&p&&!p.dead)MP.stats.p2kills++;return o.apply(this,arguments);}));
+hookWrap('saveGame','v9mp.saveGame',(o=>function(){if(MP.act)return;return o.apply(this,arguments);}));
+hookWrap('notify','v9mp.notify',(o=>function(text){if(MP.act&&MP.act.mpG!==undefined){const a=[...arguments];a[0]=(player.mpName||'P2')+': '+text;return o.apply(this,a);}return o.apply(this,arguments);}));
+// main loop: world runs through local overlays in MP; other players tick after the local one
+hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||players.length<2)return o.apply(this,arguments);
+  if(state==='title'||state==='over'||fade||interior)return o.apply(this,arguments);
+  const ph=phone.open,mn=menu,ps=state==='pause';let r;
+  if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;phone.open=false;menu=null;if(ps)state='play';
+    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead')menu=mn;if(ps&&state==='play')state='pause';}}
+  else r=o.apply(this,arguments);
+  if(!interior&&!fade)for(const q of mpOthers())mpTickOther(q,dt);
+  return r;}));
+// entities that belong to (or are chasing) another player run in that player's window
+function mpOwnerOfCar(c){for(const q of mpOthers())if(q.inCar===c)return q;
+  if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
+hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+  const q=mpOwnerOfCar(c);if(!q)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a),q.inCar===c);}));
+hookWrap('updatePed','v9mp.updatePed',(o=>function(p,dt){if(!MP.on||MP.act||players.length<2||!p.cop)return o.apply(this,arguments);
+  const q=mpChaseTarget(p);if(!q||q===player)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a));}));
+// bullets: stamp the shooter's eid; run a player's bullets in its window; let enemy bullets hit other players
+hookWrap('fire','v9mp.fire',(o=>function(x,y,a,wi,owner){const n=bullets.length,r=o.apply(this,arguments);
+  if(MP.on&&owner==='player')for(let i=n;i<bullets.length;i++)if(!bullets[i].oe)bullets[i].oe=player.eid;return r;}));
+function mpBulletHits(bl,q,dt){if(!q||!q.active||q.inCar||(q.lvl|0)!==(bl.lvl|0))return false;if(q.mpG&&q.mpG.state!=='play')return false;
+  return segCircle(bl.x,bl.y,bl.x+bl.vx*dt,bl.y+bl.vy*dt,q.x,q.y,5)&&tileW(bl.x+bl.vx*dt,bl.y+bl.vy*dt)!==BLD;}
+hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+  const bl=bullets[i];if(!bl)return;const own=bl.owner==='player'?(mpByEid(bl.oe)||player):null;
+  for(const q of players){if(q===own)continue;if(q===player&&!own)continue;// enemy bullets vs the local player: core code does it
+    if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
+    const dmg=bl.dmg;bullets.splice(i,1);mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
+  const a=arguments;if(own&&own!==player)return mpRun(own,()=>o.apply(this,a));return o.apply(this,a);}));
+// cop totals: MAXCOPS of the highest wanted level among players (split by mpChaseTarget, never added)
+hookWrap('manage','v9mp.manage',(o=>function(){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+  let mx=stars;for(const q of mpOthers())if(plAlive(q))mx=Math.max(mx,plStars(q));if(mx<=stars)return o.apply(this,arguments);
+  const s0=stars,h0=heat;stars=mx;heat=Math.max(heat,STAR[mx]);try{return o.apply(this,arguments);}finally{stars=s0;heat=h0;}}));
+// ---- drawing: other players on foot, plus big readable name + stars labels ----
+hookWrap('drawWorldOverlays','v9mp.drawWorldOverlays',(o=>function(){const r=o.apply(this,arguments);if(!MP.on||players.length<2||interior)return r;
+  for(const q of mpOthers()){if(!q.active||q.inCar)continue;try{drawPed(q);g.strokeStyle=q.mpCol||'#4fb4ff';g.lineWidth=1.5;g.beginPath();g.arc(q.x,q.y,8,0,TAU);g.stroke();}catch(e){}}return r;}));
+function mpLabel(q,txt,col){const b=plBody(q),s=w2s(b.x,b.y-(q.inCar?22:14)),f=Math.round(20*U);
+  ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(txt,s[0],s[1]);ctx.fillStyle=col;ctx.fillText(txt,s[0],s[1]);}
+function mpStarTxt(n){return n>0?'\u2605'.repeat(n):'no stars';}
+// HUD: a name + stars label over every player, and a P2 status line under the stars (top right)
+hookWrap('drawHUD','v9mp.drawHUD',(o=>function(){const r=o.apply(this,arguments);if(!MP.on||players.length<2||state==='title'||interior)return r;
+  ctx.save();try{for(const q of players){const dead=q.mpG?q.mpG.state==='dead':state==='dead';if(!q.active&&!dead)continue;
+      mpLabel(q,(q.mpName||'P?')+' '+(dead?(q.mpG?q.mpG.deadMsg:deadMsg):mpStarTxt(plStars(q))),q.mpCol||'#fff');}
+    const q=mpOthers()[0];if(q){const G=q.mpG||{},f=Math.round(22*U),x=W-14*U,y=46*U;
+      const t='P2  '+mpStarTxt(G.stars|0)+'   $'+(q.money|0)+'   HP '+Math.max(0,Math.round(q.hp||0))+(G.state==='dead'?'   '+G.deadMsg:'');
+      ctx.font='bold '+f+'px sans-serif';ctx.textAlign='right';ctx.textBaseline='top';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(t,x,y);ctx.fillStyle=q.mpCol||'#4fb4ff';ctx.fillText(t,x,y);}
+  }catch(e){MP.err=String(e);}ctx.restore();return r;}));
 
 </script></body></html>
