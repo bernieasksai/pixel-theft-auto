@@ -818,7 +818,7 @@ function buildRoom(o){if(o.type==='house'||o.type==='apt')return buildRoom3(o);c
     r.spots.push({x:130,y:62,r:20,key:'E',label:'Hire an escort ($150)',act:buy(150,()=>startFade('A LITTLE LATER...',()=>{buffs.regen=Math.max(buffs.regen,60);buffs.stam=Math.max(buffs.stam,60);player.hp=Math.min(hpCap(),player.hp+40);gainXP(4);msg('FEELING GOOD!  REGEN + ENERGY 60s','#ff9ad8',2.5);},1.3))});
     r.deco.push({kind:'neon',x:100,c:'#ff40d0',text:o.name},{kind:'neon',x:290,c:'#40e0ff',text:'GIRLS'});}
   r.door={x:r.w/2,y:r.h-4};r.spots.push({x:r.w/2,y:r.h-12,r:18,key:'E',label:'Exit to the street',act:exitInterior});return r;}
-function enterInterior(o){startFade('',()=>{interior=buildRoom(o);interior.ret={x:o.spot.x,y:o.spot.y};player.x=interior.door.x;player.y=interior.door.y-22;player.a=-PI/2;bullets.length=0;
+function enterInterior(o){startFade('',()=>{interior=buildRoom(o);interior.ret={x:o.spot.x,y:o.spot.y};player.x=interior.door.x;player.y=interior.door.y-22;player.a=-PI/2;if(players.length<2)bullets.length=0;
   msg(o.name,POI_DEF[o.type].col,1.6);},.15);}
 function exitInterior(){const r=interior;if(!r)return;startFade('',()=>{if(r.rob)finishRobbery(r,true);if(r.type==='house')leaveHouse(r);player.x=r.ret.x;player.y=r.ret.y;cam.x=player.x;cam.y=player.y;interior=null;},.15);}
 function startRobbery(r){const o=r.poi,big=o.type==='bank';
@@ -5926,7 +5926,7 @@ hookWrap('layoutTouch','v6x.layoutTouch',(o=>function(){const out=o();const p=pl
 // ---------------------------------------------------------------- per-frame
 function stTick(dt){if(state!=='play')return;const p=player;if(p.inCar&&ST.crouch)ST.crouch=false;if(p.inCar&&prompts&&prompts.E&&/Picking the/.test(prompts.E.label||''))prompts.E=null;ST.noise=Math.max(0,ST.noise-dt*.9);if(ST.showT>0)ST.showT-=dt;if(ST.pop){ST.pop.t-=dt;if(ST.pop.t<=0)ST.pop=null;}
   if(!p.inCar&&p.active&&!ST.crouch&&(keys.ShiftLeft||keys.ShiftRight)&&Math.hypot(p.vx||0,p.vy||0)>120)stMakeNoise(.35*stNoiseMul());
-  for(const b of bullets)if(!b._st&&b.owner==='player'){b._st=1;stMakeNoise(1);}
+  for(const b of bullets)if(!b._st&&b.owner==='player'&&(!b.oe||b.oe===player.eid)){b._st=1;stMakeNoise(1);}
   const c=p.inCar;if(c){if(ST.lastHp!=null&&ST.lastCar===c&&ST.lastHp-c.hp>3)stMakeNoise(.8);ST.lastHp=c.hp;ST.lastCar=c;}else ST.lastCar=null;
   for(const k of cars)if(k.alarmOn&&k.alarmOn.cause==='player'&&Math.hypot(k.x-(c||p).x,k.y-(c||p).y)<200){stMakeNoise(.9);break;}
   ST.lightT-=dt;if(ST.lightT<=0){ST.lightT=.1;ST.light=stLight((c||p).x,(c||p).y);}ST.vis=ST.light*(ST.crouch&&!c?ST_CFG.crouchVis:1);
@@ -6174,8 +6174,8 @@ const W9={susDecay:.25,delay:[4,8],spawnR:[480,800],patrolR:900,arriveR:260,sear
 function w9Crew(){// crews that were culled or died no longer hold a unit slot; an abandoned car drives on
   for(const c of cars){if(!c.deployed||c.wreck||c.driver)continue;const n=peds.filter(p=>p.w8car===c&&!p.dead&&!p.w8gone).length;
     if(n!==(c.w8crew|0)){W9.stats.staleCrew++;c.w8crew=n;}if(n===0&&c.type==='police'&&c.ai)w8Reboard(c);}}
-function w9Responding(){for(const c of cars)if(c.type==='police'&&c.driver==='cop'&&!c.wreck&&c.ai&&c.ai.mode==='chase')return c;
-  for(const p of peds)if(p.cop&&!p.dead&&!p.off&&!p.w8back&&!p.w8gone&&p.w8car)return p.w8car;return null;}
+function w9Responding(){const mp=players.length>1;for(const c of cars)if(c.type==='police'&&c.driver==='cop'&&!c.wreck&&c.ai&&c.ai.mode==='chase'&&(!mp||plChaseTarget(c)===player))return c;
+  for(const p of peds)if(p.cop&&!p.dead&&!p.off&&!p.w8back&&!p.w8gone&&p.w8car&&(!mp||plChaseTarget(p)===player))return p.w8car;return null;}
 function w9Dispatch(){const tg=plBody(nearestPlayer(focus.x,focus.y));let c=null,best=W9.patrolR;
   for(const k of cars){if(k.type!=='police'||k.driver!=='cop'||k.wreck||k.deployed||!k.ai||k.ai.mode==='chase'||k.ai.job)continue;const d=Math.hypot(k.x-tg.x,k.y-tg.y);if(d<best){best=d;c=k;}}
   if(c){c.ai.mode='chase';c.ai.stuck=0;c.ai.rev=0;c.ai.navT=0;W9.stats.patrol++;}
@@ -7448,7 +7448,7 @@ let localPlayer=typeof player!=='undefined'?player:null;
 if(localPlayer){localPlayer.local=true;eidAlloc(localPlayer);}
 
 function plBody(p){return(p&&p.inCar)||p;}
-function plAlive(p){return !!(p&&p.active!==false&&!p.dead);}
+function plAlive(p){return !!(p&&p.active!==false&&!p.dead)&&!(players.length>1&&typeof plInsideOf==='function'&&plInsideOf(p));}// MP: a player inside an interior isn't in the outdoor world
 function forPlayers(fn){for(const p of players)if(plAlive(p))fn(p);}
 function nearestPlayer(x,y){let b=localPlayer,bd=1e15;for(const p of players){if(!plAlive(p))continue;const t=plBody(p),d=Math.hypot(t.x-x,t.y-y);if(d<bd){bd=d;b=p;}}return b;}
 function plChaseTarget(c){if(players.length>1&&typeof mpChaseTarget==='function')return mpChaseTarget(c);const ai=c&&c.ai;let p=ai&&ai.tgtEid?eidGet(ai.tgtEid):null;
@@ -8036,7 +8036,7 @@ hookWrap('startGame','v9hc.startGame',(o=>function(){for(const k in CH9.stats)CH
 //   Nothing here assumes a local player exists (a headless host may have none).
 stepBullet=hookify('stepBullet',stepBullet);
 const MP={on:false,mode:'sp',ff:false,act:null,max:4,prev:{},keys:{
-    up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',fire:'Period',enter:'Slash',weap:'Comma',sprint:'ShiftRight'},
+    up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',fire:'Period',enter:'Slash',weap:'Comma',sprint:'ShiftRight',rob:'Quote',view:'Backslash'},view:0,
   stats:{win:0,p2kills:0,p2deaths:0,p2busts:0},err:''};
 (function(){try{const q=new URLSearchParams(location.search);if(q.get('p2')==='1'){MP.on=true;MP.mode=q.get('pvp')==='1'?'pvp':'coop';MP.ff=MP.mode==='pvp';}}catch(e){}})();
 // ---- helpers usable by the rest of the game ----
@@ -8051,10 +8051,19 @@ function mpChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?mpByEid(ai.tgtEid
   for(const q of players){if(!plAlive(q))continue;const t=plBody(q),d=Math.hypot(t.x-x,t.y-y);if(plWanted(q)&&d<bd){bd=d;b=q;}if(d<nd){nd=d;n=q;}}
   return b||n||localPlayer;}
 // ---- the actor window ----
-function mpGetG(){const pr={};for(const k in prompts)pr[k]=prompts[k];
-  return{heat,stars,lastSeen,xp,skillPts,buffs,state,deadT,deadMsg,stats:Object.assign({},stats),prompts:pr};}
-function mpSetG(o){heat=o.heat;stars=o.stars;lastSeen=o.lastSeen;xp=o.xp;skillPts=o.skillPts;buffs=o.buffs;state=o.state;deadT=o.deadT;deadMsg=o.deadMsg;
-  Object.assign(stats,o.stats);for(const k in prompts)prompts[k]=null;Object.assign(prompts,o.prompts);}
+// per-player slices of the stealth (ST), 911 queue (AL), dispatcher (W9.st) and CR9 state
+const MP_ST=['ctx','noise','light','vis','crouch','calls','pop','showT','task','lastEject','lightT','lastHp','lastCar','picked','spotT','spotKind'];
+const MP_AL=['pq','gate','near','defer','deferLbl'];
+function mpGetG(){const pr={};for(const k in prompts)pr[k]=prompts[k];const st={},al={};for(const k of MP_ST)st[k]=ST[k];for(const k of MP_AL)al[k]=AL[k];
+  return{heat,stars,lastSeen,xp,skillPts,buffs,state,deadT,deadMsg,interior,stats:Object.assign({},stats),prompts:pr,st,al,w9:W9.st,crp:CR9pend,crq:CR9post};}
+function mpSetG(o){heat=o.heat;stars=o.stars;lastSeen=o.lastSeen;xp=o.xp;skillPts=o.skillPts;buffs=o.buffs;state=o.state;deadT=o.deadT;deadMsg=o.deadMsg;interior=o.interior||null;
+  Object.assign(stats,o.stats);for(const k in prompts)prompts[k]=null;Object.assign(prompts,o.prompts);
+  for(const k of MP_ST)ST[k]=o.st[k];for(const k of MP_AL)AL[k]=o.al[k];W9.st=o.w9;CR9pend=o.crp;CR9post=o.crq;}
+function mpFreshG(){return{heat:0,stars:0,lastSeen:99,xp:0,skillPts:0,buffs:{regen:0,dmg:0,stam:0},state:'play',deadT:0,deadMsg:'',interior:null,
+  stats:{hp:0,stam:0,melee:0,drive:0,aim:0},prompts:{E:null,R:null},
+  st:{ctx:null,noise:0,light:1,vis:1,crouch:false,calls:[],pop:null,showT:0,task:null,lastEject:null,lightT:0,lastHp:null,lastCar:null,picked:null,spotT:0,spotKind:null},
+  al:{pq:[],gate:null,near:null,defer:false,deferLbl:null},w9:{phase:'none',t:0,unit:null,due:0,ep:0},crp:null,crq:[]};}
+function plInsideOf(o){return o&&o.mpG?o.mpG.interior||null:(o===player?interior:null);}
 function mpSwapFields(a,b){const ta=Object.assign({},a),tb=Object.assign({},b);
   for(const k in ta)if(!(k in tb))delete a[k];Object.assign(a,tb);for(const k in tb)if(!(k in ta))delete b[k];Object.assign(b,ta);}
 function mpMapFix(){for(const q of players)if(q&&q.eid)EID.map.set(q.eid,q);}
@@ -8062,12 +8071,12 @@ function mpPlayerKeys(){const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=fa
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
 // run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
 function mpRun(q,fn,input){if(!q||q===player||MP.act)return fn();
-  const fx=focus.x,fy=focus.y,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
+  const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
   mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;mpMapFix();
-  MP.act=q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
+  MP.act=q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
   try{return fn();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);console.error(e);}
   finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=null;
-    focus.x=fx;focus.y=fy;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
+    focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
 // ---- debug second local player ----
 function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;const q={};
@@ -8075,30 +8084,43 @@ function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;c
     try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
   Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),shirt:'#2a8cff',pants:'#203050',mpName:'P2',mpCol:'#4fb4ff'});
   const s=ringTile(30,90,t=>t===SIDE)||{x:player.x+24,y:player.y};q.x=s.x;q.y=s.y;
-  q.mpG={heat:0,stars:0,lastSeen:99,xp:0,skillPts:0,buffs:{regen:0,dmg:0,stam:0},state:'play',deadT:0,deadMsg:'',stats:{hp:0,stam:0,melee:0,drive:0,aim:0},prompts:{E:null,R:null}};
+  q.mpG=mpFreshG();
   player.mpName='P1';player.mpCol='#ffe040';eidAlloc(q);players.push(q);
   // P2 owns the arrow keys + right shift; take them off P1 for this session only (not saved)
   try{for(const id of ['up','down','left','right','sprint'])KB.b[id]=KB.b[id].map(c=>c&&(/^Arrow/.test(c)||c==='ShiftRight')?null:c);kbRebuild();}catch(e){}
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   return q;}
-addEventListener('keydown',e=>{if(!MP.on||players.length<2||state!=='play')return;const K=MP.keys;if(e.code===K.enter||e.code===K.weap||e.code===K.fire)e.preventDefault();},true);
+addEventListener('keydown',e=>{if(!MP.on||players.length<2||state!=='play')return;const K=MP.keys;if(e.code===K.enter||e.code===K.weap||e.code===K.fire||e.code===K.rob||e.code===K.view)e.preventDefault();if(e.code===K.view&&!e.repeat)MP.view=MP.view?0:1;},true);
 hookWrap('startGame','v9mp.startGame',(o=>function(){const r=o.apply(this,arguments);if(MP.on)try{mpAddP2();}catch(e){MP.err=String(e);}return r;}));
-// one tick for a non-local player: input, death timer, wanted
-function mpTickOther(q,dt){mpRun(q,()=>{const P=KB.phys,K=MP.keys;
-  if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();return;}
-  if(state!=='play'||!player.active)return;
-  const ed=!!P[K.enter],wp=!!P[K.weap];
-  if(ed&&!MP.prev.enter){if(player.inCar)exitCar();else tryEnter();}
-  if(wp&&!MP.prev.weap){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}
-  MP.prev.enter=ed;MP.prev.weap=wp;
-  updatePlayer(dt);updateWanted(dt);},true);}
+// tag peds a player provoked (shot at / punched near) so their hostile/flee AI runs against that player
+function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.cop&&Math.abs(p.x-x)<60&&Math.abs(p.y-y)<60)near.push([p,!!p.hostile,p.state]);
+  const r=fn();for(const [p,h,st] of near)if((p.hostile&&!h)||(p.state==='flee'&&st!=='flee')||p.dead)p.mpTgt=eid;return r;}
+// one tick for a non-local player: input, interior, death timer, wanted, stealth calls, dispatcher, 911 queue.
+// drive=true: nobody local is outdoors, so this player's window also steps the outdoor world.
+function mpTickOther(q,dt,drive){mpRun(q,()=>{const P=KB.phys,K=MP.keys,h0=heat;
+  const ed=!!P[K.enter]&&!MP.prev.enter,wp=!!P[K.weap]&&!MP.prev.weap,rb=!!P[K.rob]&&!MP.prev.rob;MP.prev.enter=!!P[K.enter];MP.prev.weap=!!P[K.weap];MP.prev.rob=!!P[K.rob];
+  if(interior){if(state==='play'){if(ed||rb){computePrompts();const k=ed?'E':'R';const a=prompts[k];if(a&&a.act)a.act();}
+      if(interior){updateInterior(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}}
+    else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;mpRespawnActor();}}}
+  else if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();}
+  else if(state==='play'&&player.active){
+    if(ed){if(player.inCar)exitCar();else{const a=prompts.E;if(a&&a.act)a.act();else tryEnter();}}
+    else if(rb){const a=prompts.R;if(a&&a.act)a.act();}
+    if(wp){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}
+    if(!interior)mpTagNear(player.x,player.y,player.eid,()=>updatePlayer(dt));}
+  if(drive){updateWorld(dt);updateCams(dt);updateV3(dt);}
+  if(!interior)updateWanted(dt);
+  try{stTick(dt);}catch(e){console.error(e);}try{w9Tick(dt,h0);}catch(e){console.error(e);}
+  if(!drive&&typeof V4READY!=='undefined'&&V4READY)try{alTickPlayer(dt);}catch(e){console.error(e);}},true);}
 function mpRespawnActor(){const s=ringTile(60,220,t=>t===SIDE)||{x:player.x,y:player.y};
   Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
+  interior=null;ST.calls=[];ST.task=null;AL.pq=[];AL.gate=null;W9.st={phase:'none',t:0,unit:null,due:0,ep:0};
+  for(const c of cars)if(c.ai&&c.ai.mode==='chase'&&c.ai.tgtEid===player.eid){c.ai.mode='idle';c.ai.tgtEid=0;}
   state='play';msg(deadMsg==='WASTED'?'BACK IN THE GAME':'RELEASED ON BAIL','#fff',3);}
 // death / busted for a non-local actor: its own state only (no menus, mission, save, or global resets)
 hookWrap('wasted','v9mp.wasted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
   state='dead';deadT=3.5;deadMsg='WASTED';MP.stats.p2deaths++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
-  const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0});peds.push(c);killPed(c,false);
+  if(!interior){const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0});peds.push(c);killPed(c,false);}
   player.money=0;player.inv=[];player.pick=null;player.active=false;msg('WASTED','#f66',3);sfx('hurt');}));
 hookWrap('busted','v9mp.busted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
   state='dead';deadT=3.5;deadMsg='BUSTED';MP.stats.p2busts++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
@@ -8109,20 +8131,27 @@ hookWrap('saveGame','v9mp.saveGame',(o=>function(){if(MP.act)return;return o.app
 hookWrap('notify','v9mp.notify',(o=>function(text){if(MP.act&&MP.act.mpG!==undefined){const a=[...arguments];a[0]=(player.mpName||'P2')+': '+text;return o.apply(this,a);}return o.apply(this,arguments);}));
 // main loop: world runs through local overlays in MP; other players tick after the local one
 hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||players.length<2)return o.apply(this,arguments);
-  if(state==='title'||state==='over'||fade||interior)return o.apply(this,arguments);
-  const ph=phone.open,mn=menu,ps=state==='pause';let r;
-  if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;phone.open=false;menu=null;if(ps)state='play';
+  if(state==='title'||state==='over')return o.apply(this,arguments);
+  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause';let r;
+  if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
     try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead')menu=mn;if(ps&&state==='play')state='pause';}}
   else r=o.apply(this,arguments);
-  if(!interior&&!fade)for(const q of mpOthers())mpTickOther(q,dt);
+  // the local player inside (or fading) doesn't stop the outdoor world: an outdoor player's window steps it
+  const others=mpOthers();let drv=null;
+  if(interior||fade)drv=others.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||null;
+  for(const q of others)mpTickOther(q,dt,q===drv);
+  MP.stats.drv=drv?(MP.stats.drv|0)+1:(MP.stats.drv|0);
   return r;}));
 // entities that belong to (or are chasing) another player run in that player's window
 function mpOwnerOfCar(c){for(const q of mpOthers())if(q.inCar===c)return q;
   if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
 hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
   const q=mpOwnerOfCar(c);if(!q)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a),q.inCar===c);}));
-hookWrap('updatePed','v9mp.updatePed',(o=>function(p,dt){if(!MP.on||MP.act||players.length<2||!p.cop)return o.apply(this,arguments);
-  const q=mpChaseTarget(p);if(!q||q===player)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a));}));
+function mpPedTarget(p){if(p.cop)return mpChaseTarget(p);
+  if(!(p.hostile||p.state==='flee')){if(p.mpTgt)p.mpTgt=0;return null;}
+  let q=p.mpTgt?mpByEid(p.mpTgt):null;if(!q||!plAlive(q))q=nearestPlayer(p.x,p.y);return q;}
+hookWrap('updatePed','v9mp.updatePed',(o=>function(p,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+  const q=mpPedTarget(p);if(!q||q===player)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a));}));
 // bullets: stamp the shooter's eid; run a player's bullets in its window; let enemy bullets hit other players
 hookWrap('fire','v9mp.fire',(o=>function(x,y,a,wi,owner){const n=bullets.length,r=o.apply(this,arguments);
   if(MP.on&&owner==='player')for(let i=n;i<bullets.length;i++)if(!bullets[i].oe)bullets[i].oe=player.eid;return r;}));
@@ -8133,24 +8162,66 @@ hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||MP.act||pl
   for(const q of players){if(q===own)continue;if(q===player&&!own)continue;// enemy bullets vs the local player: core code does it
     if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
     const dmg=bl.dmg;bullets.splice(i,1);mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
-  const a=arguments;if(own&&own!==player)return mpRun(own,()=>o.apply(this,a));return o.apply(this,a);}));
+  const a=arguments;if(own&&own!==player){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
+// car-vs-car crashes involving another player's car run in that player's window (damage/heat credit)
+hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+  let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
+// explosions: whoever last damaged the car (c.byEid) gets the kills, money and heat
+hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck)c.byEid=player.eid;return o.apply(this,arguments);}));
+hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||MP.act||players.length<2||!c||!c.byPlayer||!c.byEid)return o.apply(this,arguments);
+  const q=mpByEid(c.byEid);if(!q||q===player)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
+hookWrap('exitCar','v9mp.exitCar',(o=>function(){const c=player.inCar;const r=o.apply(this,arguments);if(MP.on&&c)c.lastEid=player.eid;return r;}));
+// dispatcher: a unit sent for a player chases that player
+hookWrap('w9Dispatch','v9mp.w9Dispatch',(o=>function(){const c=o.apply(this,arguments);if(MP.on&&c&&c.ai&&players.length>1)c.ai.tgtEid=player.eid;return c;}));
+// another player's window never fades, opens menus or the phone on the local screen
+hookWrap('startFade','v9mp.startFade',(o=>function(text,mid){if(MP.act){if(mid)mid();return;}return o.apply(this,arguments);}));
+hookWrap('openMenu','v9mp.openMenu',(o=>function(){if(MP.act){msg('MENUS ARE P1-ONLY FOR NOW','#fa0',1.6);return;}return o.apply(this,arguments);}));
+hookWrap('openPhone','v9mp.openPhone',(o=>function(){if(MP.act)return;return o.apply(this,arguments);}));
 // cop totals: MAXCOPS of the highest wanted level among players (split by mpChaseTarget, never added)
 hookWrap('manage','v9mp.manage',(o=>function(){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
   let mx=stars;for(const q of mpOthers())if(plAlive(q))mx=Math.max(mx,plStars(q));if(mx<=stars)return o.apply(this,arguments);
   const s0=stars,h0=heat;stars=mx;heat=Math.max(heat,STAR[mx]);try{return o.apply(this,arguments);}finally{stars=s0;heat=h0;}}));
 // ---- drawing: other players on foot, plus big readable name + stars labels ----
 hookWrap('drawWorldOverlays','v9mp.drawWorldOverlays',(o=>function(){const r=o.apply(this,arguments);if(!MP.on||players.length<2||interior)return r;
-  for(const q of mpOthers()){if(!q.active||q.inCar)continue;try{drawPed(q);g.strokeStyle=q.mpCol||'#4fb4ff';g.lineWidth=1.5;g.beginPath();g.arc(q.x,q.y,8,0,TAU);g.stroke();}catch(e){}}return r;}));
+  for(const q of mpOthers()){if(!q.active||q.inCar||plInsideOf(q))continue;try{drawPed(q);g.strokeStyle=q.mpCol||'#4fb4ff';g.lineWidth=1.5;g.beginPath();g.arc(q.x,q.y,8,0,TAU);g.stroke();}catch(e){}}return r;}));
 function mpLabel(q,txt,col){const b=plBody(q),s=w2s(b.x,b.y-(q.inCar?22:14)),f=Math.round(20*U);
   ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(txt,s[0],s[1]);ctx.fillStyle=col;ctx.fillText(txt,s[0],s[1]);}
 function mpStarTxt(n){return n>0?'\u2605'.repeat(n):'no stars';}
 // HUD: a name + stars label over every player, and a P2 status line under the stars (top right)
 hookWrap('drawHUD','v9mp.drawHUD',(o=>function(){const r=o.apply(this,arguments);if(!MP.on||players.length<2||state==='title'||interior)return r;
-  ctx.save();try{for(const q of players){const dead=q.mpG?q.mpG.state==='dead':state==='dead';if(!q.active&&!dead)continue;
+  ctx.save();try{for(const q of players){const dead=q.mpG?q.mpG.state==='dead':state==='dead';if(!q.active&&!dead)continue;if(plInsideOf(q)||(!q.mpG&&interior))continue;
       mpLabel(q,(q.mpName||'P?')+' '+(dead?(q.mpG?q.mpG.deadMsg:deadMsg):mpStarTxt(plStars(q))),q.mpCol||'#fff');}
     const q=mpOthers()[0];if(q){const G=q.mpG||{},f=Math.round(22*U),x=W-14*U,y=46*U;
-      const t='P2  '+mpStarTxt(G.stars|0)+'   $'+(q.money|0)+'   HP '+Math.max(0,Math.round(q.hp||0))+(G.state==='dead'?'   '+G.deadMsg:'');
+      const t='P2  '+mpStarTxt(G.stars|0)+'   $'+(q.money|0)+'   HP '+Math.max(0,Math.round(q.hp||0))+(G.state==='dead'?'   '+G.deadMsg:'')+(G.interior?'   INSIDE':'')+(MP.view?'   [VIEWING P2]':'');
       ctx.font='bold '+f+'px sans-serif';ctx.textAlign='right';ctx.textBaseline='top';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(t,x,y);ctx.fillStyle=q.mpCol||'#4fb4ff';ctx.fillText(t,x,y);}
   }catch(e){MP.err=String(e);}ctx.restore();return r;}));
+// debug spectate: Backslash renders the frame as P2 sees it (its camera / interior / HUD)
+hookWrap('render','v9mp.render',(o=>function(){if(!MP.on||!MP.view||players.length<2||MP.act||state==='title')return o.apply(this,arguments);
+  const q=mpOthers()[0],A=arguments;return mpRun(q,()=>{if(!interior){const b=plBody(player);cam.x=b.x;cam.y=b.y;}return o.apply(this,A);});}));
+// ---- lobby stub (title screen, desktop): L opens it. Co-op vs PvP, friendly fire, start with a local P2.
+//   The ?p2=1 / &pvp=1 flags still work and skip it.
+const MPL={open:false,sel:0,mode:'coop',ff:false};
+function mpLobbyItems(){return[
+  {t:'MODE:  '+(MPL.mode==='pvp'?'PVP (own missions)':'CO-OP (shared missions)'),a:()=>{MPL.mode=MPL.mode==='pvp'?'coop':'pvp';MPL.ff=MPL.mode==='pvp';}},
+  {t:'FRIENDLY FIRE:  '+(MPL.ff?'ON':'OFF'),a:()=>{MPL.ff=!MPL.ff;}},
+  {t:'START WITH A 2ND PLAYER ON THIS KEYBOARD',a:()=>{MPL.open=false;MP.on=true;MP.mode=MPL.mode;MP.ff=MPL.ff;startGame(false);}},
+  {t:'BACK',a:()=>{MPL.open=false;}}];}
+hookWrap('onPress','v9mp.onPress',(o=>function(code){if(state!=='title')return o.apply(this,arguments);
+  if(!MPL.open){if(code==='KeyL'&&!MP.on&&!TOUCHUI){MPL.open=true;MPL.sel=0;return;}return o.apply(this,arguments);}
+  const it=mpLobbyItems();if(code==='ArrowUp'||code==='KeyW')MPL.sel=(MPL.sel+it.length-1)%it.length;else if(code==='ArrowDown'||code==='KeyS')MPL.sel=(MPL.sel+1)%it.length;
+  else if(code==='Enter'||code==='Space'||code==='ArrowLeft'||code==='ArrowRight'||code==='KeyA'||code==='KeyD')it[MPL.sel].a();else if(code==='Escape'||code==='Backspace')MPL.open=false;}));
+function mpDrawLobby(){const u=U,it=mpLobbyItems();ctx.save();ctx.fillStyle='rgba(0,0,12,.86)';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+  const big=Math.round(34*u),mid=Math.round(24*u),sm=Math.round(19*u);let y=H*.16;
+  ctx.font='bold '+big+'px sans-serif';ctx.fillStyle='#ffe040';ctx.fillText('MULTIPLAYER LOBBY (LOCAL TEST)',W/2,y);y+=big*1.6;
+  it.forEach((m,i)=>{const on=i===MPL.sel;ctx.font='bold '+mid+'px sans-serif';const w=ctx.measureText(m.t).width+40*u;
+    if(on){ctx.fillStyle='rgba(255,224,64,.22)';ctx.fillRect(W/2-w/2,y-mid*.85,w,mid*1.7);ctx.strokeStyle='#ffe040';ctx.lineWidth=3*u;ctx.strokeRect(W/2-w/2,y-mid*.85,w,mid*1.7);}
+    ctx.fillStyle=on?'#fff':'#c8d0e0';ctx.fillText(m.t,W/2,y);y+=mid*2.1;});
+  y+=mid*.4;ctx.font='bold '+sm+'px sans-serif';ctx.fillStyle='#8fd0ff';
+  for(const l of['UP / DOWN pick    ENTER change or start    ESC back','P1: WASD + mouse as usual','P2: ARROWS move   . fire   / enter, exit, use   \' rob   , weapon   RIGHT SHIFT sprint','\\ shows the screen as P2 sees it'])
+    {ctx.fillText(l,W/2,y);y+=sm*1.7;}
+  ctx.restore();}
+hookWrap('render','v9mp.lobby',(o=>function(){const r=o.apply(this,arguments);if(state!=='title'||TOUCHUI)return r;
+  try{if(MPL.open)mpDrawLobby();else if(!MP.on){const f=Math.round(18*U);ctx.save();ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
+    ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';const t='L: MULTIPLAYER LOBBY (LOCAL 2-PLAYER TEST)';ctx.strokeText(t,W/2,H*.85);ctx.fillStyle='#8fd0ff';ctx.fillText(t,W/2,H*.85);ctx.restore();}}catch(e){MP.err=String(e);}return r;}));
 
 </script></body></html>
