@@ -8129,6 +8129,15 @@ function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;c
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   return q;}
 addEventListener('keydown',e=>{if(!MP.on||players.length<2||state!=='play')return;const K=MP.keys;if(e.code===K.enter||e.code===K.weap||e.code===K.fire||e.code===K.rob||e.code===K.view)e.preventDefault();if(e.code===K.view&&!e.repeat)MP.view=MP.view?0:1;},true);
+// local co-op: P2 owns the arrow keys. They must never drive P1's phone / menus / overlays (kbDown sends raw arrows to the UI), so swallow them here:
+// they only mark the key as held (KB.phys) for P2's movement. (Networked remotes have no local keys; the host's own arrows stay P1's there.)
+addEventListener('keydown',e=>{if(!MP.on||players.length<2||state==='title'||state==='over'||KB.cap||!/^Arrow/.test(e.code||''))return;
+  if(players.some(o=>o&&o.mpPeer))return;e.preventDefault();e.stopImmediatePropagation();KB.phys[e.code]=true;},true);
+// one driver per car: a second player can't take the seat of a car another player is in (no passengers yet)
+function mpSeatTaken(c){for(const o of players)if(o&&o!==player&&o.inCar===c)return true;return false;}
+hookWrap('tryEnter','v9mp.tryEnter',(o=>function(){if(!MP.on||players.length<2||player.inCar||interior)return o.apply(this,arguments);
+  let best=null,bd=14;for(const c of cars){if(c.wreck)continue;const d=carDist(c,player.x,player.y);if(d<bd){bd=d;best=c;}}
+  if(best&&mpSeatTaken(best)){msg('CAR IS TAKEN','#f88',1.2);return;}return o.apply(this,arguments);}));
 hookWrap('startGame','v9mp.startGame',(o=>function(){const r=o.apply(this,arguments);if(MP.on)try{mpAddP2();}catch(e){MP.err=String(e);}return r;}));
 // tag peds a player provoked (shot at / punched near) so their hostile/flee AI runs against that player
 function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.cop&&Math.abs(p.x-x)<60&&Math.abs(p.y-y)<60)near.push([p,!!p.hostile,p.state]);
@@ -8216,7 +8225,7 @@ hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||MP.act||players.len
 hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck)c.byEid=player.eid;return o.apply(this,arguments);}));
 hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||MP.act||players.length<2||!c||!c.byPlayer||!c.byEid)return o.apply(this,arguments);
   const q=mpByEid(c.byEid);if(!q||q===player)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
-hookWrap('exitCar','v9mp.exitCar',(o=>function(){const c=player.inCar;const r=o.apply(this,arguments);if(MP.on&&c)c.lastEid=player.eid;return r;}));
+hookWrap('exitCar','v9mp.exitCar',(o=>function(){const c=player.inCar;const r=o.apply(this,arguments);if(MP.on&&c){c.lastEid=player.eid;if(!player.inCar&&mpSeatTaken(c))c.driver='player';}return r;}));
 // dispatcher: a unit sent for a player chases that player
 hookWrap('w9Dispatch','v9mp.w9Dispatch',(o=>function(){const c=o.apply(this,arguments);if(MP.on&&c&&c.ai&&players.length>1)c.ai.tgtEid=player.eid;return c;}));
 // another player's window never fades, opens menus or the phone on the local screen
