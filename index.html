@@ -6,6 +6,42 @@
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block;position:fixed;left:env(safe-area-inset-left,0px);top:env(safe-area-inset-top,0px);width:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));cursor:crosshair;image-rendering:pixelated;touch-action:none}</style>
 </head><body><canvas id="c"></canvas>
 <script>
+// v9shell (p2a): ?mp2=1 debug shell. Runs before the game script: it turns the page into two side-by-side frames
+// (HOST view left, CLIENT view right) and is the fake network between them, with latency / jitter / loss knobs.
+// The game script sees window.__PTA_SHELL and stops at its first line. Any other URL: this does nothing.
+(function(){var q;try{q=new URLSearchParams(location.search);}catch(e){return;}if(q.get('mp2')!=='1'||window.top!==window)return;window.__PTA_SHELL=1;
+var seed=q.get('seed')||String((Math.random()*4294967296)>>>0),nohost=q.get('nohost')==='1';
+var K={lat:+(q.get('lat')||40),jit:+(q.get('jit')||10),loss:+(q.get('loss')||0)};var LATS=[0,40,100,200],JITS=[0,10,30],LOSS=[0,2,5];
+var S={h2c:{b:0,n:0,drop:0,win:[]},c2h:{b:0,n:0,drop:0,win:[]}},relT={h:0,c:0},fh,fc;
+var P2K={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,Period:1,Slash:1,Quote:1,Comma:1,ShiftRight:1};
+function kb(d){var n=0;for(var i=0;i<d.win.length;i++)n+=d.win[i][1];return n/2/1024;}
+function relay(from,d){var to=from==='h'?fc:fh;if(!to||!to.contentWindow)return;
+  if(d.kbd){to.contentWindow.postMessage(d,'*');return;}if(!d.net)return;var st=from==='h'?S.h2c:S.c2h,now=performance.now();st.b+=d.data.byteLength;st.n++;st.win.push([now,d.data.byteLength]);
+  while(st.win.length&&now-st.win[0][0]>2000)st.win.shift();
+  if(!d.rel&&K.loss>0&&Math.random()*100<K.loss){st.drop++;return;}
+  var t=now+Math.max(0,K.lat+(Math.random()*2-1)*K.jit);if(d.rel){t=Math.max(t,relT[from]);relT[from]=t;}
+  setTimeout(function(){try{to.contentWindow.postMessage(d,'*');}catch(e){}},Math.max(0,t-now));}
+window.__mp2={K:K,S:S,seed:seed};
+function bar(){var b=document.getElementById('mp2bar');if(!b)return;
+  b.querySelector('#st').textContent='lag '+K.lat+' ms \u00b1'+K.jit+'   loss '+K.loss+'%   host\u2192client '+kb(S.h2c).toFixed(1)+' KB/s   client\u2192host '+kb(S.c2h).toFixed(1)+' KB/s   dropped '+S.h2c.drop;}
+function btn(id,label,fn){var e=document.createElement('button');e.id=id;e.textContent=label;e.onclick=function(){fn();bar();e.blur();};return e;}
+function build(){document.title='PTA - MP debug (host + client)';var base=location.href.split('?')[0];document.body.innerHTML='';
+  var st=document.createElement('style');st.textContent='html,body{margin:0;height:100%;background:#000;overflow:hidden;font:bold 20px sans-serif;color:#fff}'+
+   '#mp2bar{position:fixed;left:0;right:0;top:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#111;border-bottom:3px solid #333;white-space:nowrap}'+
+   '#mp2bar button{font:bold 18px sans-serif;padding:6px 12px;background:#24324a;color:#fff;border:2px solid #4fb4ff;border-radius:6px}'+
+   'iframe{position:fixed;top:59px;width:50%;height:calc(100% - 59px);border:0}#fh{left:0;border-right:3px solid #ffe040}#fc{right:0}';document.head.appendChild(st);
+  var b=document.createElement('div');b.id='mp2bar';var t=document.createElement('span');t.id='st';
+  b.appendChild(btn('bl','Lag',function(){K.lat=LATS[(LATS.indexOf(K.lat)+1)%LATS.length];}));b.appendChild(btn('bj','Jitter',function(){K.jit=JITS[(JITS.indexOf(K.jit)+1)%JITS.length];}));
+  b.appendChild(btn('bx','Loss',function(){K.loss=LOSS[(LOSS.indexOf(K.loss)+1)%LOSS.length];}));b.appendChild(t);document.body.appendChild(b);
+  fh=document.createElement('iframe');fh.id='fh';fh.src=base+'?mp2host=1&seed='+seed+(nohost?'&nohost=1':'');fc=document.createElement('iframe');fc.id='fc';fc.src=base+'?mp2client=1&seed='+seed;
+  document.body.appendChild(fh);document.body.appendChild(fc);bar();setInterval(bar,500);}
+addEventListener('message',function(e){var from=fh&&e.source===fh.contentWindow?'h':fc&&e.source===fc.contentWindow?'c':null;if(from)relay(from,e.data);});
+for(var ty of ['keydown','keyup'])(function(type){addEventListener(type,function(e){if(!fh)return;var to=P2K[e.code]?fc:fh;e.preventDefault();to.contentWindow.postMessage({kbd:1,type:type,code:e.code},'*');});})(ty);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build);else build();})();
+
+</script>
+<script>
+if(window.__PTA_SHELL)throw new Error('PTA mp2 debug shell: the game runs in the two frames');
 'use strict';
 // ======================================================================
 //  PIXEL THEFT AUTO  -  single-file GTA2-style top-down action game
@@ -7450,7 +7486,7 @@ if(localPlayer){localPlayer.local=true;eidAlloc(localPlayer);}
 function plBody(p){return(p&&p.inCar)||p;}
 function plAlive(p){return !!(p&&p.active!==false&&!p.dead)&&!(players.length>1&&typeof plInsideOf==='function'&&plInsideOf(p));}// MP: a player inside an interior isn't in the outdoor world
 function forPlayers(fn){for(const p of players)if(plAlive(p))fn(p);}
-function nearestPlayer(x,y){let b=localPlayer,bd=1e15;for(const p of players){if(!plAlive(p))continue;const t=plBody(p),d=Math.hypot(t.x-x,t.y-y);if(d<bd){bd=d;b=p;}}return b;}
+function nearestPlayer(x,y){let b=localPlayer,bd=1e15;for(const p of players){if(!plAlive(p))continue;const t=plBody(p),d=Math.hypot(t.x-x,t.y-y);if(d<bd){bd=d;b=p;}}return b||player;}// a host with no player of its own still returns an object
 function plChaseTarget(c){if(players.length>1&&typeof mpChaseTarget==='function')return mpChaseTarget(c);const ai=c&&c.ai;let p=ai&&ai.tgtEid?eidGet(ai.tgtEid):null;
   if(!plAlive(p))p=nearestPlayer(c?c.x:(typeof focus!=='undefined'?focus.x:0),c?c.y:(typeof focus!=='undefined'?focus.y:0));
   if(ai&&p)ai.tgtEid=p.eid;return p;}
@@ -8049,7 +8085,7 @@ function mpIsLocal(o){return !!o&&o===player&&!MP.act;}
 function mpChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?mpByEid(ai.tgtEid):null;if(p&&plAlive(p)&&plWanted(p))return p;
   const x=c?c.x:focus.x,y=c?c.y:focus.y;let b=null,bd=1e15,n=null,nd=1e15;
   for(const q of players){if(!plAlive(q))continue;const t=plBody(q),d=Math.hypot(t.x-x,t.y-y);if(plWanted(q)&&d<bd){bd=d;b=q;}if(d<nd){nd=d;n=q;}}
-  return b||n||localPlayer;}
+  return b||n||localPlayer||player;}
 // ---- the actor window ----
 // per-player slices of the stealth (ST), 911 queue (AL), dispatcher (W9.st) and CR9 state
 const MP_ST=['ctx','noise','light','vis','crouch','calls','pop','showT','task','lastEject','lightT','lastHp','lastCar','picked','spotT','spotKind'];
@@ -8067,15 +8103,17 @@ function plInsideOf(o){return o&&o.mpG?o.mpG.interior||null:(o===player?interior
 function mpSwapFields(a,b){const ta=Object.assign({},a),tb=Object.assign({},b);
   for(const k in ta)if(!(k in tb))delete a[k];Object.assign(a,tb);for(const k in tb)if(!(k in ta))delete b[k];Object.assign(b,ta);}
 function mpMapFix(){for(const q of players)if(q&&q.eid)EID.map.set(q.eid,q);}
-function mpPlayerKeys(){const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
+function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.fire;keys.ShiftLeft=!!m.sprint;
+    if(m.aimOk&&!player.inCar)player.a=m.aim;return;}
+  const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
 // run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
 function mpRun(q,fn,input){if(!q||q===player||MP.act)return fn();
   const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
-  mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;mpMapFix();
+  const pix=players.indexOf(player)<0?players.indexOf(q):-1;mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;if(pix>=0)players[pix]=player;mpMapFix();
   MP.act=q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
   try{return fn();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);console.error(e);}
-  finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=null;
+  finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=null;
     focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
 // ---- debug second local player ----
@@ -8097,16 +8135,19 @@ function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.
   const r=fn();for(const [p,h,st] of near)if((p.hostile&&!h)||(p.state==='flee'&&st!=='flee')||p.dead)p.mpTgt=eid;return r;}
 // one tick for a non-local player: input, interior, death timer, wanted, stealth calls, dispatcher, 911 queue.
 // drive=true: nobody local is outdoors, so this player's window also steps the outdoor world.
-function mpTickOther(q,dt,drive){mpRun(q,()=>{const P=KB.phys,K=MP.keys,h0=heat;
-  const ed=!!P[K.enter]&&!MP.prev.enter,wp=!!P[K.weap]&&!MP.prev.weap,rb=!!P[K.rob]&&!MP.prev.rob;MP.prev.enter=!!P[K.enter];MP.prev.weap=!!P[K.weap];MP.prev.rob=!!P[K.rob];
+// button presses for the current actor: remote players send press counters (loss-proof), the debug P2 uses KB.phys edges
+function mpEdges(){const m=player.mpIn;if(m){const L=player.mpInL||(player.mpInL={ec:m.ec,rc:m.rc,wc:m.wc});const r={ed:m.ec!==L.ec,rb:m.rc!==L.rc,wp:m.wc!==L.wc};L.ec=m.ec;L.rc=m.rc;L.wc=m.wc;return r;}
+  const P=KB.phys,K=MP.keys;const r={ed:!!P[K.enter]&&!MP.prev.enter,wp:!!P[K.weap]&&!MP.prev.weap,rb:!!P[K.rob]&&!MP.prev.rob};MP.prev.enter=!!P[K.enter];MP.prev.weap=!!P[K.weap];MP.prev.rob=!!P[K.rob];return r;}
+// enter/exit/use, rob, next weapon for the current actor (outdoors); returns the edges
+function mpActs(E){if(state!=='play'||!player.active||interior)return;
+  if(E.ed){if(player.inCar)exitCar();else{const a=prompts.E;if(a&&a.act)a.act();else tryEnter();}}else if(E.rb){const a=prompts.R;if(a&&a.act)a.act();}
+  if(E.wp){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}}
+function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,rb=E.rb;
   if(interior){if(state==='play'){if(ed||rb){computePrompts();const k=ed?'E':'R';const a=prompts[k];if(a&&a.act)a.act();}
       if(interior){updateInterior(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}}
     else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;mpRespawnActor();}}}
   else if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();}
-  else if(state==='play'&&player.active){
-    if(ed){if(player.inCar)exitCar();else{const a=prompts.E;if(a&&a.act)a.act();else tryEnter();}}
-    else if(rb){const a=prompts.R;if(a&&a.act)a.act();}
-    if(wp){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}
+  else if(state==='play'&&player.active){mpActs(E);
     if(!interior)mpTagNear(player.x,player.y,player.eid,()=>updatePlayer(dt));}
   if(drive){updateWorld(dt);updateCams(dt);updateV3(dt);}
   if(!interior)updateWanted(dt);
@@ -8130,8 +8171,13 @@ hookWrap('killPed','v9mp.killPed',(o=>function(p,by){if(MP.act&&by&&p&&!p.dead)M
 hookWrap('saveGame','v9mp.saveGame',(o=>function(){if(MP.act)return;return o.apply(this,arguments);}));
 hookWrap('notify','v9mp.notify',(o=>function(text){if(MP.act&&MP.act.mpG!==undefined){const a=[...arguments];a[0]=(player.mpName||'P2')+': '+text;return o.apply(this,a);}return o.apply(this,arguments);}));
 // main loop: world runs through local overlays in MP; other players tick after the local one
-hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||players.length<2)return o.apply(this,arguments);
+hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&localPlayer))return o.apply(this,arguments);
   if(state==='title'||state==='over')return o.apply(this,arguments);
+  if(!localPlayer){// host with no player of its own: the first outdoor remote's window runs the whole tick; the rest tick in their own windows
+    const rs=players.filter(q=>q&&q!==player);if(!rs.length)return o.apply(this,arguments);
+    const pr=rs.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||rs[0],A=arguments;let r;
+    mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
+    MP.stats.headless=(MP.stats.headless|0)+1;return r;}
   const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause';let r;
   if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
     try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead')menu=mn;if(ps&&state==='play')state='pause';}}
@@ -8202,7 +8248,7 @@ hookWrap('render','v9mp.render',(o=>function(){if(!MP.on||!MP.view||players.leng
 //   The ?p2=1 / &pvp=1 flags still work and skip it.
 const MPL={open:false,sel:0,mode:'coop',ff:false};
 function mpLobbyItems(){return[
-  {t:'MODE:  '+(MPL.mode==='pvp'?'PVP (own missions)':'CO-OP (shared missions)'),a:()=>{MPL.mode=MPL.mode==='pvp'?'coop':'pvp';MPL.ff=MPL.mode==='pvp';}},
+  {t:'MODE:  '+(MPL.mode==='pvp'?'PVP (players can hurt each other)':'CO-OP (team up)'),a:()=>{MPL.mode=MPL.mode==='pvp'?'coop':'pvp';MPL.ff=MPL.mode==='pvp';}},
   {t:'FRIENDLY FIRE:  '+(MPL.ff?'ON':'OFF'),a:()=>{MPL.ff=!MPL.ff;}},
   {t:'START WITH A 2ND PLAYER ON THIS KEYBOARD',a:()=>{MPL.open=false;MP.on=true;MP.mode=MPL.mode;MP.ff=MPL.ff;startGame(false);}},
   {t:'BACK',a:()=>{MPL.open=false;}}];}
@@ -8223,5 +8269,215 @@ function mpDrawLobby(){const u=U,it=mpLobbyItems();ctx.save();ctx.fillStyle='rgb
 hookWrap('render','v9mp.lobby',(o=>function(){const r=o.apply(this,arguments);if(state!=='title'||TOUCHUI)return r;
   try{if(MPL.open)mpDrawLobby();else if(!MP.on){const f=Math.round(18*U);ctx.save();ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
     ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';const t='L: MULTIPLAYER LOBBY (LOCAL 2-PLAYER TEST)';ctx.strokeText(t,W/2,H*.85);ctx.fillStyle='#8fd0ff';ctx.fillText(t,W/2,H*.85);ctx.restore();}}catch(e){MP.err=String(e);}return r;}));
+
+// v9net (p2a / MP phase 2): transport interface, packed snapshots with acked deltas + interest management,
+// host-authoritative sim with networked remote players, and a naive snapshot-rendering client.
+//   Roles come from the URL (set by the ?mp2=1 debug shell, see v9shell): mp2host=1 / mp2client=1, nohost=1 = host without a
+//   player of its own. With no role (normal play) nothing in here runs: every hook falls straight through.
+// ---------------------------------------------------------------- transport interface
+// Every transport (this in-page fake link and the parent-frame link now; WebRTC/PeerJS in phase 3; a Node WebSocket in phase 6)
+// is an Endpoint: send(bytes,{reliable}) / onmessage(fn(bytes,{reliable})) / onopen(fn) / onclose(fn) / close() / stats.
+// reliable = ordered and never dropped; unreliable = may be dropped or reordered (latest wins).
+const NETQ=(()=>{try{return new URLSearchParams(location.search);}catch(e){return null;}})();
+const NET={ver:1,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};
+class NetEndpoint{constructor(name){this.name=name||'ep';this.open=false;this._m=[];this._o=[];this._c=[];this.stats={tx:0,rx:0,txN:0,rxN:0};}
+  onmessage(f){this._m.push(f);}onopen(f){this._o.push(f);if(this.open)f();}onclose(f){this._c.push(f);}
+  _emitOpen(){this.open=true;for(const f of this._o)f();}_emitClose(){this.open=false;for(const f of this._c)f();}
+  _recv(buf,meta){this.stats.rx+=buf.byteLength;this.stats.rxN++;for(const f of this._m)f(buf,meta||{});}
+  send(buf,o){this.stats.tx+=buf.byteLength;this.stats.txN++;this._send(buf,!!(o&&o.reliable));}
+  _send(){}close(){this._emitClose();}}
+// in-page link with latency / jitter / loss knobs (both ends in one realm; used by tests and as the reference transport)
+NET.fakeLink=function(o){o=Object.assign({lat:40,jit:10,loss:0},o||{});const a=new NetEndpoint('fakeA'),b=new NetEndpoint('fakeB');const relT=new Map();
+  const wire=(from,to)=>{from._send=(buf,rel)=>{if(!rel&&o.loss>0&&Math.random()*100<o.loss){from.stats.drop=(from.stats.drop|0)+1;return;}
+    let t=performance.now()+Math.max(0,o.lat+(Math.random()*2-1)*o.jit);if(rel){t=Math.max(t,relT.get(from)||0);relT.set(from,t);}
+    const copy=buf.slice(0);setTimeout(()=>{if(to.open)to._recv(copy,{reliable:rel});},Math.max(0,t-performance.now()));};
+    from.close=()=>{from._emitClose();to._emitClose();};};
+  wire(a,b);wire(b,a);a.knobs=b.knobs=o;setTimeout(()=>{a._emitOpen();b._emitOpen();},0);return[a,b];};
+// link to the debug shell (parent page): the shell relays to the other frame and applies its latency/jitter/loss knobs
+NET.parentLink=function(peer){const e=new NetEndpoint('parent:'+peer);e.peer=peer;e._send=(buf,rel)=>{try{parent.postMessage({net:1,peer,rel,data:buf},'*');}catch(x){}};
+  addEventListener('message',m=>{const d=m.data;if(m.source!==parent||!d||!d.net||d.peer!==peer)return;e._recv(d.data,{reliable:!!d.rel});});setTimeout(()=>e._emitOpen(),0);return e;};
+// ---------------------------------------------------------------- byte packing
+class NW{constructor(n){this.b=new Uint8Array(n||256);this.n=0;}
+  _g(k){if(this.n+k>this.b.length){const nb=new Uint8Array(Math.max(this.b.length*2,this.n+k+64));nb.set(this.b);this.b=nb;}}
+  u8(v){this._g(1);this.b[this.n++]=v&255;}u16(v){this._g(2);v&=65535;this.b[this.n++]=v&255;this.b[this.n++]=v>>>8;}
+  i16(v){v=Math.max(-32768,Math.min(32767,Math.round(v)));this.u16(v<0?v+65536:v);}u32(v){v=v>>>0;this.u16(v&65535);this.u16(v>>>16);}
+  vu(v){v=Math.max(0,Math.floor(v));while(v>=128){this.u8((v&127)|128);v=Math.floor(v/128);}this.u8(v);}
+  str(s){const e=new TextEncoder().encode(String(s).slice(0,120));this.vu(e.length);this._g(e.length);this.b.set(e,this.n);this.n+=e.length;}
+  raw(u){this._g(u.length);this.b.set(u,this.n);this.n+=u.length;}rgb(c){const v=netRGB(c);this.u8(v>>16);this.u8(v>>8);this.u8(v);}
+  out(){return this.b.slice(0,this.n).buffer;}key(){let s='';for(let i=0;i<this.n;i++)s+=String.fromCharCode(this.b[i]);return s;}}
+class NR{constructor(buf){this.b=new Uint8Array(buf);this.n=0;}u8(){return this.b[this.n++];}u16(){const v=this.b[this.n]|(this.b[this.n+1]<<8);this.n+=2;return v;}
+  i16(){const v=this.u16();return v>=32768?v-65536:v;}u32(){return this.u16()+this.u16()*65536;}
+  vu(){let v=0,m=1,c;do{c=this.u8();v+=(c&127)*m;m*=128;}while(c&128);return v;}
+  str(){const l=this.vu();const s=new TextDecoder().decode(this.b.subarray(this.n,this.n+l));this.n+=l;return s;}
+  rgb(){const r=this.u8(),g=this.u8(),b=this.u8();return'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');}
+  sub(n0){let s='';for(let i=n0;i<this.n;i++)s+=String.fromCharCode(this.b[i]);return s;}}
+function netRGB(c){c=String(c||'');if(c[0]==='#'){if(c.length===4)c='#'+c[1]+c[1]+c[2]+c[2]+c[3]+c[3];const v=parseInt(c.slice(1,7),16);if(!isNaN(v))return v;}return 0x808080;}
+const NQ=v=>Math.max(0,Math.min(65535,Math.round(v*4)));          // world px at 1/4 px (world is ~7,000 px)
+const NA8=a=>Math.round((((a%TAU)+TAU)%TAU)/TAU*256)&255,NA16=a=>Math.round((((a%TAU)+TAU)%TAU)/TAU*65536)&65535;
+const NCT=Object.keys(CAR_TYPES);
+// message types
+const NM={hello:1,welcome:2,input:3,snap:4,event:5};
+// ---------------------------------------------------------------- entity records (shared by host encoder and client decoder)
+// kind 1 car, 2 ped, 3 bullet, 4 pickup. record = (kind|0x80 if spawn) u8, eid varint, [spawn extras], update fields.
+function netDrv(c){return c.driver==='ai'?1:c.driver==='cop'?2:c.driver==='player'?3:0;}
+function netUpd(kind,e,w){if(kind===1){w.u16(NQ(e.x));w.u16(NQ(e.y));w.u16(NA16(e.a));w.u8(Math.max(0,Math.min(255,Math.round(e.hp/(e.maxHp||100)*255))));
+    w.u8((e.wreck?1:0)|(e.siren?2:0)|(netDrv(e)<<2)|(e.braking?16:0)|(e.fire>0?32:0)|((e.lvl|0)>0?64:0));}
+  else if(kind===2){w.u16(NQ(e.x));w.u16(NQ(e.y));w.u8(NA8(e.a));w.u8((e.dead?1:0)|(e.cop?2:0)|(e.hostile?4:0)|(e.down>0||e.ko?8:0)|(e.swim?16:0)|(e.gun?32:0)|((e.lvl|0)>0?64:0));w.u8(Math.floor((e.walk||0)*8)&255);}
+  else if(kind===3){w.u16(NQ(e.x));w.u16(NQ(e.y));w.i16((e.vx||0)/2);w.i16((e.vy||0)/2);}
+  else{w.u16(NQ(e.x));w.u16(NQ(e.y));}}
+function netSpawn(kind,e,w){if(kind===1){w.u8(Math.max(0,NCT.indexOf(e.type)));w.rgb(e.color);}
+  else if(kind===2){w.str(e.kind||'ped');w.rgb(e.skin);w.rgb(e.shirt);w.rgb(e.pants);w.rgb(e.hair);}
+  else if(kind===4)w.str(e.type||'cash');}
+function netReadSpawn(kind,r,o){if(kind===1){o.type=NCT[r.u8()]||'sedan';o.color=r.rgb();}else if(kind===2){o.kindS=r.str();o.skin=r.rgb();o.shirt=r.rgb();o.pants=r.rgb();o.hair=r.rgb();}else if(kind===4)o.type=r.str();}
+function netReadUpd(kind,r,o){if(kind===1){o.x=r.u16()/4;o.y=r.u16()/4;o.a=r.u16()/65536*TAU;o.hp=r.u8()/255;const f=r.u8();o.wreck=!!(f&1);o.siren=!!(f&2);o.drv=(f>>2)&3;o.braking=!!(f&16);o.fire=!!(f&32);o.lvl=f&64?1:0;}
+  else if(kind===2){o.x=r.u16()/4;o.y=r.u16()/4;o.a=r.u8()/256*TAU;const f=r.u8();o.dead=!!(f&1);o.cop=!!(f&2);o.hostile=!!(f&4);o.down=!!(f&8);o.swim=!!(f&16);o.gun=!!(f&32);o.lvl=f&64?1:0;o.walk=r.u8()/8;}
+  else if(kind===3){o.x=r.u16()/4;o.y=r.u16()/4;o.vx=r.i16()*2;o.vy=r.i16()*2;}else{o.x=r.u16()/4;o.y=r.u16()/4;}}
+const NET_SLOTCOL=['#ffe040','#4fb4ff','#ff6ad0','#7dff7a'];
+// ---------------------------------------------------------------- HOST
+const NETH={peers:new Map(),tick:0,every:3,hist:64,margin:250,stats:{snaps:0,full:0,bytes:0}};
+function netHostAddPeer(id,ep){const P={id,ep,q:null,hist:new Map(),ack:0,seq:-1,view:{w:660,h:370},tx:[],ready:false};NETH.peers.set(id,P);
+  ep.onmessage((buf,meta)=>{try{netHostRecv(P,buf);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});ep.onclose(()=>netHostDrop(P));return P;}
+function netHostDrop(P){NETH.peers.delete(P.id);if(P.q){const i=players.indexOf(P.q);if(i>=0)players.splice(i,1);if(P.q.inCar){P.q.inCar.driver=null;}eidDrop(P.q);}}
+function netNewRemote(P){const src=player,q={};
+  for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
+  const slot=players.filter(x=>x&&x.mpPeer).length+1;
+  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
+    mpIn:{up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
+  const base=localPlayer?plBody(localPlayer):{x:(5*P_+.5)*T,y:(4*P_+6.5)*T};const s=ringTileAt(base.x,base.y)||base;q.x=s.x;q.y=s.y;
+  q.mpG=mpFreshG();eidAlloc(q);players.push(q);
+  if(localPlayer){player.mpName='P1';player.mpCol=NET_SLOTCOL[0];player.mpSlot=0;}
+  MP.on=true;try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}return q;}
+const P_=P;// map block size (P is the grid constant from build_v1)
+function ringTileAt(x,y){for(let r=1;r<8;r++)for(let k=0;k<16;k++){const a=k/16*TAU,tx=x+Math.cos(a)*r*T,ty=y+Math.sin(a)*r*T;if(tileW(tx,ty)===SIDE)return{x:tx,y:ty};}return null;}
+function netHostRecv(P,buf){const r=new NR(buf),t=r.u8();
+  if(t===NM.hello){const v=r.u8();P.view={w:r.u16(),h:r.u16()};P.name=r.str();if(state==='title'||state==='over')return;
+    if(!P.q)P.q=netNewRemote(P);P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);P.ep.send(w.out(),{reliable:true});}
+  else if(t===NM.input&&P.q){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
+    if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
+    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc});}}
+function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.view.h/2+NETH.margin,inside=!!(q.mpG&&q.mpG.interior);const out=[];
+  if(inside||!q.active&&!(q.mpG&&q.mpG.state==='dead'))return out;
+  const inR=e=>Math.abs(e.x-b.x)<hw&&Math.abs(e.y-b.y)<hh;
+  for(const c of cars)if(inR(c)||(c.driver==='cop'&&c.ai&&(c.ai.mode==='chase'||c.ai.mode==='respond')&&mpChaseTarget(c)===q))out.push([1,c]);
+  for(const p of peds)if(inR(p))out.push([2,p]);for(const bl of bullets)if(inR(bl))out.push([3,bl]);for(const k of pickups)if(inR(k))out.push([4,k]);return out;}
+function netSelf(q,w){const G=q.mpG||{},b=q;w.u16(NQ(b.x));w.u16(NQ(b.y));w.u16(NA16(b.a||0));
+  const ins=G.interior;w.u8((q.inCar?1:0)|(G.state==='dead'?2:0)|(ins?4:0)|(q.active?8:0)|(G.deadMsg==='BUSTED'?16:0));w.vu(q.inCar&&q.inCar.eid||0);
+  w.u8(Math.max(0,Math.min(255,Math.round(q.hp||0))));w.u8(Math.max(0,Math.min(255,Math.round(q.armor||0))));w.u32(Math.max(0,q.money|0));w.u16(Math.round(G.heat||0));w.u8(G.stars|0);
+  w.u8(q.wp|0);const am=q.ammo&&q.ammo[q.wp];w.u16(am===Infinity?65535:Math.min(65534,am|0));w.u32(G.xp|0);w.u16(ins&&ins.poi?pois.indexOf(ins.poi):65535);w.u8(Math.round(q.stam||0));}
+function netPlayers(P,w){const ls=players.filter(o=>o&&o!==P.q);w.u8(ls.length);
+  for(const o of ls){const b=plBody(o),ins=!!plInsideOf(o),dead=o.mpG?o.mpG.state==='dead':state==='dead';w.vu(o.eid||0);w.u16(NQ(b.x));w.u16(NQ(b.y));w.u8(NA8(o.a||0));
+    w.u8((o.inCar?1:0)|(dead?2:0)|(ins?4:0)|(o.active?8:0));w.vu(o.inCar&&o.inCar.eid||0);w.u8(plStars(o));w.u8(o.mpSlot|0);}}
+function netHostSnap(P){const q=P.q;if(!q)return;const ents=netInterest(P),base=P.ack&&P.hist.get(P.ack)||null,cur=new Map();const w=new NW(1024);
+  w.u8(NM.snap);w.u32(NETH.tick);w.u32(base?P.ack:0);w.u16(P.seq<0?0:P.seq);w.u16(Math.round(((typeof DN!=='undefined'?DN.min:600)%1440)*40));netSelf(q,w);netPlayers(P,w);
+  const recs=new NW(1024),rw=new NW(32);let nrec=0;
+  for(const [k,e] of ents){if(!e.eid)eidAlloc(e);rw.n=0;netUpd(k,e,rw);const key=String.fromCharCode(k)+rw.key();cur.set(e.eid,key);const old=base&&base.get(e.eid);
+    if(old===key)continue;const sp=!old||old.charCodeAt(0)!==key.charCodeAt(0);recs.u8(k|(sp?128:0));recs.vu(e.eid);if(sp)netSpawn(k,e,recs);recs.raw(rw.b.subarray(0,rw.n));nrec++;}
+  const rem=[];if(base)for(const id of base.keys())if(!cur.has(id))rem.push(id);
+  w.vu(rem.length);for(const id of rem)w.vu(id);w.vu(nrec);w.raw(recs.b.subarray(0,recs.n));
+  P.hist.set(NETH.tick,cur);if(P.hist.size>NETH.hist){const it=P.hist.keys().next().value;P.hist.delete(it);}
+  const out=w.out();P.ep.send(out,{reliable:false});const now=performance.now();P.tx.push([now,out.byteLength]);while(P.tx.length&&now-P.tx[0][0]>2000)P.tx.shift();
+  NETH.stats.snaps++;if(!base)NETH.stats.full++;NETH.stats.bytes+=out.byteLength;P.lastSize=out.byteLength;P.lastN=ents.length;P.lastRec=nrec;}
+function netKBps(tx){if(tx.length<2)return 0;const dt=(tx[tx.length-1][0]-tx[0][0])/1000;let b=0;for(let i=1;i<tx.length;i++)b+=tx[i][1];return dt>0?b/dt/1024:0;}
+function netHostEvent(peerId,text,col){const P=NETH.peers.get(peerId);if(!P)return;const w=new NW(64);w.u8(NM.event);w.u8(1);w.str(text);w.rgb(col||'#ffffff');P.ep.send(w.out(),{reliable:true});}
+// ---------------------------------------------------------------- CLIENT
+const NETC={on:false,ep:null,eid:0,slot:1,seq:0,ec:0,rc:0,wc:0,states:new Map(),last:0,applied:0,bad:0,rx:[],others:new Map(),by:new Map(),helloT:0,welcomed:false,stats:{snaps:0,full:0,err:0,drop:0}};
+function netClientRecv(buf){const r=new NR(buf),t=r.u8();NETC.rx.push([performance.now(),buf.byteLength]);while(NETC.rx.length&&performance.now()-NETC.rx[0][0]>2000)NETC.rx.shift();
+  if(t===NM.welcome){r.u8();NETC.slot=r.u8();NETC.eid=r.vu();const seed=r.u32();NETC.seedOk=seed===_simSeed;NETC.welcomed=true;NETC.states.clear();NETC.last=0;return;}
+  if(t===NM.event){const k=r.u8();if(k===1){const tx=r.str(),col=r.rgb();try{notify(tx,null,null,{col});}catch(e){}}return;}
+  if(t!==NM.snap)return;const tick=r.u32(),baseT=r.u32();if(tick<=NETC.last){NETC.stats.drop++;return;}
+  const base=baseT?NETC.states.get(baseT):null;if(baseT&&!base){NETC.stats.err++;NETC.bad=1;return;}// can't decode: ack 0 asks for a full one
+  const S={tick,ackSeq:r.u16(),dn:r.u16()/40,self:{},pl:[],ents:new Map(base?base.ents:[])};const s=S.self;
+  s.x=r.u16()/4;s.y=r.u16()/4;s.a=r.u16()/65536*TAU;const f=r.u8();s.inCar=!!(f&1);s.dead=!!(f&2);s.inside=!!(f&4);s.active=!!(f&8);s.busted=!!(f&16);s.car=r.vu();
+  s.hp=r.u8();s.armor=r.u8();s.money=r.u32();s.heat=r.u16();s.stars=r.u8();s.wp=r.u8();s.ammo=r.u16();s.xp=r.u32();s.poi=r.u16();s.stam=r.u8();
+  const np=r.u8();for(let i=0;i<np;i++){const o={eid:r.vu(),x:r.u16()/4,y:r.u16()/4,a:r.u8()/256*TAU};const g=r.u8();o.inCar=!!(g&1);o.dead=!!(g&2);o.inside=!!(g&4);o.active=!!(g&8);o.car=r.vu();o.stars=r.u8();o.slot=r.u8();S.pl.push(o);}
+  const nr=r.vu();for(let i=0;i<nr;i++)S.ents.delete(r.vu());
+  const nn=r.vu();for(let i=0;i<nn;i++){const kb=r.u8(),k=kb&127,sp=!!(kb&128),id=r.vu();let o;
+    if(sp){o={k};netReadSpawn(k,r,o);}else{const old=S.ents.get(id);if(!old){NETC.stats.err++;NETC.bad=1;return;}o=Object.assign({},old);}
+    const n0=r.n;netReadUpd(k,r,o);o.key=String.fromCharCode(k)+r.sub(n0);S.ents.set(id,o);}
+  NETC.states.set(tick,S);if(NETC.states.size>64)NETC.states.delete(NETC.states.keys().next().value);NETC.last=tick;NETC.bad=0;NETC.stats.snaps++;if(!baseT)NETC.stats.full++;}
+function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||state!=='play';const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
+  const k=L?{}:inputDir(),useM=gtime-mouse.last<3;let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&(keys.Space||mouse.down)?32:0);
+  let aim=0;if(useM&&!L){const mw=mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
+  w.u8(b);w.u16(aim);w.u8(NETC.ec);w.u8(NETC.rc);w.u8(NETC.wc);NETC.ep.send(w.out(),{reliable:false});}
+function netSmooth(o,x,y,dt){const d=Math.hypot(x-o.x,y-o.y);if(d>80||o._new){o.x=x;o.y=y;o._new=false;return;}const k=Math.min(1,dt*18);o.x+=(x-o.x)*k;o.y+=(y-o.y)*k;}
+function netAngle(o,a,dt){const d=Math.atan2(Math.sin(a-o.a),Math.cos(a-o.a));o.a+=Math.abs(d)>1.5?d:d*Math.min(1,dt*18);}
+function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;const fresh=S.tick!==NETC.applied;NETC.applied=S.tick;
+  if(typeof DN!=='undefined'&&Math.abs(DN.min-S.dn)>1){DN.min=S.dn;try{dnRefresh();}catch(e){}}
+  const by=NETC.by,keep=new Set();
+  for(const [id,e] of S.ents){keep.add(id);let o=by.get(id);
+    if(!o||o._k!==e.k){if(e.k===1){o=makeCar(e.type||'sedan',e.x,e.y,e.a);o.color=e.color;o.roof=shade(e.color,1.15);o.dark=shade(e.color,.7);cars.push(o);}
+      else if(e.k===2){o=makePed(e.x,e.y,e.cop);Object.assign(o,{kind:e.kindS==='player'?'ped':e.kindS,skin:e.skin,shirt:e.shirt,pants:e.pants,hair:e.hair,state:'wander'});peds.push(o);}
+      else if(e.k===3){o={x:e.x,y:e.y,vx:e.vx,vy:e.vy,life:.7,dmg:0,owner:'net'};bullets.push(o);}
+      else{o={x:e.x,y:e.y,type:e.type,t:0,val:0};pickups.push(o);}o._k=e.k;o.eid=id;o._new=true;by.set(id,o);}
+    if(e.k===1){netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.hp=e.hp*o.maxHp;o.wreck=e.wreck;o.siren=e.siren;o.driver=[null,'ai','cop','player'][e.drv];o.braking=e.braking;o.fire=e.fire?1:0;o.lvl=e.lvl;if(!o.ai)o.ai={mode:'cruise',tgtEid:0};o.ai.mode=o.driver==='cop'&&o.siren?'chase':'cruise';}
+    else if(e.k===2){const mv=Math.hypot(e.x-o.x,e.y-o.y)>.3;netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.dead=e.dead;o.cop=e.cop;o.hostile=e.hostile;o.down=e.down?1:0;o.swim=e.swim;o.gun=e.gun;o.lvl=e.lvl;o.state=e.dead?'dead':'wander';if(mv)o.walk=(o.walk||0)+dt*20;}
+    else if(e.k===3){if(fresh){o.x=e.x;o.y=e.y;o.vx=e.vx;o.vy=e.vy;}else{o.x+=o.vx*dt;o.y+=o.vy*dt;}}
+    else{o.x=e.x;o.y=e.y;o.t=(o.t||0)+dt;}}
+  for(const [id,o] of by)if(!keep.has(id)){by.delete(id);const L=o._k===1?cars:o._k===2?peds:o._k===3?bullets:pickups;const i=L.indexOf(o);if(i>=0)L.splice(i,1);}
+  // own player
+  const s=S.self,p=player;if(s.inside&&s.poi!==65535){const o=pois[s.poi];if(o&&(!interior||interior.poi!==o)){try{interior=buildRoom(o);interior.ret={x:o.spot.x,y:o.spot.y};}catch(e){interior=null;}}}else if(interior)interior=null;
+  const mine=s.car?by.get(s.car):null;if(p.inCar!==mine){if(p.inCar&&p.inCar.driver==='player')p.inCar.driver=null;p.inCar=mine||null;}
+  if(interior||p.inCar){p.x=s.x;p.y=s.y;}else netSmooth(p,s.x,s.y,dt);if(!p.inCar)netAngle(p,s.a,dt);
+  if(Math.hypot(s.x-(p._lx||0),s.y-(p._ly||0))>.3)p.walk=(p.walk||0)+dt*20;p._lx=s.x;p._ly=s.y;
+  Object.assign(p,{active:s.active||s.dead,hp:s.hp,armor:s.armor,money:s.money,wp:s.wp,stam:s.stam});p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;heat=s.heat;stars=s.stars;xp=s.xp;
+  if(s.dead){if(state!=='dead'){state='dead';deadMsg=s.busted?'BUSTED':'WASTED';deadT=3.5;}}else if(state==='dead')state='play';
+  // other players
+  const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);g._new=true;NETC.others.set(o.eid,g);}
+    const car=o.car?by.get(o.car):null;g.inCar=car||null;netSmooth(g,o.x,o.y,dt);if(!car)netAngle(g,o.a,dt);if(Math.hypot(o.x-(g._lx||0),o.y-(g._ly||0))>.3)g.walk=(g.walk||0)+dt*20;g._lx=o.x;g._ly=o.y;
+    g.active=o.active&&!o.inside;g.mpDead=o.dead;g.mpStars=o.stars;g.mpInside=o.inside;}
+  for(const id of [...NETC.others.keys()])if(!seen.has(id))NETC.others.delete(id);}
+function netGhost(slot){const g={};for(const k of['skin','pants','hair','outfit','hat','lvl'])if(player[k]!==undefined)g[k]=player[k]&&typeof player[k]==='object'?JSON.parse(JSON.stringify(player[k])):player[k];
+  return Object.assign(g,{x:0,y:0,a:0,walk:0,hp:100,active:true,dead:false,shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],kind:'ped'});}
+function netClientStart(){if(NETC.on)return;NETC.on=true;NETC.ep=NET.parentLink('c1');NETC.ep.onmessage(b=>{try{netClientRecv(b);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});
+  player.shirt=NET_SLOTCOL[1];player.mpName='P2';player.mpCol=NET_SLOTCOL[1];cars=[];peds=[];bullets=[];pickups=[];}
+function netClientHello(){const w=new NW(32);w.u8(NM.hello);w.u8(NET.ver);w.u16(Math.round(LW/S));w.u16(Math.round(LH/S));w.str('P2');NETC.ep.send(w.out(),{reliable:true});}
+// ---------------------------------------------------------------- hooks (all fall through when NET.role is null)
+hookWrap('saveGame','v9net.saveGame',(o=>function(){if(NET.role==='client')return;return o.apply(this,arguments);}));
+hookWrap('update','v9net.update',(o=>function(dt){if(!NET.role)return o.apply(this,arguments);
+  if(NET.role==='client'){if(state==='title'||state==='over')return o.apply(this,arguments);if(!NETC.on)netClientStart();
+    gtime+=dt;if(!NETC.welcomed&&gtime-NETC.helloT>1){NETC.helloT=gtime;netClientHello();}
+    netClientSend();netClientApply(dt);for(let i=msgs.length-1;i>=0;i--){msgs[i].t-=dt;if(msgs[i].t<=0)msgs.splice(i,1);}
+    const b=player.inCar||player;focus.x=b.x;focus.y=b.y;if(!interior)updateCamera(dt);return;}
+  // host
+  if(NET.headless&&localPlayer&&state==='play'){const i=players.indexOf(player);if(i>=0)players.splice(i,1);localPlayer=null;player.active=false;eidDrop(player);player.eid=0;MP.on=true;}
+  const r=o.apply(this,arguments);if(state==='title'||state==='over')return r;NETH.tick++;
+  if(!localPlayer){const q=players.find(x=>x&&x.mpPeer);if(q){const b=plBody(q);cam.x=b.x;cam.y=b.y;focus.x=b.x;focus.y=b.y;}}
+  if(NETH.tick%NETH.every===0)for(const P of NETH.peers.values())if(P.q&&P.ready)try{netHostSnap(P);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}
+  return r;}));
+// a remote actor's notifications go to its own screen, not the host's
+hookWrap('notify','v9net.notify',(o=>function(text,cat,pri,opt){if(NET.role==='host'&&MP.act&&player.mpPeer){netHostEvent(player.mpPeer,text,opt&&opt.col);return;}return o.apply(this,arguments);}));
+// client: keyboard actions become input counters; menus/phone/shops stay closed (host is authoritative)
+hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||state==='title'||state==='over')return o.apply(this,arguments);
+  if(code==='KeyE'||code==='Enter'){NETC.ec=(NETC.ec+1)&255;return;}if(code==='KeyR'){NETC.rc=(NETC.rc+1)&255;return;}if(code==='KeyQ'||code==='Tab'){NETC.wc=(NETC.wc+1)&255;return;}
+  if(code==='KeyM')return o.apply(this,arguments);}));
+// client: draw the other players on foot, and labels / net banner (big text)
+hookWrap('drawWorldOverlays','v9net.drawWorldOverlays',(o=>function(){const r=o.apply(this,arguments);if(NET.role!=='client'||interior)return r;
+  for(const g of NETC.others.values())if(g.active&&!g.inCar){try{drawPed(g);g_ring(g);}catch(e){}}return r;}));
+function g_ring(o){g.strokeStyle=o.mpCol;g.lineWidth=1.5;g.beginPath();g.arc(o.x,o.y,8,0,TAU);g.stroke();}
+function netLabel(o,txt,col){const b=o.inCar||o,s=w2s(b.x,b.y-(o.inCar?22:14)),f=Math.round(20*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
+  ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(txt,s[0],s[1]);ctx.fillStyle=col;ctx.fillText(txt,s[0],s[1]);}
+function netBanner(t,col,y){const f=Math.round(22*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);
+  ctx.strokeStyle='rgba(0,0,0,.9)';ctx.strokeText(t,W/2,y);ctx.fillStyle=col;ctx.fillText(t,W/2,y);}
+hookWrap('drawHUD','v9net.drawHUD',(o=>function(){const r=o.apply(this,arguments);if(!NET.role||state==='title')return r;ctx.save();
+  try{const f=Math.round(22*U),y0=H-f*2.4;
+    if(NET.role==='client'){if(!interior){for(const g of NETC.others.values())if(g.active)netLabel(g,g.mpName+' '+(g.mpDead?'DOWN':g.mpStars>0?'\u2605'.repeat(g.mpStars):'no stars'),g.mpCol);
+        if(player.active)netLabel(player,'P2 (you) '+(stars>0?'\u2605'.repeat(stars):'no stars'),player.mpCol||'#4fb4ff');}
+      netBanner('CLIENT VIEW  P2   '+netKBps(NETC.rx).toFixed(1)+' KB/s in'+(NETC.welcomed?'':'   CONNECTING...'),'#4fb4ff',y0);}
+    else{let t='HOST VIEW  '+(localPlayer?'P1':'NO LOCAL PLAYER (HEADLESS)');for(const P of NETH.peers.values())t+='   to '+(P.q?P.q.mpName:'?')+': '+netKBps(P.tx).toFixed(1)+' KB/s';netBanner(t,'#ffe040',y0);}
+  }catch(e){NET.err=String(e);}ctx.restore();return r;}));
+// ---------------------------------------------------------------- frame wiring for the ?mp2=1 debug shell
+if(NET.role){
+  // keys: the shell sends P2's keys (arrows, . / ' , Right Shift) to the client frame and everything else to the host frame
+  const P2K=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Period','Slash','Quote','Comma','ShiftRight']);
+  const CMAP={Period:'Space',Slash:'KeyE',Quote:'KeyR',Comma:'KeyQ'};
+  const inject=(type,code)=>{const ev={code,repeat:false,preventDefault(){},stopPropagation(){}};try{if(type==='keydown')kbDown(ev);else kbUp(ev);}catch(e){}};
+  const mine=code=>NET.role==='client'?P2K.has(code):!P2K.has(code);
+  const local=(type,code)=>{if(NET.role==='client')code=CMAP[code]||code;inject(type,code);};
+  for(const type of['keydown','keyup'])addEventListener(type,e=>{if(window.parent===window)return;if(mine(e.code)){if(NET.role==='client'&&CMAP[e.code]){e.preventDefault();e.stopImmediatePropagation();local(type,e.code);}return;}
+    e.preventDefault();e.stopImmediatePropagation();try{parent.postMessage({kbd:1,type,code:e.code},'*');}catch(x){}},true);
+  addEventListener('message',m=>{const d=m.data;if(m.source!==parent||!d||!d.kbd)return;local(d.type,d.code);});
+  if(NET.role==='host'){const ep=NET.parentLink('c1');netHostAddPeer('c1',ep);}
+  // both frames skip the title: the host continues the save (a client never saves)
+  setTimeout(function go(){if(typeof state==='undefined'||state!=='title')return;try{startGame(false);}catch(e){NET.err=String(e);}},400);}
 
 </script></body></html>
