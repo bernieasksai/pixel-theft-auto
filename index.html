@@ -8340,7 +8340,7 @@ const NA8=a=>Math.round((((a%TAU)+TAU)%TAU)/TAU*256)&255,NA16=a=>Math.round((((a
 const NCT=Object.keys(CAR_TYPES);
 // message types
 const NM={hello:1,welcome:2,input:3,snap:4,event:5,ping:6,reject:7};
-const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'GAME VERSION DOES NOT MATCH THE HOST. RELOAD BOTH PAGES.',3:'THE HOST REMOVED YOU FROM THE GAME'};
+const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'GAME VERSION DOES NOT MATCH THE HOST. RELOAD BOTH PAGES.',3:'THE HOST REMOVED YOU FROM THE GAME',4:'YOU REJOINED FROM ANOTHER TAB'};
 // order-independent snapshot checksum (both ends compute it over the decoded entity set -> desync indicator)
 function netH(id,key){let h=(2166136261^id)>>>0;for(let i=0;i<key.length;i++){h^=key.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
 // ---------------------------------------------------------------- entity records (shared by host encoder and client decoder)
@@ -8363,9 +8363,11 @@ const NET_SLOTCOL=['#ffe040','#4fb4ff','#ff6ad0','#7dff7a'];
 const NETH={peers:new Map(),left:new Map(),tick:0,every:3,hist:64,margin:250,stats:{snaps:0,full:0,bytes:0,rejoins:0,drops:0}};
 function netHostAddPeer(id,ep,meta){const old=NETH.peers.get(id);if(old)netHostDrop(old);const P={id,ep,q:null,hist:new Map(),ack:0,seq:-1,view:{w:660,h:370},tx:[],rx:[],ready:false,rtt:0,gotIn:0,lostIn:0,token:'',t0:performance.now(),meta:meta||{}};NETH.peers.set(id,P);
   ep.onmessage((buf,meta)=>{P.rx.push([performance.now(),buf.byteLength]);if(P.rx.length>400)P.rx.splice(0,200);try{netHostRecv(P,buf);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});ep.onclose(()=>netHostDrop(P));return P;}
-function netHostDrop(P){if(NETH.peers.get(P.id)!==P)return;NETH.peers.delete(P.id);NETH.stats.drops++;
-  if(P.q){const q=P.q,i=players.indexOf(q);if(i>=0)players.splice(i,1);if(q.inCar){q.inCar.driver=null;q.inCar=null;}eidDrop(q);q.eid=0;q.mpPeer=null;if(P.token)NETH.left.set(P.token,{q,t:performance.now()});}
-  try{if(NET.onPeerDrop)NET.onPeerDrop(P);}catch(e){}}
+function netHostDrop(P){if(P.dropped)return;P.dropped=1;const listed=NETH.peers.get(P.id)===P;if(listed)NETH.peers.delete(P.id);NETH.stats.drops++;
+  const q0=P.q;P.q=null;if(!listed)return;   // already replaced/removed: never touch the player again
+  if(q0){const q=q0,i=players.indexOf(q);if(i>=0)players.splice(i,1);if(q.inCar){q.inCar.driver=null;q.inCar=null;}eidDrop(q);q.eid=0;if(q.mpPeer===P.id)q.mpPeer=null;if(P.token)NETH.left.set(P.token,{q,t:performance.now()});}
+  try{if(NET.onPeerDrop)NET.onPeerDrop(P,q0);}catch(e){}
+  return;}
 // slots held by connected remotes AND by recently dropped players still inside the rejoin window (they may come back)
 const NET_REJOIN_MS=60000;
 function netLeftPrune(){const t=performance.now();for(const [k,v] of NETH.left)if(t-v.t>NET_REJOIN_MS)NETH.left.delete(k);}
@@ -8383,19 +8385,22 @@ function netNewRemote(P){const src=player,q={};
   MP.on=true;try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}return q;}
 const P_=P;// map block size (P is the grid constant from build_v1)
 function ringTileAt(x,y){for(let r=1;r<8;r++)for(let k=0;k<16;k++){const a=k/16*TAU,tx=x+Math.cos(a)*r*T,ty=y+Math.sin(a)*r*T;if(tileW(tx,ty)===SIDE)return{x:tx,y:ty};}return null;}
+// takeover: tell the old tab it was replaced (it must not auto-reconnect and fight for the seat), then close its link
+function netHostReplace(o){o.rej=1;try{if(typeof MPS_REPLACED!=='undefined'){MPS_REPLACED.add(String(o.id));if(MPS_REPLACED.size>64)MPS_REPLACED.delete(MPS_REPLACED.values().next().value);}}catch(e){}const w=new NW(4);w.u8(NM.reject);w.u8(4);try{o.ep.send(w.out(),{reliable:true});}catch(e){}setTimeout(()=>{try{o.ep.close();}catch(e){}},400);}
 function netHostReject(P,why){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why);try{P.ep.send(w.out(),{reliable:true});}catch(e){}setTimeout(()=>{try{P.ep.close();}catch(e){}netHostDrop(P);},300);}
-function netHostRecv(P,buf){if(P.rej)return;const r=new NR(buf),t=r.u8();
+function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return;   // stale/replaced connection: ignore everything
+  const r=new NR(buf),t=r.u8();
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)P.rtt=Math.max(0,(performance.now()>>>0)-t0);else{const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);P.ep.send(w.out(),{reliable:false});}return;}
   if(t===NM.hello){const v=r.u8();P.view={w:r.u16(),h:r.u16()};P.name=r.str();P.token=r.n<r.b.length?r.str():'';if(v!==NET.ver){netHostReject(P,2);return;}if(state==='title'||state==='over')return;
     netLeftPrune();
-    if(!P.q&&P.token){for(const o of NETH.peers.values())if(o!==P&&o.q&&o.token===P.token){if(performance.now()-(o.rx.length?o.rx[o.rx.length-1][0]:o.t0)>4000)netHostDrop(o);else P.token='';break;}}   // same player coming back before the host noticed the old link died
+    if(!P.q&&P.token){for(const o of NETH.peers.values())if(o!==P&&o.q&&o.token===P.token){if(performance.now()-(o.rx.length?o.rx[o.rx.length-1][0]:o.t0)>4000){netHostReplace(o);netHostDrop(o);}else P.token='';break;}}   // same player coming back before the host noticed the old link died
     if(!P.q&&P.token&&NETH.left.has(P.token)){const L=NETH.left.get(P.token);let slot=L.q.mpSlot;
       const clash=players.some(x=>x&&x.mpPeer&&x.mpSlot===slot)||(localPlayer&&slot===0)||[...NETH.left.entries()].some(([k,v])=>k!==P.token&&v.q.mpSlot===slot);
       if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
       NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
     if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
     if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');P.ep.send(w.out(),{reliable:true});}
-  else if(t===NM.input&&P.q){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
+  else if(t===NM.input&&P.q&&P.q.mpPeer===P.id){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
     const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc});}}
 function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.view.h/2+NETH.margin,inside=!!(q.mpG&&q.mpG.interior);const out=[];
@@ -8615,11 +8620,14 @@ async function mpsUnpack(s){s=String(s||'').replace(/\s+/g,'');if(s.startsWith('
   if(s.startsWith('PTA1J'))return JSON.parse(decodeURIComponent(escape(atob(s.slice(5)))));throw new Error('That is not a Pixel Theft Auto connection code.');}
 // test transport: an automation harness provides window.PTA_BRIDGE_OUT(peer, rel 1/0 | -1 connect | -2 close, base64) and calls PTA_BRIDGE.open/recv/close
 const MPS_BR=new Map();
+// a replaced (stale) tab may have missed the 'replaced' notice while it was suspended: when it talks again, tell it again and close it
+const MPS_REPLACED=new Set();
+function mpsBridgeReplaced(peer){const w=new NW(4);w.u8(NM.reject);w.u8(4);try{window.PTA_BRIDGE_OUT(peer,1,mpsB64(w.out()));window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}}
 function mpsBridgeEp(peer){const e=new NetEndpoint('bridge:'+peer);e.kind='bridge';e.peer=peer;MPS_BR.set(peer,e);
   e._send=(buf,rel)=>{try{window.PTA_BRIDGE_OUT(peer,rel?1:0,mpsB64(buf));}catch(x){}};
   e.close=()=>{if(MPS_BR.get(peer)===e)MPS_BR.delete(peer);try{window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}if(e.open)e._emitClose();};return e;}
-window.PTA_BRIDGE={recv(peer,rel,b){const e=MPS_BR.get(peer);if(e&&e.open)e._recv(mpsUnB64(b),{reliable:!!rel});},
-  open(peer){if(MPS.role==='host'){const e=mpsBridgeEp(peer);e._emitOpen();mpsHostAccept(peer,e);}else{const e=MPS_BR.get(peer);if(e&&!e.open)e._emitOpen();}},
+window.PTA_BRIDGE={recv(peer,rel,b){const e=MPS_BR.get(peer);if(e&&e.open)e._recv(mpsUnB64(b),{reliable:!!rel});else if(MPS.role==='host'&&MPS_REPLACED.has(peer))mpsBridgeReplaced(peer);},
+  open(peer){if(MPS.role==='host'){MPS_REPLACED.delete(peer);const e=mpsBridgeEp(peer);e._emitOpen();mpsHostAccept(peer,e);}else{const e=MPS_BR.get(peer);if(e&&!e.open)e._emitOpen();}},
   close(peer){const e=MPS_BR.get(peer);if(e){MPS_BR.delete(peer);if(e.open)e._emitClose();}}};
 // ---------------------------------------------------------------- host
 function mpsHost(o){o=o||{};if(MPS.role)return;MPS.role='host';MPS.mode=o.mode==='pvp'?'pvp':'coop';MPS.ff=o.ff!=null?!!o.ff:MPS.mode==='pvp';MPS.nohost=!!o.nohost;
@@ -8646,7 +8654,7 @@ function mpsHostIncoming(conn){let ok=false;mpsLog('player '+conn.peer.slice(0,6
   conn.on('open',()=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
 function mpsHostAccept(id,ep){const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)mpsLog('player '+String(id).slice(0,6)+' connected ('+ep.kind+')');
   if(MPS.ui&&MPS.ui.screen==='room')mpsHide();}
-NET.onPeerDrop=P=>{mpsLog((P.q?P.q.mpName:'player')+' left');try{if(P.q&&state==='play')msg(P.q.mpName+' DISCONNECTED (CAN REJOIN WITH THE SAME CODE)','#fc8',3);}catch(e){}};
+NET.onPeerDrop=(P,q)=>{q=q||P.q;if(P.rej)return;mpsLog((q?q.mpName:'player')+' left');try{if(q&&state==='play')msg(q.mpName+' DISCONNECTED (CAN REJOIN WITH THE SAME CODE)','#fc8',3);}catch(e){}};
 function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
 // copy-paste host: one offer per joiner
 async function mpsManualHost(){if(MPS.role!=='host')mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;}
@@ -8685,7 +8693,7 @@ function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), sayi
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
 NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
-NET.onReject=why=>{MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
+NET.onReject=why=>{if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
 function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
@@ -8709,7 +8717,7 @@ const MPS_ERR={
   nocode:['NO GAME WITH THAT CODE','Check the room code with the host. The host must be in the game with the code showing.'],
   taken:['ROOM CODE ALREADY IN USE','Someone else is using that room code. Pick another code, or let the game pick one.'],
   lost:['CONNECTION LOST','Could not reconnect to the host for 60 seconds. The host may have left, or the network changed.'],
-  reject:['CAN\u2019T JOIN',''],nowebrtc:['ONLINE PLAY NOT SUPPORTED','This browser cannot make direct connections (no WebRTC). Try Chrome, Firefox or Safari.'],
+  reject:['CAN\u2019T JOIN',''],replaced:['YOU REJOINED FROM ANOTHER TAB','This player is now playing from another tab or window. This tab will not reconnect, so the two do not fight over the same player.'],nowebrtc:['ONLINE PLAY NOT SUPPORTED','This browser cannot make direct connections (no WebRTC). Try Chrome, Firefox or Safari.'],
   manual:['COPY-PASTE FAILED',''],nobridge:['TEST BRIDGE MISSING','transport=bridge needs an automation harness.']};
 function mpsFail(kind,extra){const e=MPS_ERR[kind]||['ERROR',''];MPS.state='error';MPS.err={kind,title:e[0]+(kind==='nocode'?': '+MPS.room:''),text:(extra&&kind!=='broker'?extra:e[1])+(kind==='broker'&&extra?' ('+extra+')':'')};
   MPS.lastErr=kind;mpsLog('ERROR '+kind+(extra?': '+extra:''));if(MPS.dialing){const D=MPS.dialing;MPS.dialing=null;}mpsShow('error');}
