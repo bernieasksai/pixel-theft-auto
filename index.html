@@ -8366,9 +8366,15 @@ function netHostAddPeer(id,ep,meta){const old=NETH.peers.get(id);if(old)netHostD
 function netHostDrop(P){if(NETH.peers.get(P.id)!==P)return;NETH.peers.delete(P.id);NETH.stats.drops++;
   if(P.q){const q=P.q,i=players.indexOf(q);if(i>=0)players.splice(i,1);if(q.inCar){q.inCar.driver=null;q.inCar=null;}eidDrop(q);q.eid=0;q.mpPeer=null;if(P.token)NETH.left.set(P.token,{q,t:performance.now()});}
   try{if(NET.onPeerDrop)NET.onPeerDrop(P);}catch(e){}}
+// slots held by connected remotes AND by recently dropped players still inside the rejoin window (they may come back)
+const NET_REJOIN_MS=60000;
+function netLeftPrune(){const t=performance.now();for(const [k,v] of NETH.left)if(t-v.t>NET_REJOIN_MS)NETH.left.delete(k);}
+function netFreeSlot(except){netLeftPrune();const used=new Set(players.filter(x=>x&&x.mpPeer&&x!==except).map(x=>x.mpSlot));if(localPlayer)used.add(0);
+  for(const v of NETH.left.values())if(v.q!==except)used.add(v.q.mpSlot);for(let s=localPlayer?1:0;s<4;s++)if(!used.has(s))return s;return -1;}
+function netSetSlot(q,slot){q.mpSlot=slot;q.mpName='P'+(slot+1);q.mpCol=NET_SLOTCOL[slot%4];q.shirt=q.mpCol;}
 function netNewRemote(P){const src=player,q={};
   for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
-  const used=new Set(players.filter(x=>x&&x.mpPeer).map(x=>x.mpSlot));let slot=localPlayer?1:0;while(used.has(slot)&&slot<3)slot++;
+  const slot=netFreeSlot();if(slot<0)return null;
   Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
     mpIn:{up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
   const base=localPlayer?plBody(localPlayer):{x:(5*P_+.5)*T,y:(4*P_+6.5)*T};const s=ringTileAt(base.x,base.y)||base;q.x=s.x;q.y=s.y;
@@ -8381,8 +8387,13 @@ function netHostReject(P,why){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why
 function netHostRecv(P,buf){if(P.rej)return;const r=new NR(buf),t=r.u8();
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)P.rtt=Math.max(0,(performance.now()>>>0)-t0);else{const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);P.ep.send(w.out(),{reliable:false});}return;}
   if(t===NM.hello){const v=r.u8();P.view={w:r.u16(),h:r.u16()};P.name=r.str();P.token=r.n<r.b.length?r.str():'';if(v!==NET.ver){netHostReject(P,2);return;}if(state==='title'||state==='over')return;
-    if(!P.q&&P.token&&NETH.left.has(P.token)){const L=NETH.left.get(P.token);NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
-    if(!P.q)P.q=netNewRemote(P);P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');P.ep.send(w.out(),{reliable:true});}
+    netLeftPrune();
+    if(!P.q&&P.token){for(const o of NETH.peers.values())if(o!==P&&o.q&&o.token===P.token){if(performance.now()-(o.rx.length?o.rx[o.rx.length-1][0]:o.t0)>4000)netHostDrop(o);else P.token='';break;}}   // same player coming back before the host noticed the old link died
+    if(!P.q&&P.token&&NETH.left.has(P.token)){const L=NETH.left.get(P.token);let slot=L.q.mpSlot;
+      const clash=players.some(x=>x&&x.mpPeer&&x.mpSlot===slot)||(localPlayer&&slot===0)||[...NETH.left.entries()].some(([k,v])=>k!==P.token&&v.q.mpSlot===slot);
+      if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
+      NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
+    if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');P.ep.send(w.out(),{reliable:true});}
   else if(t===NM.input&&P.q){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
     const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc});}}
@@ -8550,7 +8561,20 @@ const MPS={state:'idle',role:null,room:'',reqRoom:false,mode:'coop',ff:false,noh
 function mpsLog(t){MPS.log.push(Math.round(performance.now()/100)/10+'s '+t);if(MPS.log.length>40)MPS.log.shift();}
 function mpsCode(){let s='';for(let i=0;i<MPS_LEN;i++)s+=MPS_ALPHA[Math.floor(Math.random()*MPS_ALPHA.length)];return s;}  // Math.random: never the sim RNG
 function mpsNorm(c){return String(c||'').toUpperCase().split('').filter(ch=>MPS_ALPHA.includes(ch)).join('').slice(0,MPS_LEN);}
-function mpsToken(){try{let t=sessionStorage.getItem('pta_mp_token');if(!t){t=Math.random().toString(36).slice(2,10)+Date.now().toString(36);sessionStorage.setItem('pta_mp_token',t);}return t;}catch(e){return 'T'+Math.random().toString(36).slice(2,10);}}
+// Rejoin token: kept in sessionStorage (this tab) AND localStorage keyed by room code (a fresh tab/session can take the same player back).
+// A tab only adopts the localStorage token if no live tab owns it (heartbeat every 1 s, cleared on pagehide); the record expires with the rejoin window.
+const MPS_REJOIN_MS=60000,MPS_MANUAL_WAIT=30000;
+function mpsNewTok(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36);}
+function mpsToken(room){let t=null;const key='pta_mp_tok_'+(room||''),now=Date.now();
+  try{t=sessionStorage.getItem('pta_mp_token_'+(room||''))||null;}catch(e){}
+  let rec=null;if(room)try{rec=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
+  if(rec&&!(rec.t&&now-rec.hb<MPS_REJOIN_MS))rec=null;                                   // expired
+  if(!t&&rec&&(!rec.live||now-rec.hb>4000))t=rec.t;                                    // fresh session: take over an abandoned token
+  if(!t)t=mpsNewTok();
+  try{sessionStorage.setItem('pta_mp_token_'+(room||''),t);}catch(e){}
+  if(room){const put=live=>{try{localStorage.setItem(key,JSON.stringify({t,hb:Date.now(),live}));}catch(e){}};put(true);
+    if(MPS.tokHB)clearInterval(MPS.tokHB);MPS.tokHB=setInterval(()=>put(true),1000);addEventListener('pagehide',()=>put(false));}
+  return t;}
 function mpsB64(ab){const u=new Uint8Array(ab);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s);}
 function mpsUnB64(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer;}
 function mpsAB(d){if(d instanceof ArrayBuffer)return d;if(d&&d.buffer instanceof ArrayBuffer)return d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength);return null;}
@@ -8630,7 +8654,7 @@ async function mpsManualHostAnswer(txt){const ep=MPS.manualEp;if(!ep)return;try{
   catch(e){mpsShow('manual-host',{offer:'',note:String(e.message||e)});}}
 // ---------------------------------------------------------------- client
 function mpsJoin(code,o){o=o||{};code=mpsNorm(code);if(MPS.role)return;if(code.length!==MPS_LEN&&(o.transport||'peerjs')==='peerjs'){mpsShow('join');return;}
-  MPS.role='client';MPS.room=code;MPS.transport=o.transport||'peerjs';NET.role='client';NETC.token=mpsToken();MPS.t0=performance.now();MPS.noRetry=false;
+  MPS.role='client';MPS.room=code;MPS.transport=o.transport||'peerjs';NET.role='client';NETC.token=mpsToken(MPS.room);MPS.t0=performance.now();MPS.noRetry=false;
   mpsLog('join '+code+' via '+MPS.transport);mpsShow('connecting');mpsNetBtn(true);mpsDial(false);}
 async function mpsDial(retry){const again=why=>{mpsLog('connect failed: '+why);if(retry){MPS.state='reconnecting';setTimeout(mpsRetry,3000);}else mpsFail(why);};
   if(MPS.transport==='bridge'){const e=mpsBridgeEp('host');let ok=false;e.onopen(()=>{ok=true;mpsClientUp(e);});try{window.PTA_BRIDGE_OUT('host',-1,MPS.room);}catch(x){again('nobridge');return;}
@@ -8661,10 +8685,15 @@ function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')ret
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
 async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(o.v!==NET.ver)throw new Error(NET_REJ[2]);
     try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.err=null;MPS.noRetry=false;MPS.state='connecting';
-    MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken();mpsNetBtn(true);const ep=mpsManualEndpoint();MPS.manualEp=ep;
+    MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken('');mpsNetBtn(true);const ep=mpsManualEndpoint();MPS.manualEp=ep;
     await ep.pc.setRemoteDescription({type:'offer',sdp:o.sdp});await ep.pc.setLocalDescription(await ep.pc.createAnswer());await mpsGather(ep.pc,4000);
     const code=await mpsPack({t:'a',v:NET.ver,sdp:ep.pc.localDescription.sdp});mpsShow('manual-join',{reply:code});ep.onopen(()=>mpsClientUp(ep));
-    const t0=performance.now(),w=setInterval(()=>{if(ep.open){clearInterval(w);return;}if(ep.pc.iceConnectionState==='failed'||performance.now()-t0>180000){clearInterval(w);mpsFail('ice');}},500);}
+    // The guest can't see when the host pastes the reply, so it waits MPS_MANUAL_WAIT for the host (about the host's own 20 s ICE limit) and shows a countdown;
+    // touching the reply screen (COPY REPLY, selecting the text) restarts it so a person relaying the code by chat isn't cut off. ICE failure ends it at once.
+    MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;
+    const w=setInterval(()=>{if(ep.open||MPS.state==='connected'){clearInterval(w);return;}const left=MPS.manualDeadline-performance.now(),c=document.getElementById('mpsCount');
+      if(c)c.textContent='Giving up in '+Math.max(0,Math.ceil(left/1000))+' s (touch COPY REPLY to wait longer)';
+      if(ep.pc.iceConnectionState==='failed'||left<=0){clearInterval(w);try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
   catch(e){mpsShow('manual-join',{note:String(e.message||e)});}}
 function mpsLeave(){try{if(MPS.peer)MPS.peer.destroy();}catch(e){}try{for(const e of MPS_BR.values())e.close();}catch(e){}location.href=location.href.split('?')[0].split('#')[0];}
 // ---------------------------------------------------------------- errors
@@ -8728,9 +8757,9 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
       d.offer?ta:null,d.offer?row(mpsBtn('COPY CODE',()=>{ta.select();try{navigator.clipboard.writeText(ta.value);}catch(e){try{document.execCommand('copy');}catch(x){}}},'','mpsCopy')):null,
       d.offer?txt('2) Paste their reply code below, then CONNECT.'):null,d.offer?ra:null,d.offer?row(mpsBtn('CONNECT',()=>mpsManualHostAnswer(ra.value),'go','mpsConnect')):null,d.note?txt(d.note,'err'):null,
       row(d.done?mpsBtn('ADD ANOTHER PLAYER',mpsManualHost,'','mpsAddMore'):null,mpsBtn('CLOSE',mpsHide,'bk','mpsClose')));}
-  else if(screen==='manual-join'){const ia=mpsEl('textarea',{id:'mpsOfferIn',placeholder:'Paste the host\u2019s code here'}),ra=mpsEl('textarea',{readonly:'',id:'mpsReply'});ra.value=d.reply||'';
+  else if(screen==='manual-join'){const ia=mpsEl('textarea',{id:'mpsOfferIn',placeholder:'Paste the host\u2019s code here'}),ra=mpsEl('textarea',{readonly:'',id:'mpsReply'});ra.value=d.reply||'';for(const ev of['focus','click','select','touchstart'])ra.addEventListener(ev,()=>{MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;});
     A(mpsEl('h1',{},['JOIN BY COPY-PASTE']),d.reply?txt('Send this REPLY code back to the host. The game starts when the host connects.'):txt('1) Paste the code the host sent you, then MAKE REPLY.'),
-      d.reply?ra:ia,d.reply?row(mpsBtn('COPY REPLY',()=>{ra.select();try{navigator.clipboard.writeText(ra.value);}catch(e){try{document.execCommand('copy');}catch(x){}}},'go','mpsCopyR')):row(mpsBtn('MAKE REPLY',()=>mpsManualJoinOffer(ia.value),'go','mpsMakeReply')),
+      d.reply?ra:ia,d.reply?mpsEl('p',{class:'small',id:'mpsCount'},['']):null,d.reply?row(mpsBtn('COPY REPLY',()=>{MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;ra.select();try{navigator.clipboard.writeText(ra.value);}catch(e){try{document.execCommand('copy');}catch(x){}}},'go','mpsCopyR')):row(mpsBtn('MAKE REPLY',()=>mpsManualJoinOffer(ia.value),'go','mpsMakeReply')),
       d.note?txt(d.note,'err'):null,row(mpsBtn('BACK',d.reply?mpsLeave:mpsHide,'bk','mpsBack')));}
   return r;}
 // keyboard for the overlay (capture: the game never sees these keys while it is open); F2 / ` toggle the status panel in a session
@@ -8754,7 +8783,7 @@ function mpsStatus(){const host=MPS.role==='host',S={v:NET.ver,build:'p3a',role:
       ready:!!P.ready,secs:Math.round((performance.now()-P.t0)/1000),unreliable:P.ep.unrel?P.ep.unrel():true}));
     S.kbpsUp=+S.peers.reduce((a,p)=>a+p.kbpsUp,0).toFixed(2);S.kbpsDown=+S.peers.reduce((a,p)=>a+p.kbpsDown,0).toFixed(2);S.snapPerSec=S.peers.length?+(S.peers.reduce((a,p)=>a+p.snapPerSec,0)/S.peers.length).toFixed(1):0;
     S.lossPct=S.peers.length?+(S.peers.reduce((a,p)=>a+p.inputLossPct,0)/S.peers.length).toFixed(1):0;S.pingMs=S.peers.length?Math.round(S.peers.reduce((a,p)=>a+p.pingMs,0)/S.peers.length):0;
-    S.consistency={ok:true,note:'host is authoritative; each client checks every snapshot'};S.rejoins=NETH.stats.rejoins;S.drops=NETH.stats.drops;}
+    S.consistency={ok:true,note:'host is authoritative; each client checks every snapshot'};S.rejoins=NETH.stats.rejoins;S.rejoinPending=[...NETH.left.values()].map(v=>({name:v.q.mpName,slot:v.q.mpSlot,secsLeft:Math.max(0,Math.round((NET_REJOIN_MS-(performance.now()-v.t))/1000))}));S.drops=NETH.stats.drops;}
   else if(MPS.role==='client'){const others=[...NETC.others.entries()].map(([eid,g])=>({eid,name:g.mpName,stars:g.mpStars|0,inside:!!g.mpInside}));S.players=others.length+1;S.others=others;
     S.peers=[{id:'host',name:'HOST',pingMs:Math.round(NETC.rtt),connected:MPS.state==='connected',unreliable:NETC.ep&&NETC.ep.unrel?NETC.ep.unrel():true}];S.pingMs=Math.round(NETC.rtt);
     S.kbpsUp=mpsKB(NETC.tx);S.kbpsDown=mpsKB(NETC.rx);S.snapPerSec=+(NETC.snapT.length/2).toFixed(1);S.lossPct=NETC.got+NETC.lost?+(100*NETC.lost/(NETC.got+NETC.lost)).toFixed(1):0;
@@ -8819,7 +8848,7 @@ if(!selectWeapPick._hook)selectWeapPick=hookify('selectWeapPick',selectWeapPick)
 hookWrap('selectWeapPick','v9rtc.selectWeapPick',(o=>function(it){if(NET.role!=='client'||!NETC.on||!it)return o.apply(this,arguments);
   const p=player,N_=WEAPONS.length;let w=p.wp,k=0;for(let s=0;s<N_&&w!==it.i;s++){let nx=w;for(let i=1;i<=N_;i++){const n=(w+i)%N_;if(p.ammo[n]>0){nx=n;break;}}if(nx===w)break;w=nx;k++;}
   if(w===it.i)MPS.wq=(MPS.wq||0)+k;try{sfx('phone');}catch(e){}closeWeapPick();}));
-hookWrap('update','v9rtc.update',(o=>function(dt){if(BOT.on)try{botStep(dt);}catch(e){}if(MPS.wq>0&&NET.role==='client'&&NETC.on&&!((MPS.wqT=(MPS.wqT|0)+1)%5)){MPS.wq--;NETC.wc=(NETC.wc+1)&255;}return o.apply(this,arguments);}));
+hookWrap('update','v9rtc.update',(o=>function(dt){if(NET.role==='host'&&!((MPS.pruneT=(MPS.pruneT|0)+1)%60))try{netLeftPrune();}catch(e){}if(BOT.on)try{botStep(dt);}catch(e){}if(MPS.wq>0&&NET.role==='client'&&NETC.on&&!((MPS.wqT=(MPS.wqT|0)+1)%5)){MPS.wq--;NETC.wc=(NETC.wc+1)&255;}return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- URL hooks: straight into a session
 (function(){if(!RTCQ||NET.shell)return;const h=RTCQ.get('host')==='1',j=RTCQ.get('join');if(RTCQ.get('bot')==='1')BOT.on=true;if(!h&&!j)return;
   const go=()=>{if(typeof state==='undefined'){setTimeout(go,100);return;}const tr=RTCQ.get('transport')||'peerjs';
