@@ -8393,6 +8393,7 @@ function netHostRecv(P,buf){if(P.rej)return;const r=new NR(buf),t=r.u8();
       const clash=players.some(x=>x&&x.mpPeer&&x.mpSlot===slot)||(localPlayer&&slot===0)||[...NETH.left.entries()].some(([k,v])=>k!==P.token&&v.q.mpSlot===slot);
       if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
       NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
+    if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
     if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');P.ep.send(w.out(),{reliable:true});}
   else if(t===NM.input&&P.q){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
@@ -8565,15 +8566,21 @@ function mpsNorm(c){return String(c||'').toUpperCase().split('').filter(ch=>MPS_
 // A tab only adopts the localStorage token if no live tab owns it (heartbeat every 1 s, cleared on pagehide); the record expires with the rejoin window.
 const MPS_REJOIN_MS=60000,MPS_MANUAL_WAIT=30000;
 function mpsNewTok(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36);}
-function mpsToken(room){let t=null;const key='pta_mp_tok_'+(room||''),now=Date.now();
+function mpsToken(room){let t=null;const key='pta_mp_toks_'+(room||''),oldKey='pta_mp_tok_'+(room||''),now=Date.now();
   try{t=sessionStorage.getItem('pta_mp_token_'+(room||''))||null;}catch(e){}
-  let rec=null;if(room)try{rec=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
-  if(rec&&!(rec.t&&now-rec.hb<MPS_REJOIN_MS))rec=null;                                   // expired
-  if(!t&&rec&&(!rec.live||now-rec.hb>4000))t=rec.t;                                    // fresh session: take over an abandoned token
-  if(!t)t=mpsNewTok();
-  try{sessionStorage.setItem('pta_mp_token_'+(room||''),t);}catch(e){}
-  if(room){const put=live=>{try{localStorage.setItem(key,JSON.stringify({t,hb:Date.now(),live}));}catch(e){}};put(true);
+  // one recovery record PER TOKEN under the room: {token:{hb,live}}. Each live tab heartbeats only its own record.
+  const load=()=>{let m={};try{m=JSON.parse(localStorage.getItem(key)||'{}')||{};}catch(e){}
+    try{const o=JSON.parse(localStorage.getItem(oldKey)||'null');if(o&&o.t&&!m[o.t]){m[o.t]={hb:o.hb,live:o.live};localStorage.removeItem(oldKey);}}catch(e){}
+    for(const k in m)if(!(m[k]&&now-(m[k].hb||0)<MPS_REJOIN_MS))delete m[k];return m;};           // expired records cleaned up
+  const save=m=>{try{localStorage.setItem(key,JSON.stringify(m));}catch(e){}};
+  if(room){const m=load();
+    if(!t){let best=null;for(const k in m){const r=m[k];if((!r.live||now-r.hb>4000)&&(!best||r.hb>m[best].hb))best=k;}   // an abandoned record (owner gone), newest first; never one a live tab owns
+      if(best)t=best;}
+    if(!t)t=mpsNewTok();
+    try{sessionStorage.setItem('pta_mp_token_'+(room||''),t);}catch(e){}
+    const put=live=>{const mm=load();mm[t]={hb:Date.now(),live};save(mm);};put(true);
     if(MPS.tokHB)clearInterval(MPS.tokHB);MPS.tokHB=setInterval(()=>put(true),1000);addEventListener('pagehide',()=>put(false));}
+  else{if(!t)t=mpsNewTok();try{sessionStorage.setItem('pta_mp_token_',t);}catch(e){}}
   return t;}
 function mpsB64(ab){const u=new Uint8Array(ab);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s);}
 function mpsUnB64(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer;}
@@ -8637,8 +8644,7 @@ function mpsHostIncoming(conn){let ok=false;mpsLog('player '+conn.peer.slice(0,6
     try{msg("A PLAYER TRIED TO JOIN BUT THE CONNECTION FAILED (STRICT NETWORK?)",'#fa8',4);}catch(e){}try{conn.close();}catch(e){}};
   const t=setTimeout(()=>fail('timeout'),20000),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&(pc.iceConnectionState==='failed'||pc.connectionState==='failed'))fail('ice failed');},500);
   conn.on('open',()=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
-function mpsHostAccept(id,ep){const n=[...NETH.peers.values()].filter(P=>!P.rej&&P.id!==id).length;const P=netHostAddPeer(id,ep,{kind:ep.kind});
-  if(n>=mpsMaxRemotes()){mpsLog('room full: refused '+String(id).slice(0,6));netHostReject(P,1);return;}mpsLog('player '+String(id).slice(0,6)+' connected ('+ep.kind+')');
+function mpsHostAccept(id,ep){const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)mpsLog('player '+String(id).slice(0,6)+' connected ('+ep.kind+')');
   if(MPS.ui&&MPS.ui.screen==='room')mpsHide();}
 NET.onPeerDrop=P=>{mpsLog((P.q?P.q.mpName:'player')+' left');try{if(P.q&&state==='play')msg(P.q.mpName+' DISCONNECTED (CAN REJOIN WITH THE SAME CODE)','#fc8',3);}catch(e){}};
 function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
