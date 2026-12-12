@@ -8623,33 +8623,49 @@ function mpsGather(pc,ms){return new Promise(res=>{if(pc.iceGatheringState==='co
 // ---------------------------------------------------------------- connection diagnostics (lobby / connecting / error screens and the NET panel; never drawn in plain gameplay)
 // Tracks the signalling step reached, the live ICE / connection / channel states, local+remote candidate types and the selected pair, so a failed
 // real-device attempt can be read off the screen (large text) and copied with COPY DIAGNOSTICS.
-const MPS_DG={on:false,role:'',steps:[],pc:null,ch:null,loc:{},rem:{},seen:new Set(),pair:'',err:'',t0:0,fail:''};
+const MPS_DG={on:false,role:'',steps:[],pc:null,ch:null,loc:{},rem:{},seen:new Set(),pair:'',err:'',t0:0,fail:'',list:{loc:[],rem:[]},added:0,addErr:[],pairsT:[],closedBy:'',iceFailAt:0,closeTag:''};
 function dgZero(){return{host:0,mdns:0,srflx:0,prflx:0,relay:0,tcp:0};}
-function dgReset(role){Object.assign(MPS_DG,{on:true,role,steps:[],pc:null,ch:null,loc:dgZero(),rem:dgZero(),seen:new Set(),pair:'',err:'',fail:'',t0:performance.now()});}
+function dgReset(role){Object.assign(MPS_DG,{on:true,role,steps:[],pc:null,ch:null,loc:dgZero(),rem:dgZero(),seen:new Set(),pair:'',err:'',fail:'',t0:performance.now(),list:{loc:[],rem:[]},added:0,addErr:[],pairsT:[],pairs:0,closedBy:'',iceFailAt:0,closeTag:''});}
 function dgStep(s){if(!MPS_DG.on)dgReset(MPS.role||'');const L=MPS_DG.steps;const t=((performance.now()-MPS_DG.t0)/1000).toFixed(1)+'s '+s;if(L.length&&L[L.length-1].slice(L[L.length-1].indexOf(' ')+1)===s)return;L.push(t);if(L.length>40)L.splice(0,L.length-40);}
 function dgErr(s){if(!MPS_DG.on)return;MPS_DG.err=String(s).slice(0,240);dgStep('ERROR: '+MPS_DG.err);}
 function dgCand(side,c){const s=typeof c==='string'?c:(c&&c.candidate)||'';if(!s||!/candidate/.test(s))return;const k=side+'|'+s.replace(/^a=/,'').trim();if(MPS_DG.seen.has(k))return;MPS_DG.seen.add(k);
   const f=s.replace(/^a=/,'').trim().split(/\s+/),m=/ typ (\w+)/.exec(s);let t=m?m[1]:'host';const addr=f[4]||'';if(t==='host'&&/\.local$/i.test(addr))t='mdns';
-  const o=MPS_DG[side];o[t]=(o[t]||0)+1;if(/ tcp /i.test(s))o.tcp++;}
+  const o=MPS_DG[side];o[t]=(o[t]||0)+1;if(/ tcp /i.test(s))o.tcp++;const L=MPS_DG.list[side];if(L.length<10)L.push(t+' '+dgAddr(addr)+(/ tcp /i.test(s)?' tcp':''));}
+// address class for the readout: v4/v6, private / CGNAT (carrier) / link-local / public; public addresses are partly masked
+function dgAddr(a){a=String(a||'');if(/\.local$/i.test(a))return 'mdns(.local)';if(a.includes(':')){const l=a.toLowerCase();const c=/^fe80/.test(l)?'v6 link-local':/^f[cd]/.test(l)?'v6 private':/^::1$/.test(l)?'v6 loopback':'v6 public';return c+' '+(c==='v6 public'?l.split(':').slice(0,2).join(':')+':\u2026':l.split('%')[0]);}
+  const q=a.split('.').map(Number);if(q.length!==4||q.some(isNaN))return a.slice(0,24);const pv=q[0]===10||(q[0]===172&&q[1]>=16&&q[1]<32)||(q[0]===192&&q[1]===168),cg=q[0]===100&&q[1]>=64&&q[1]<128,ll=q[0]===169&&q[1]===254,lo=q[0]===127,z=q[0]===0;
+  return pv?'v4 private '+a:cg?'v4 carrier(CGNAT) '+a:ll?'v4 link-local '+a:lo?'v4 loopback':z?'v4 0.0.0.0':'v4 public '+q[0]+'.'+q[1]+'.x.x';}
 function dgSdp(side,sdp){for(const l of String(sdp||'').split(/\r?\n/))if(l.startsWith('a=candidate:'))dgCand(side,l.slice(2));}
 function dgSdpCount(sdp){return (String(sdp||'').match(/^a=candidate:/gm)||[]).length;}
 function dgWatch(pc,label){if(!pc)return;MPS_DG.pc=pc;if(pc._dg)return;pc._dg=1;dgStep(label);
   pc.addEventListener('icecandidate',e=>{if(e.candidate&&e.candidate.candidate)dgCand('loc',e.candidate);else dgStep('my addresses: all found');});
   pc.addEventListener('icegatheringstatechange',()=>dgStep('address search: '+pc.iceGatheringState));
-  pc.addEventListener('iceconnectionstatechange',()=>dgStep('ICE '+pc.iceConnectionState));
+  pc.addEventListener('iceconnectionstatechange',()=>{const st=pc.iceConnectionState;dgStep('ICE '+st);if(st==='failed'&&!MPS_DG.iceFailAt)MPS_DG.iceFailAt=performance.now();if(st==='connected'||st==='completed')MPS_DG.iceFailAt=0;});
   pc.addEventListener('connectionstatechange',()=>dgStep('connection '+pc.connectionState));
   pc.addEventListener('datachannel',e=>{if(!MPS_DG.ch)MPS_DG.ch=e.channel;});
-  try{const a=pc.addIceCandidate;pc.addIceCandidate=function(c){try{if(c)dgCand('rem',c);}catch(x){}return a.apply(pc,arguments);};}catch(x){}
+  try{const a=pc.addIceCandidate;pc.addIceCandidate=function(c){try{if(c)dgCand('rem',c);}catch(x){}const p=a.apply(pc,arguments);try{Promise.resolve(p).then(()=>{if(c&&(c.candidate||typeof c==='string'))MPS_DG.added++;},e=>{const m=(e&&(e.name+': '+e.message))||String(e);MPS_DG.addErr.push(m.slice(0,120));dgStep('addIceCandidate error: '+m.slice(0,80));});}catch(x){}return p;};}catch(x){}
+  try{const cl=pc.close;pc.close=function(){if(pc.signalingState!=='closed'){const ice=pc.iceConnectionState;MPS_DG.closedBy=(MPS_DG.closeTag||(MPS.transport==='peerjs'?'PeerJS library (it closes the link when ICE fails)':'unknown'))+' at '+((performance.now()-MPS_DG.t0)/1000).toFixed(1)+' s, ICE was '+ice;dgStep('link closed by '+MPS_DG.closedBy);}return cl.apply(pc,arguments);};}catch(x){}
   try{const l=pc.setLocalDescription;pc.setLocalDescription=function(){const p=l.apply(pc,arguments);Promise.resolve(p).then(()=>dgStep('my '+((pc.localDescription&&pc.localDescription.type)||'description')+' made'),e=>dgErr('setLocalDescription: '+(e&&e.message||e)));return p;};}catch(x){}
   try{const r=pc.setRemoteDescription;pc.setRemoteDescription=function(d){try{if(d)dgSdp('rem',d.sdp);}catch(x){}const p=r.apply(pc,arguments);Promise.resolve(p).then(()=>dgStep('their '+((d&&d.type)||'description')+' received'),e=>dgErr('setRemoteDescription: '+(e&&e.message||e)));return p;};}catch(x){}}
 // a PeerJS connection creates its RTCPeerConnection a moment later: poll for it
-function dgAttach(get,label,ms){const t0=performance.now(),w=setInterval(()=>{let pc=null;try{pc=get();}catch(e){}if(pc){clearInterval(w);dgWatch(pc,label);}else if(performance.now()-t0>(ms||20000))clearInterval(w);},50);}
+function dgAttach(get,label,ms,hold){const t0=performance.now(),w=setInterval(()=>{let pc=null;try{pc=get();}catch(e){}if(pc){clearInterval(w);dgWatch(pc,label);if(hold)dgHold(pc,hold);}else if(performance.now()-t0>(ms||20000))clearInterval(w);},10);}
+// PeerJS closes the RTCPeerConnection the moment ICE reports 'failed' (browsers declare a pair dead after ~15 s without a STUN answer). Keep it open
+// until the game's own join deadline instead, so late candidates (slow .local lookups, a second network) still get a chance; the game closes it at the deadline.
+function dgHold(pc,until){const f=pc.oniceconnectionstatechange;if(typeof f!=='function')return;pc.oniceconnectionstatechange=function(ev){if(pc.iceConnectionState==='failed'&&performance.now()<until()){dgStep('ICE failed early: keeping the link open until the join deadline');return;}return f.apply(this,arguments);};}
+// what ended an attempt, with the real elapsed time and state (not just the deadline)
+function dgFailMsg(deadlineMs){const pc=MPS_DG.pc,now=((performance.now()-MPS_DG.t0)/1000).toFixed(1),st=pc?pc.iceConnectionState:'not started';
+  if(MPS_DG.iceFailAt)return 'ICE failed after '+((MPS_DG.iceFailAt-MPS_DG.t0)/1000).toFixed(1)+' s (no address pair answered); gave up at '+now+' s';
+  if(pc&&st==='closed')return 'link was closed after '+now+' s'+(MPS_DG.closedBy?' by '+MPS_DG.closedBy:'');
+  return 'no direct path after '+now+' s (ICE '+st+(pc&&pc.connectionState?', connection '+pc.connectionState:'')+')';}
 async function dgPoll(){const pc=MPS_DG.pc;if(!MPS_DG.on||!pc)return;try{if(pc.localDescription)dgSdp('loc',pc.localDescription.sdp);if(pc.remoteDescription)dgSdp('rem',pc.remoteDescription.sdp);}catch(e){}
   if(!pc.getStats||pc.signalingState==='closed')return;try{const st=await pc.getStats();let sel=null;const C={};
     st.forEach(r=>{if(r.type==='local-candidate'||r.type==='remote-candidate')C[r.id]=r;if(r.type==='transport'&&r.selectedCandidatePairId)sel=r.selectedCandidatePairId;});
     if(!sel)st.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.nominated||r.selected))sel=r.id;});
     st.forEach(r=>{if(r.type==='remote-candidate'&&r.candidateType==='prflx'&&!MPS_DG.seen.has('rp|'+r.id)){MPS_DG.seen.add('rp|'+r.id);MPS_DG.rem.prflx++;}});
-    let pairs=0,inprog=0;st.forEach(r=>{if(r.type==='candidate-pair'){pairs++;if(r.state==='in-progress'||r.state==='waiting')inprog++;}});MPS_DG.pairs=pairs;MPS_DG.pairsChecking=inprog;
+    let pairs=0,inprog=0;const T=[];st.forEach(r=>{if(r.type==='candidate-pair'){pairs++;if(r.state==='in-progress'||r.state==='waiting')inprog++;const lc=C[r.localCandidateId]||{},rc=C[r.remoteCandidateId]||{};
+      const fam=c=>c.address||c.ip?(String(c.address||c.ip).includes(':')?'v6':/\.local$/i.test(String(c.address||c.ip))?'mdns':'v4'):'?';
+      T.push({l:(lc.candidateType||'?')+' '+fam(lc),r:(rc.candidateType||'?')+' '+fam(rc),state:r.state||'?',nom:!!r.nominated,rqOut:r.requestsSent|0,rsIn:r.responsesReceived|0,rqIn:r.requestsReceived|0,rsOut:r.responsesSent|0});}});
+    MPS_DG.pairs=pairs;MPS_DG.pairsChecking=inprog;MPS_DG.pairsT=T.slice(0,8);
     if(sel){const p=st.get?st.get(sel):null;const pr=p||[...st.values()].find(r=>r.id===sel);if(pr){const lc=C[pr.localCandidateId]||{},rc=C[pr.remoteCandidateId]||{};
       MPS_DG.pair=(lc.candidateType||'?')+' '+(lc.protocol||'')+'  to  '+(rc.candidateType||'?')+' '+(rc.protocol||'')+(pr.currentRoundTripTime?'  rtt '+Math.round(pr.currentRoundTripTime*1000)+' ms':'');}}}catch(e){}}
 setInterval(()=>{dgPoll();const el=document.getElementById('mpsDiag');if(el)el.textContent=dgText(true);},700);
@@ -8660,16 +8676,21 @@ function dgHint(){const D=MPS_DG,L=D.loc,R=D.rem,pc=D.pc;if(!pc)return MPS.trans
   if(!lt&&pc.iceGatheringState==='complete')return 'THIS DEVICE FOUND NO NETWORK ADDRESSES (WEBRTC BLOCKED?)';
   if(!L.srflx&&pc.iceGatheringState==='complete')return 'NO STUN ANSWER: UDP TO THE INTERNET LOOKS BLOCKED';
   if(!rt&&pc.remoteDescription)return 'NO ADDRESSES RECEIVED FROM THE OTHER DEVICE';
-  if(st==='failed'||st==='disconnected'||D.fail){if(!L.host&&!R.host&&(L.mdns||R.mdns))return 'BOTH DEVICES HID THEIR WI-FI ADDRESS (.local NAMES). IF .local CAN\u2019T BE LOOKED UP AND THE ROUTER WON\u2019T LOOP BACK, ONLY A RELAY (TURN) CAN CONNECT';
+  const T=D.pairsT||[];if((st==='failed'||st==='disconnected'||st==='closed'||D.fail)&&T.length&&T.every(t=>t.rsIn===0)&&T.some(t=>t.rqOut>0))return 'CHECKS WERE SENT BUT NEVER ANSWERED: THE OTHER DEVICE IS NOT REACHABLE AT THE ADDRESSES IT GAVE'+(MPS.lan?'':'. TRY LOCAL WI-FI MODE ON BOTH DEVICES');
+  if(st==='failed'||st==='disconnected'||st==='closed'||D.fail){if(!L.host&&!R.host&&(L.mdns||R.mdns))return 'BOTH DEVICES HID THEIR WI-FI ADDRESS (.local NAMES). IF .local CAN\u2019T BE LOOKED UP AND THE ROUTER WON\u2019T LOOP BACK, ONLY A RELAY (TURN) CAN CONNECT';
     if(L.host+L.mdns&&R.host+R.mdns)return 'BOTH SIDES SENT WI-FI ADDRESSES BUT NO PATH WORKED: THE WI-FI MAY BLOCK DEVICE-TO-DEVICE TRAFFIC (CLIENT ISOLATION) OR .local NAMES DON\u2019T RESOLVE';
-    return 'NO DIRECT PATH FOUND';}
+    return 'NO DIRECT PATH FOUND'+((L.mdns||R.mdns)&&!MPS.lan?'. TRY LOCAL WI-FI MODE ON BOTH DEVICES':'');}
   return st==='checking'?'TRYING ADDRESS PAIRS\u2026':'';}
 function dgText(big){const D=MPS_DG,pc=D.pc,ch=D.ch;if(!D.on)return 'NO CONNECTION ATTEMPT YET';const L=[];
   L.push('STEP: '+(D.steps.length?D.steps[D.steps.length-1].replace(/^[\d.]+s /,''):'-'));
   if(pc){L.push('GATHERING: '+pc.iceGatheringState+'   ICE: '+pc.iceConnectionState);L.push('CONNECTION: '+(pc.connectionState||'n/a')+'   CHANNEL: '+(ch?ch.readyState:'none yet'));}
   else L.push('TRANSPORT: '+(MPS.transport||'-')+'   (no WebRTC link yet)');
-  L.push('MINE:   '+dgN(D.loc));L.push('THEIRS: '+dgN(D.rem));
+  L.push('MINE:   '+dgN(D.loc));L.push('THEIRS: '+dgN(D.rem));if(MPS.lan)L.push('LOCAL WI-FI MODE: ON'+(MPS.lanOk===false?' (MIC PERMISSION REFUSED)':MPS.lanOk?' (permission granted)':''));
+  if(D.list.loc.length)L.push('MY ADDRS: '+D.list.loc.slice(0,5).join(' | '));if(D.list.rem.length)L.push('THEIR ADDRS: '+D.list.rem.slice(0,5).join(' | '));
+  if(pc)L.push('ADDED THEIR ADDRS: '+D.added+' ok'+(D.addErr.length?', '+D.addErr.length+' ERRORS: '+D.addErr[0]:''));
   L.push('PAIR: '+(D.pair||'none yet')+(D.pairs?'   ('+D.pairs+' pairs tried)':''));
+  for(const t of (D.pairsT||[]).slice(0,big?4:8))L.push('  '+t.l+' \u2192 '+t.r+'  '+t.state.toUpperCase()+(t.nom?' NOM':'')+'  checks sent '+t.rqOut+' answered '+t.rsIn+' | got '+t.rqIn+' replied '+t.rsOut);
+  if(D.closedBy)L.push('CLOSED BY: '+D.closedBy);
   const h=dgHint();if(h)L.push('\u2192 '+h);if(D.err)L.push('LAST ERROR: '+D.err);
   if(!big){L.push('--- steps ---');L.push(...D.steps);}return L.join('\n');}
 function dgReport(){const S=(()=>{try{return mpsStatus();}catch(e){return{};}})();return ['PIXEL THEFT AUTO connection diagnostics',new Date().toISOString(),navigator.userAgent,'role '+(MPS.role||'-')+' / '+MPS_DG.role+'  transport '+MPS.transport+'  room '+(MPS.room||'-')+'  state '+MPS.state+'  net v'+NET.ver,
@@ -8707,7 +8728,7 @@ function mpsHost(o){o=o||{};if(MPS.role)return;MPS.role='host';MPS.mode=o.mode==
   MP.on=true;MP.mode=MPS.mode;MP.ff=MPS.ff;NET.role='host';NET.headless=MPS.nohost;NET.room=MPS.room;
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   mpsLog('host '+MPS.mode+(MPS.ff?' ff':'')+(MPS.nohost?' no-player':'')+' via '+MPS.transport);mpsNetBtn(true);
-  if(MPS.transport==='peerjs')mpsBrokerHost(MPS.room,0);else{MPS.state='hosting';if(MPS.transport==='manual')mpsManualHost();}
+  mpsLanPrime();if(MPS.transport==='peerjs')mpsBrokerHost(MPS.room,0);else{MPS.state='hosting';if(MPS.transport==='manual')mpsManualHost();}
   if(o.showRoom&&MPS.transport==='peerjs')mpsShow('room');}
 async function mpsBrokerHost(code,tries){MPS.state='broker';try{await mpsLoadPeer();}catch(e){mpsFail('broker',String(e.message||e));return;}
   let pk;try{pk=new Peer(MPS_PREFIX+code,mpsPeerOpts());}catch(e){mpsFail('nowebrtc');return;}MPS.peer=pk;let opened=false;
@@ -8718,11 +8739,11 @@ async function mpsBrokerHost(code,tries){MPS.state='broker';try{await mpsLoadPee
     if(!opened&&/network|server-error|socket-error|socket-closed|ssl-unavailable|browser-incompatible|invalid-key/.test(t)){clearTimeout(to);mpsFail(t==='browser-incompatible'?'nowebrtc':'broker');}});
   pk.on('disconnected',()=>{if(MPS.peer===pk&&!pk.destroyed){mpsLog('broker link dropped, retrying');setTimeout(()=>{try{if(pk.disconnected&&!pk.destroyed)pk.reconnect();}catch(e){}},2500);}});
   pk.on('connection',conn=>mpsHostIncoming(conn));}
-function mpsHostIncoming(conn){let ok=false;mpsLog('player '+conn.peer.slice(0,6)+' connecting');dgReset('host');dgStep('player '+conn.peer.slice(5,11)+' knocked (their offer came through the room server)');dgAttach(()=>conn.peerConnection,'peer connection made');
+function mpsHostIncoming(conn){let ok=false;mpsLog('player '+conn.peer.slice(0,6)+' connecting');dgReset('host');dgStep('player '+conn.peer.slice(5,11)+' knocked (their offer came through the room server)');const tJ=performance.now();dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
   const dch=setInterval(()=>{if(conn.dataChannel){MPS_DG.ch=conn.dataChannel;clearInterval(dch);}},100);setTimeout(()=>clearInterval(dch),MPS_JOIN_MS);
-  const fail=why=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);MPS.failedJoins++;MPS_DG.fail=why;dgErr('join attempt failed: '+why+(why==='timeout'?' (no direct path after '+MPS_JOIN_MS/1000+' s)':''));mpsLog('player '+conn.peer.slice(0,6)+' could not connect ('+why+')');
+  const fail=why=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);MPS.failedJoins++;MPS_DG.fail=why;dgErr('join attempt failed: '+dgFailMsg());MPS_DG.closeTag='game (host join deadline)';mpsLog('player '+conn.peer.slice(0,6)+' could not connect ('+why+')');
     try{msg("A PLAYER TRIED TO JOIN BUT THE CONNECTION FAILED (STRICT NETWORK?)",'#fa8',4);}catch(e){}try{conn.close();}catch(e){}};
-  const t=setTimeout(()=>fail('timeout'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&(pc.iceConnectionState==='failed'||pc.connectionState==='failed'))fail('ice failed');},500);
+  const t=setTimeout(()=>fail(MPS_DG.iceFailAt?'ice failed':'timeout'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&pc.signalingState==='closed')fail('closed');},500);   // ICE 'failed' alone no longer ends it early (see dgHold)
   conn.on('open',()=>{if(ok)return;ok=true;dgStep('data channel open');clearTimeout(t);clearInterval(w);mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
 function mpsHostAccept(id,ep){const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)
   mpsLog('player '+String(id).slice(0,6)+' connected ('+ep.kind+')');
@@ -8731,14 +8752,14 @@ NET.onPeerDrop=(P,q)=>{q=q||P.q;if(P.rej)return;mpsLog((q?q.mpName:'player')+' l
 function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
 // copy-paste host: one offer per joiner
 async function mpsManualHost(){if(MPS.role!=='host')mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;}
-  dgReset('copy-paste host');const ep=mpsManualEndpoint(),id='m'+(++MPS.manualN);MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');mpsShow('manual-host',{offer:'',busy:true});
+  await mpsLanPrime();dgReset('copy-paste host');const ep=mpsManualEndpoint(),id='m'+(++MPS.manualN);MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');mpsShow('manual-host',{offer:'',busy:true});
   try{await ep.pc.setLocalDescription(await ep.pc.createOffer());await mpsGather(ep.pc,15000);
     const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}
   ep.onopen(()=>{dgStep('data channel open');mpsHostAccept(id,ep);mpsShow('manual-host',{offer:'',done:true});});}
 async function mpsManualHostAnswer(txt){const ep=MPS.manualEp;if(!ep)return;try{const o=await mpsUnpack(txt);if(o.t!=='a')throw new Error('Paste the REPLY code from the joining player.');
     dgStep('reply code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');await ep.pc.setRemoteDescription({type:'answer',sdp:o.sdp});mpsShow('manual-host',{offer:'',waiting:true});
     let t0=performance.now();const vis=()=>{if(!document.hidden)t0=Math.max(t0,performance.now()-5000);};document.addEventListener('visibilitychange',vis);
-    const w=setInterval(()=>{if(ep.open){clearInterval(w);document.removeEventListener('visibilitychange',vis);return;}const st=ep.pc.iceConnectionState;if(st==='failed'||performance.now()-t0>MPS_JOIN_MS){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=st==='failed'?'ice failed':'timeout';dgErr(st==='failed'?'ICE failed: no address pair worked':'timed out after '+MPS_JOIN_MS/1000+' s (ICE '+st+')');mpsFail('ice');}},500);}
+    const w=setInterval(()=>{if(ep.open){clearInterval(w);document.removeEventListener('visibilitychange',vis);return;}const st=ep.pc.iceConnectionState;if(st==='closed'||performance.now()-t0>MPS_JOIN_MS){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
   catch(e){mpsShow('manual-host',{offer:'',note:String(e.message||e)});}}
 // ---------------------------------------------------------------- client
 function mpsJoin(code,o){o=o||{};code=mpsNorm(code);if(MPS.role)return;if(code.length!==MPS_LEN&&(o.transport||'peerjs')==='peerjs'){mpsShow('join');return;}
@@ -8759,14 +8780,14 @@ async function mpsDial(retry){const again=why=>{mpsLog('connect failed: '+why);i
     const opened=await new Promise(res=>{if(pk.open)return res(true);const t=setTimeout(()=>res(false),12000);pk.on('open',()=>{clearTimeout(t);res(true);});pk.on('error',()=>{if(!pk.open){clearTimeout(t);res(false);}});});
     if(!opened){try{pk.destroy();}catch(e){}MPS.peer=null;again('broker');return;}}
   else if(MPS.peer.disconnected){try{MPS.peer.reconnect();}catch(e){}}
-  MPS.state=retry?'reconnecting':'connecting';dgReset('join');dgStep('room server reached, asking host '+MPS.room);const conn=MPS.peer.connect(MPS_PREFIX+MPS.room,{reliable:true,serialization:'raw'});let done=false;dgAttach(()=>conn.peerConnection,'peer connection made');
+  MPS.state=retry?'reconnecting':'connecting';await mpsLanPrime();dgReset('join');if(MPS.lan)dgStep('local Wi-Fi mode '+(MPS.lanOk?'on':'on, but no mic permission'));dgStep('room server reached, asking host '+MPS.room);const tJ=performance.now();const conn=MPS.peer.connect(MPS_PREFIX+MPS.room,{reliable:true,serialization:'raw'});let done=false;dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
   const dch=setInterval(()=>{if(conn.dataChannel){MPS_DG.ch=conn.dataChannel;clearInterval(dch);}},100);setTimeout(()=>clearInterval(dch),MPS_JOIN_MS);
-  const D=MPS.dialing={fail:why=>{if(done)return;done=true;MPS_DG.fail=why;dgErr(why==='ice'?((MPS_DG.pc&&MPS_DG.pc.iceConnectionState==='failed')?'ICE failed: no address pair worked':'timed out after '+MPS_JOIN_MS/1000+' s (ICE '+(MPS_DG.pc?MPS_DG.pc.iceConnectionState:'not started')+')'):why);clearTimeout(t);clearInterval(w);MPS.dialing=null;try{conn.close();}catch(e){}if(why==='nocode'&&retry)again('ice');else again(why);}};
-  const t=setTimeout(()=>D.fail('ice'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&(pc.iceConnectionState==='failed'||pc.connectionState==='failed'))D.fail('ice');},500);
+  const D=MPS.dialing={fail:why=>{if(done)return;done=true;MPS_DG.fail=why;dgErr(why==='ice'?dgFailMsg():why);MPS_DG.closeTag='game (join deadline)';clearTimeout(t);clearInterval(w);MPS.dialing=null;try{conn.close();}catch(e){}if(why==='nocode'&&retry)again('ice');else again(why);}};
+  const t=setTimeout(()=>D.fail('ice'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&pc.signalingState==='closed')D.fail('ice');},500);   // a 15 s ICE 'failed' waits for the deadline
   conn.on('open',()=>{if(done)return;done=true;clearTimeout(t);clearInterval(w);MPS.dialing=null;dgStep('data channel open');mpsClientUp(mpsConnEndpoint(conn));});}
 function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), saying hello');ep.onclose(()=>mpsClientLost(ep));
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
-NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
+NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';mpsLanRelease();dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
 NET.onReject=why=>{if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
 function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
@@ -8774,7 +8795,7 @@ function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')ret
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
 async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(o.v!==NET.ver)throw new Error(NET_REJ[2]);
     try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.err=null;MPS.noRetry=false;MPS.state='connecting';dgReset('copy-paste join');dgStep('host code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');
-    MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken('');mpsNetBtn(true);const ep=mpsManualEndpoint();MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');
+    MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken('');mpsNetBtn(true);await mpsLanPrime();const ep=mpsManualEndpoint();MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');
     await ep.pc.setRemoteDescription({type:'offer',sdp:o.sdp});await ep.pc.setLocalDescription(await ep.pc.createAnswer());await mpsGather(ep.pc,15000);
     const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'a',v:NET.ver,sdp});dgStep('reply code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-join',{reply:code,n});ep.onopen(()=>{dgStep('data channel open');mpsClientUp(ep);});
     // The guest can't see when the host pastes the reply, so it waits MPS_MANUAL_WAIT for the host (about the host's own 20 s ICE limit) and shows a countdown;
@@ -8782,7 +8803,7 @@ async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=
     MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;let hidAt=0;const vis=()=>{if(document.hidden)hidAt=performance.now();else{if(hidAt)MPS.manualDeadline+=performance.now()-hidAt;hidAt=0;MPS.manualDeadline=Math.max(MPS.manualDeadline,performance.now()+15000);}};document.addEventListener('visibilitychange',vis);
     const w=setInterval(()=>{if(document.hidden)return;if(ep.open||MPS.state==='connected'){clearInterval(w);return;}const left=MPS.manualDeadline-performance.now(),c=document.getElementById('mpsCount');
       if(c)c.textContent='Giving up in '+Math.max(0,Math.ceil(left/1000))+' s (touch COPY REPLY to wait longer)';
-      if(ep.pc.iceConnectionState==='failed'||left<=0){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=ep.pc.iceConnectionState==='failed'?'ice failed':'timeout';dgErr(ep.pc.iceConnectionState==='failed'?'ICE failed: no address pair worked':'gave up waiting for the host (ICE '+ep.pc.iceConnectionState+')');try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
+      if(left<=0){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
   catch(e){mpsShow('manual-join',{note:String(e.message||e)});}}
 function mpsLeave(){try{if(MPS.peer)MPS.peer.destroy();}catch(e){}try{for(const e of MPS_BR.values())e.close();}catch(e){}location.href=location.href.split('?')[0].split('#')[0];}
 // ---------------------------------------------------------------- errors
@@ -8796,6 +8817,22 @@ const MPS_ERR={
   manual:['COPY-PASTE FAILED',''],nobridge:['TEST BRIDGE MISSING','transport=bridge needs an automation harness.']};
 function mpsFail(kind,extra){const e=MPS_ERR[kind]||['ERROR',''];try{if(MPS_DG.on&&!MPS_DG.err)dgErr(e[0]+(extra?': '+extra:''));}catch(x){}MPS.state='error';MPS.err={kind,title:e[0]+(kind==='nocode'?': '+MPS.room:''),text:(extra&&kind!=='broker'?extra:e[1])+(kind==='broker'&&extra?' ('+extra+')':'')};
   MPS.lastErr=kind;mpsLog('ERROR '+kind+(extra?': '+extra:''));if(MPS.dialing){const D=MPS.dialing;MPS.dialing=null;}mpsShow('error');}
+// ---------------------------------------------------------------- LOCAL WI-FI MODE
+// Without camera/mic permission, browsers only offer the default-route network and hide private addresses behind random .local names (RFC 8828 mode 2).
+// Two devices on the same Wi-Fi or on a phone hotspot then often can't find each other (the phone's default route is cellular; .local lookups fail).
+// With mic permission granted, Chrome and Safari offer every interface with its real address. We ask for the mic once and switch it off right away:
+// nothing is recorded or sent. &lanhold=1 (test hook) keeps the mic open until the link is up, in case a browser only unlocks addresses while capturing.
+MPS.lan=(()=>{try{return (RTCQ&&RTCQ.get('lan')==='1')||localStorage.getItem('pta_mp_lan')==='1';}catch(e){return false;}})();MPS.lanOk=null;MPS.lanStream=null;
+async function mpsLanPrime(){if(!MPS.lan)return;if(MPS.lanOk&&!(RTCQ&&RTCQ.get('lanhold')==='1'))return;
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){MPS.lanOk=false;dgStep('local Wi-Fi mode: this browser has no mic access (getUserMedia missing)');return;}
+  try{const st=await Promise.race([navigator.mediaDevices.getUserMedia({audio:true,video:false}),new Promise((_,rej)=>setTimeout(()=>rej({name:'no answer to the mic prompt in 20 s'}),20000))]);MPS.lanOk=true;
+    if(RTCQ&&RTCQ.get('lanhold')==='1'){if(MPS.lanStream)for(const t of MPS.lanStream.getTracks())t.stop();MPS.lanStream=st;dgStep('local Wi-Fi mode: mic allowed (held open until connected)');}
+    else{for(const t of st.getTracks())t.stop();dgStep('local Wi-Fi mode: mic allowed and switched off');}}
+  catch(e){MPS.lanOk=false;dgStep('local Wi-Fi mode: mic refused ('+(e&&e.name||e)+')');}}
+function mpsLanRelease(){if(MPS.lanStream){for(const t of MPS.lanStream.getTracks())t.stop();MPS.lanStream=null;}}
+function mpsLanSet(on,back){MPS.lan=!!on;try{localStorage.setItem('pta_mp_lan',on?'1':'0');}catch(e){}if(!on){MPS.lanOk=null;mpsLanRelease();mpsShow(back.screen,back.d);return;}
+  mpsLanPrime().then(()=>mpsShow(back.screen,Object.assign({},back.d,{note:MPS.lanOk?'LOCAL WI-FI MODE IS ON. Turn it on on the other device too.':'The microphone permission was refused, so LOCAL WI-FI MODE cannot help. Allow the mic in the browser settings and try again.'})));}
+function mpsLanBtn(screen,d){return mpsBtn('LOCAL WI-FI MODE: '+(MPS.lan?'ON':'OFF'),()=>{if(MPS.lan)mpsLanSet(false,{screen,d});else mpsShow('lan',{back:{screen,d}});},MPS.lan?'on':'','mpsLan');}
 // ---------------------------------------------------------------- big-text overlay UI (DOM; created only when online play is used)
 function mpsCSS(){if(document.getElementById('ptaMPcss'))return;const st=document.createElement('style');st.id='ptaMPcss';st.textContent=
  '#ptaMP{position:fixed;inset:0;z-index:60;background:rgba(4,6,20,.94);color:#fff;font:bold clamp(20px,2.6vmin + 10px,34px)/1.35 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5em;padding:3vmin;box-sizing:border-box;overflow:auto;text-align:center;touch-action:manipulation}'+
@@ -8824,16 +8861,21 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
     A(mpsEl('h1',{},['HOST AN ONLINE GAME']),txt('Up to 4 players. Your friends join with a room code.'),
       row(mpsBtn('CO-OP',()=>{o.mode='coop';o.ff=false;mpsShow('host');},o.mode==='coop'?'on':'','mpsCoop'),mpsBtn('PVP',()=>{o.mode='pvp';o.ff=true;mpsShow('host');},o.mode==='pvp'?'on':'','mpsPvp')),
       row(mpsBtn('FRIENDLY FIRE: '+(o.ff?'ON':'OFF'),()=>{o.ff=!o.ff;mpsShow('host');},o.ff?'on':'','mpsFF')),
-      row(mpsBtn(o.nohost?'HOST SCREEN ONLY (NO PLAYER)':'I PLAY TOO',()=>{o.nohost=!o.nohost;mpsShow('host');},'','mpsNoHost')),
+      row(mpsBtn(o.nohost?'HOST SCREEN ONLY (NO PLAYER)':'I PLAY TOO',()=>{o.nohost=!o.nohost;mpsShow('host');},'','mpsNoHost')),row(mpsLanBtn('host',d)),d.note?txt(d.note,MPS.lanOk===false?'err':'small'):null,
       row(mpsBtn('START HOSTING',()=>{mpsHide();mpsHost({mode:o.mode,ff:o.ff,nohost:o.nohost,showRoom:true});},'go','mpsStart'),mpsBtn('COPY-PASTE MODE',()=>{mpsHide();MPS.mode=o.mode;MPS.ff=o.ff;MPS.nohost=o.nohost;mpsHost({mode:o.mode,ff:o.ff,nohost:o.nohost,transport:'manual'});},'','mpsManH'),mpsBtn('BACK',mpsHide,'bk','mpsBack')),
       txt('Keys: ENTER start \u00b7 ESC back','small'));}
+  else if(screen==='lan'){const b=d.back||{screen:'join',d:{}};
+    A(mpsEl('h1',{},['LOCAL WI-FI MODE']),txt('For two devices on the same Wi-Fi or on a phone\u2019s hotspot.'),
+      txt('Your browser will now ASK TO USE THE MICROPHONE. Please allow it. The game switches the microphone off straight away: nothing is recorded or sent.'),
+      txt('Why: without that permission the browser hides this device\u2019s Wi-Fi address, and the two devices can\u2019t find each other. Turn this on on BOTH devices.','small'),
+      row(mpsBtn('TURN ON (ASKS FOR MIC)',()=>mpsLanSet(true,b),'go','mpsLanOn'),mpsBtn('NO THANKS',()=>mpsShow(b.screen,b.d),'bk','mpsLanNo')));}
   else if(screen==='room'){A(mpsEl('h1',{},['YOUR ROOM CODE']),mpsEl('div',{class:'code',id:'mpsRoomCode'},[MPS.state==='hosting'?MPS.room:'\u2026']),
-      txt(MPS.state==='hosting'?'Friends: tap JOIN GAME on the title screen and type this code.':'Opening the room\u2026'),txt('The code also stays on your screen. Press F2 or NET for details.','small'),row(mpsBtn('PLAY',mpsHide,'go','mpsPlay')),MPS_DG.on?dgBox():null);}
+      txt(MPS.state==='hosting'?'Friends: tap JOIN GAME on the title screen and type this code.':'Opening the room\u2026'),txt('The code also stays on your screen. Press F2 or NET for details.','small'),row(mpsBtn('PLAY',mpsHide,'go','mpsPlay'),mpsLanBtn('room',{})),d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='join'){const slots=mpsEl('div',{class:'slots'});for(let i=0;i<MPS_LEN;i++)slots.appendChild(mpsEl('div',{class:'slot'},[MPS.typed[i]||'']));
     const pad=mpsEl('div',{class:'pad'});for(const ch of MPS_ALPHA)pad.appendChild(mpsBtn(ch,()=>{if(MPS.typed.length<MPS_LEN){MPS.typed+=ch;mpsShow('join',d);}},'','mpsK'+ch));
     A(mpsEl('h1',{},['JOIN A GAME']),txt('Type the host\u2019s room code'),slots,pad,
       row(mpsBtn('\u232b DELETE',()=>{MPS.typed=MPS.typed.slice(0,-1);mpsShow('join',d);},'bk','mpsDel'),mpsBtn('JOIN',()=>{if(MPS.typed.length===MPS_LEN){const c=MPS.typed;mpsHide();mpsJoin(c,{transport:RTCQ&&RTCQ.get('transport')||undefined});}},MPS.typed.length===MPS_LEN?'go':'','mpsJoinGo')),
-      row(mpsBtn('COPY-PASTE MODE',()=>{mpsShow('manual-join',{});},'','mpsManJ'),mpsBtn('BACK',mpsHide,'bk','mpsBack')),d.note?txt(d.note,'err'):null,txt('Keyboard works too: letters, BACKSPACE, ENTER','small'));}
+      row(mpsBtn('COPY-PASTE MODE',()=>{mpsShow('manual-join',{});},'','mpsManJ'),mpsLanBtn('join',{}),mpsBtn('BACK',mpsHide,'bk','mpsBack')),d.note?txt(d.note,'err'):null,txt('Keyboard works too: letters, BACKSPACE, ENTER','small'));}
   else if(screen==='connecting'||screen==='reconnecting'){const s=Math.round((performance.now()-MPS.t0)/1000);
     A(mpsEl('h1',{},[screen==='connecting'?'CONNECTING\u2026':'CONNECTION LOST']),txt(screen==='connecting'?'Joining room '+MPS.room:'Reconnecting to room '+MPS.room+' (try '+MPS.reconnect.tries+')'),
       txt('This can take up to '+MPS_JOIN_MS/1000+' seconds.','small'),dgBox(),row(mpsBtn(screen==='connecting'?'CANCEL':'LEAVE',mpsLeave,'bk','mpsCancel')));}
@@ -8842,7 +8884,7 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
       row(E.kind==='broker'||E.kind==='ice'?mpsBtn('COPY-PASTE INSTEAD',()=>{if(host){mpsManualHost();}else{mpsShow('manual-join',{});}},'go','mpsErrManual'):null,
         !host&&E.kind!=='reject'?mpsBtn('TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
           if(NETC.on){location.href=location.href.split('?')[0]+'?join='+c;return;}mpsJoin(c,{transport:tr});},'','mpsRetry'):null,
-        host&&state==='play'?mpsBtn('KEEP PLAYING (OFFLINE)',mpsHide,'','mpsKeep'):null,mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsTitle')),MPS_DG.on?dgBox():null);}
+        host&&state==='play'?mpsBtn('KEEP PLAYING (OFFLINE)',mpsHide,'','mpsKeep'):null,mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsTitle')),E.kind==='ice'?row(mpsLanBtn('error',{})):null,d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='manual-host'){let cpy;const ta=mpsEl('textarea',{readonly:'',id:'mpsOffer'});ta.value=d.offer||'';const ra=mpsEl('textarea',{id:'mpsAnswerIn',placeholder:'Paste the reply code here'});
     A(mpsEl('h1',{},['COPY-PASTE CONNECTION']),txt(d.done?'Player connected! Add another or close.':d.busy?'Making your code\u2026':d.waiting?'Connecting\u2026':'1) Send this code to the other player (text, chat, email).'),
       d.offer?ta:null,d.offer?txt('('+(d.n|0)+' network addresses in this code'+(d.n?'':' — NONE FOUND, it cannot work')+')','small'+(d.n?'':' err')):null,d.offer?row(cpy=mpsBtn('COPY CODE',()=>{ta.focus();ta.select();try{ta.setSelectionRange(0,ta.value.length);}catch(e){}mpsCopyText(ta.value,cpy,'COPY CODE');},'','mpsCopy'),navigator.share?mpsBtn('SHARE…',()=>mpsShareText(ta.value,'Pixel Theft Auto code'),'','mpsShare'):null):null,
@@ -8865,9 +8907,9 @@ addEventListener('keydown',e=>{const c=e.code;
   if(c==='Escape'&&(s==='manual-host'||s==='manual-join'))mpsHide();},true);
 // ---------------------------------------------------------------- status panel + JSON for agents
 function dgJSON(){const D=MPS_DG,pc=D.pc;if(!D.on)return null;return{role:D.role,step:D.steps.length?D.steps[D.steps.length-1].replace(/^[\d.]+s /,''):null,steps:D.steps.slice(),signaling:pc?pc.signalingState:null,gathering:pc?pc.iceGatheringState:null,ice:pc?pc.iceConnectionState:null,
-  connection:pc?(pc.connectionState||null):null,channel:D.ch?D.ch.readyState:null,local:Object.assign({},D.loc),remote:Object.assign({},D.rem),pair:D.pair||null,pairsTried:D.pairs|0,hint:dgHint()||null,failure:D.fail||null,lastError:D.err||null,joinTimeoutMs:MPS_JOIN_MS,iceServers:MPS_ICE.iceServers.map(s=>[].concat(s.urls)).flat()};}
+  connection:pc?(pc.connectionState||null):null,channel:D.ch?D.ch.readyState:null,local:Object.assign({},D.loc),remote:Object.assign({},D.rem),pair:D.pair||null,pairsTried:D.pairs|0,pairs:(D.pairsT||[]).slice(),addrs:{local:D.list.loc.slice(),remote:D.list.rem.slice()},remoteAdded:D.added,addErrors:D.addErr.slice(),closedBy:D.closedBy||null,iceFailedAtS:D.iceFailAt?+((D.iceFailAt-D.t0)/1000).toFixed(1):null,lanMode:!!MPS.lan,lanPermission:MPS.lanOk==null?null:!!MPS.lanOk,hint:dgHint()||null,failure:D.fail||null,lastError:D.err||null,joinTimeoutMs:MPS_JOIN_MS,iceServers:MPS_ICE.iceServers.map(s=>[].concat(s.urls)).flat()};}
 function mpsKB(tx){return typeof netKBps==='function'?+netKBps(tx).toFixed(2):0;}
-function mpsStatus(){const host=MPS.role==='host',S={v:NET.ver,build:'p3e',role:MPS.role,state:MPS.state,transport:MPS.transport,room:MPS.room||null,mode:host?MPS.mode:(NETC.mode&1?'pvp':'coop'),ff:host?MPS.ff:!!(NETC.mode&2),
+function mpsStatus(){const host=MPS.role==='host',S={v:NET.ver,build:'p3f',role:MPS.role,state:MPS.state,transport:MPS.transport,room:MPS.room||null,mode:host?MPS.mode:(NETC.mode&1?'pvp':'coop'),ff:host?MPS.ff:!!(NETC.mode&2),
   hostHasPlayer:host?!MPS.nohost:!(NETC.mode&4),bot:!!BOT.on,error:MPS.err?{kind:MPS.err.kind,title:MPS.err.title,text:MPS.err.text}:null,failedJoins:MPS.failedJoins,seed:typeof _simSeed!=='undefined'?_simSeed>>>0:null,log:MPS.log.slice(-8),diag:dgJSON()};
   const me=MPS.role?(host?(localPlayer?{slot:0,name:'P1',eid:player.eid}:{slot:null,name:'HOST (NO PLAYER)',eid:null}):{slot:NETC.slot,name:'P'+(NETC.slot+1),eid:NETC.eid}):null;
   if(me&&(!host||localPlayer)){const b=player.inCar||player;Object.assign(me,{x:Math.round(b.x),y:Math.round(b.y),inCar:!!player.inCar,stars:stars,money:player.money|0,hp:Math.round(player.hp||0)});}S.me=me;
