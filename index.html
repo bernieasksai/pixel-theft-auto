@@ -989,8 +989,10 @@ function startMission(o){if(mission){msg('FINISH YOUR CURRENT JOB FIRST','#f88')
 function cleanupMission(){const m=mission;if(!m)return;if(m.car){m.car.missionCar=false;}if(m.ped){m.ped.keep=false;}if(m.thugs)for(const t of m.thugs)t.keep=false;
   const i=CONTACTS.findIndex(c=>c.type===m.type);if(i>=0)offers[i]=genOffer(m.type);mission=null;}
 function completeMission(bonus){const m=mission;const v=Math.round(m.reward*(bonus||1));addMoney(v);gainXP(m.xp);career.missions++;msg('JOB COMPLETE!  +$'+v,'#7f7',3.5);sfx('level');cleanupMission();saveT=1;}
-function failMission(why){msg('JOB FAILED: '+why,'#f55',3.5);cleanupMission();}
-function deliverMissionCar(o){const c=player.inCar,b=.5+.5*c.hp/c.maxHp;startFade("VINNIE'S BOYS TAKE THE CAR...",()=>{exitCarAt(o);const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);completeMission(b);},1);}
+function failMission(why){msg('JOB FAILED: '+why,'#f55',3.5);cleanupMission();try{refreshMenu();}catch(e){}}   // an open hand-in menu must lose its job item
+function deliverOk(m,c){return !!(m&&m===mission&&m.type==='steal'&&c&&m.car===c&&!c.wreck&&player.inCar===c);}
+function deliverMissionCar(o){const c=player.inCar,m=mission;if(!deliverOk(m,c)){msg("VINNIE'S ORDER IS OFF",'#f88',2);return;}const b=.5+.5*c.hp/c.maxHp;
+  startFade("VINNIE'S BOYS TAKE THE CAR...",()=>{if(!deliverOk(m,c))return;exitCarAt(o);const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);completeMission(b);},1);}   // re-checked: the job can fail (car wrecked) between menu and fade
 function updateMission(dt){const m=mission;if(!m||state!=='play')return;const p=player,tg=p.inCar||p,dd=q=>Math.hypot(tg.x-q.x,tg.y-q.y);m.t+=dt;
   if(m.type==='delivery'){if(m.stage===0){if(dd(m.a)<30){m.stage=1;m.b=randSidewalk(m.a.x,m.a.y,900,1700);m.timer=Math.round(Math.hypot(m.b.x-m.a.x,m.b.y-m.a.y)/115+25);m.target=m.b;m.obj='Deliver the package!';msg('GOT THE PACKAGE - GO!','#ffd23a');sfx('pick');}}
     else{m.timer-=dt;if(m.timer<=0)return failMission('TOO SLOW');if(dd(m.b)<30)completeMission();}}
@@ -7575,7 +7577,8 @@ function plTopUp(){if(players.length<=1)return;const fx=focus.x,fy=focus.y,vr=Ma
 hookWrap('updatePlayer','v9id.updatePlayer',(o=>function(dt){const r=o.apply(this,arguments);if(players.length>1)for(const p of players){if(p===localPlayer||p===player||!plAlive(p))continue;plCollect(p);}return r;}));
 function plCollect(p){const body=plBody(p);for(let i=pickups.length-1;i>=0;i--){const k=pickups[i];if(Math.hypot(k.x-body.x,k.y-body.y)>(p.inCar?22:15))continue;
   let took=true;if(k.type==='cash')p.money=(p.money|0)+(k.val||0);else if(k.type==='health'){if(p.hp>=100)took=false;else p.hp=Math.min(100,p.hp+40);}
-  else if(k.type==='smg'||k.type==='shotgun'){const wi=k.type==='smg'?4:5;if(p.ammo)p.ammo[wi]=(p.ammo[wi]|0)+30;if(p.owned)p.owned[wi]=true;}
+  else if(k.type==='smg'||k.type==='shotgun'||k.type==='pistol'){const wi=k.type==='smg'?4:k.type==='shotgun'?5:3,n=k.type==='smg'?90:k.type==='shotgun'?16:24;   // same amounts as P1 (v2b updatePlayer)
+    if(p.ammo)p.ammo[wi]=(p.ammo[wi]|0)+n;if(wi!==3){p.owned=p.owned||[];p.owned[wi]=true;}}
   if(took)pickups.splice(i,1);}}
 
 // cop bullets / explosions can hit any player (SP: same as hitting `player`)
@@ -7610,6 +7613,13 @@ window.__game.pl={players:()=>players,local:()=>localPlayer,addDummy:plAddDummy,
   nearest:nearestPlayer,body:plBody,near:nearAnyPlayer,outOfSight:outOfSightAll,dist:plDist,chase:plChaseTarget,
   eid:{alloc:eidAlloc,get:eidGet,next:()=>EID.next,stamp:eidStampAll,reset:eidReset,stats:EID.stats,map:EID.map}};
 window.PTA=window.PTA||{};PTA.players={list:()=>players,local:()=>localPlayer,nearest:nearestPlayer,near:nearAnyPlayer,outOfSight:outOfSightAll,eid:eidGet};
+
+// expired projectiles leave the registry (bullets are removed by splice in many places): drop any registered bullet no longer in bullets[]
+const EID_BUL=new Set();
+if(typeof fire==='function')hookWrap('fire','v9id.fireReg',(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)if(bullets[i]&&bullets[i].eid)EID_BUL.add(bullets[i]);return r;}));
+function eidPruneBullets(){if(!EID_BUL.size)return;const live=new Set(bullets);for(const b of EID_BUL)if(!live.has(b)){if(EID.map.get(b.eid)===b)EID.map.delete(b.eid);EID_BUL.delete(b);EID.stats.bulFreed=(EID.stats.bulFreed|0)+1;}}
+hookWrap('update','v9id.bulPrune',(o=>function(){const r=o.apply(this,arguments);eidPruneBullets();return r;}));
+hookWrap('startGame','v9id.bulReset',(o=>function(){EID_BUL.clear();return o.apply(this,arguments);}));
 
 // v9ps: single-player pause gate + SFX bus mute.
 //
@@ -8128,7 +8138,9 @@ function plInsideOf(o){return o&&o.mpG?o.mpG.interior||null:(o===player?interior
 function mpSwapFields(a,b){const ta=Object.assign({},a),tb=Object.assign({},b);
   for(const k in ta)if(!(k in tb))delete a[k];Object.assign(a,tb);for(const k in tb)if(!(k in ta))delete b[k];Object.assign(b,ta);}
 function mpMapFix(){for(const q of players)if(q&&q.eid)EID.map.set(q.eid,q);}
-function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.fire;keys.ShiftLeft=!!m.sprint;
+const MP_IN_STALE=400;// ms: a remote's held buttons expire when no input packet arrived for this long (link stalled / tab frozen)
+function mpInStale(m){return m&&m.t!=null&&performance.now()-m.t>MP_IN_STALE;}
+function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;if(mpInStale(m)){MP.stats.staleIn=(MP.stats.staleIn|0)+1;return;}keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.fire;keys.ShiftLeft=!!m.sprint;
     if(m.aimOk&&!player.inCar)player.a=m.aim;return;}
   const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
@@ -8141,6 +8153,8 @@ function mpRun(q,fn,input){if(!q||q===player||MP.act)return fn();
   finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=null;
     focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
+function mpHeadHits(){const L=MP.headHits||[];MP.headHits=[];for(const [eid,dmg] of L){const q=mpByEid(eid);if(!q||!q.active)continue;
+  mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});MP.stats.headHits=(MP.stats.headHits|0)+1;}}
 // ---- debug second local player ----
 function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;const q={};
   for(const k in player){const v=player[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local')continue;
@@ -8163,7 +8177,7 @@ function mpSeatTaken(c){for(const o of players)if(o&&o!==player&&o.inCar===c)ret
 hookWrap('tryEnter','v9mp.tryEnter',(o=>function(){if(!MP.on||players.length<2||player.inCar||interior)return o.apply(this,arguments);
   let best=null,bd=14;for(const c of cars){if(c.wreck)continue;const d=carDist(c,player.x,player.y);if(d<bd){bd=d;best=c;}}
   if(best&&mpSeatTaken(best)){msg('CAR IS TAKEN','#f88',1.2);return;}return o.apply(this,arguments);}));
-hookWrap('startGame','v9mp.startGame',(o=>function(){const r=o.apply(this,arguments);if(MP.on)try{mpAddP2();}catch(e){MP.err=String(e);}return r;}));
+hookWrap('startGame','v9mp.startGame',(o=>function(){const r=o.apply(this,arguments);if(MP.on&&!(typeof NET!=='undefined'&&NET.role))try{mpAddP2();}catch(e){MP.err=String(e);}return r;}));
 // tag peds a player provoked (shot at / punched near) so their hostile/flee AI runs against that player
 function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.cop&&Math.abs(p.x-x)<60&&Math.abs(p.y-y)<60)near.push([p,!!p.hostile,p.state]);
   const r=fn();for(const [p,h,st] of near)if((p.hostile&&!h)||(p.state==='flee'&&st!=='flee')||p.dead)p.mpTgt=eid;return r;}
@@ -8210,8 +8224,9 @@ hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&l
   if(!localPlayer){// host with no player of its own: the first outdoor remote's window runs the whole tick; the rest tick in their own windows
     const rs=players.filter(q=>q&&q!==player);if(!rs.length)return o.apply(this,arguments);
     const pr=rs.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||rs[0],A=arguments;let r;
-    mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
+    MP.headHits=[];MP.headWin=true;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=false;}mpHeadHits();for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
     MP.stats.headless=(MP.stats.headless|0)+1;return r;}
+  if(phone.open&&phone.app==='inv8'&&typeof openInv8==='function'){phone.open=false;openInv8();}   // v9p.invHop runs inside, where the phone is already hidden: open INVENTORY here
   const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause';let r;
   if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
     try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead')menu=mn;if(ps&&state==='play')state='pause';}}
@@ -8237,12 +8252,13 @@ hookWrap('fire','v9mp.fire',(o=>function(x,y,a,wi,owner){const n=bullets.length,
   if(MP.on&&owner==='player')for(let i=n;i<bullets.length;i++)if(!bullets[i].oe)bullets[i].oe=player.eid;return r;}));
 function mpBulletHits(bl,q,dt){if(!q||!q.active||q.inCar||(q.lvl|0)!==(bl.lvl|0))return false;if(q.mpG&&q.mpG.state!=='play')return false;
   return segCircle(bl.x,bl.y,bl.x+bl.vx*dt,bl.y+bl.vy*dt,q.x,q.y,5)&&tileW(bl.x+bl.vx*dt,bl.y+bl.vy*dt)!==BLD;}
-hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||(MP.act&&!MP.headWin)||players.length<2)return o.apply(this,arguments);
+  const hw=!!MP.act;// screen-only host: the whole world steps inside one remote's window, so hits on other players are applied after it (mpHeadHits)
   const bl=bullets[i];if(!bl)return;const own=bl.owner==='player'?(mpByEid(bl.oe)||player):null;
   for(const q of players){if(q===own)continue;if(q===player&&!own)continue;// enemy bullets vs the local player: core code does it
     if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
-    const dmg=bl.dmg;bullets.splice(i,1);mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
-  const a=arguments;if(own&&own!==player){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
+    const dmg=bl.dmg;bullets.splice(i,1);if(hw){(MP.headHits||(MP.headHits=[])).push([q.eid,dmg]);return;}mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
+  const a=arguments;if(own&&own!==player&&!hw){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
 // car-vs-car crashes involving another player's car run in that player's window (damage/heat credit)
 hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
   let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
@@ -8351,7 +8367,7 @@ const NA8=a=>Math.round((((a%TAU)+TAU)%TAU)/TAU*256)&255,NA16=a=>Math.round((((a
 const NCT=Object.keys(CAR_TYPES);
 // message types
 const NM={hello:1,welcome:2,input:3,snap:4,event:5,ping:6,reject:7};
-const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'GAME VERSION DOES NOT MATCH THE HOST. RELOAD BOTH PAGES.',3:'THE HOST REMOVED YOU FROM THE GAME',4:'YOU REJOINED FROM ANOTHER TAB'};
+const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'GAME VERSION DOES NOT MATCH THE HOST. RELOAD BOTH PAGES.',3:'THE HOST REMOVED YOU FROM THE GAME',4:'YOU REJOINED FROM ANOTHER TAB',5:'THE HOST STARTED A NEW GAME. TAP TRY AGAIN TO JOIN IT.'};
 // order-independent snapshot checksum (both ends compute it over the decoded entity set -> desync indicator)
 function netH(id,key){let h=(2166136261^id)>>>0;for(let i=0;i<key.length;i++){h^=key.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
 // ---------------------------------------------------------------- entity records (shared by host encoder and client decoder)
@@ -8398,7 +8414,9 @@ const P_=P;// map block size (P is the grid constant from build_v1)
 function ringTileAt(x,y){for(let r=1;r<8;r++)for(let k=0;k<16;k++){const a=k/16*TAU,tx=x+Math.cos(a)*r*T,ty=y+Math.sin(a)*r*T;if(tileW(tx,ty)===SIDE)return{x:tx,y:ty};}return null;}
 // takeover: tell the old tab it was replaced (it must not auto-reconnect and fight for the seat), then close its link
 function netHostReplace(o){o.rej=1;try{if(typeof MPS_REPLACED!=='undefined'){MPS_REPLACED.add(String(o.id));if(MPS_REPLACED.size>64)MPS_REPLACED.delete(MPS_REPLACED.values().next().value);}}catch(e){}const w=new NW(4);w.u8(NM.reject);w.u8(4);try{o.ep.send(w.out(),{reliable:true});}catch(e){}setTimeout(()=>{try{o.ep.close();}catch(e){}},400);}
-function netHostReject(P,why){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why);try{P.ep.send(w.out(),{reliable:true});}catch(e){}setTimeout(()=>{try{P.ep.close();}catch(e){}netHostDrop(P);},300);}
+function netHostReject(P,why){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why);try{P.ep.send(w.out(),{reliable:true});}catch(e){}
+  if(why===3||why===5){if(P.token)NETH.left.delete(P.token);P.token='';netHostDrop(P);}   // kicked / room reset: the seat is free at once (no rejoin hold)
+  setTimeout(()=>{try{P.ep.close();}catch(e){}netHostDrop(P);},300);}
 function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return;   // stale/replaced connection: ignore everything
   const r=new NR(buf),t=r.u8();
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)P.rtt=Math.max(0,(performance.now()>>>0)-t0);else{const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);P.ep.send(w.out(),{reliable:false});}return;}
@@ -8413,7 +8431,7 @@ function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return
     if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');P.ep.send(w.out(),{reliable:true});}
   else if(t===NM.input&&P.q&&P.q.mpPeer===P.id){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
-    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc});}}
+    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
 function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.view.h/2+NETH.margin,inside=!!(q.mpG&&q.mpG.interior);const out=[];
   if(inside||!q.active&&!(q.mpG&&q.mpG.state==='dead'))return out;
   const inR=e=>Math.abs(e.x-b.x)<hw&&Math.abs(e.y-b.y)<hh;
@@ -8467,6 +8485,7 @@ function netClientRecv(buf){const r=new NR(buf),t=r.u8();NETC.rx.push([performan
 function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||state!=='play'||!!NET.uiOpen;const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
   const k=L?{}:Object.assign({},inputDir()),useM=gtime-mouse.last<3;if(!L)netTouchDir(k);let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&(keys.Space||mouse.down)?32:0);
   let aim=0;if(useM&&!L){const mw=mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
+  if(L&&NETC.sEc!=null){NETC.ec=NETC.sEc;NETC.rc=NETC.sRc;NETC.wc=NETC.sWc;}else{NETC.sEc=NETC.ec;NETC.sRc=NETC.rc;NETC.sWc=NETC.wc;}   // presses made while paused / in a menu are dropped, not delivered later
   w.u8(b);w.u16(aim);w.u8(NETC.ec);w.u8(NETC.rc);w.u8(NETC.wc);const o=w.out();NETC.ep.send(o,{reliable:false});NETC.tx.push([performance.now(),o.byteLength]);while(NETC.tx.length&&performance.now()-NETC.tx[0][0]>2000)NETC.tx.shift();}
 // a joiner on touch: the move stick becomes digital WASD (on foot: 8 directions; driving: throttle / reverse / steer relative to the car)
 function netTouchDir(k){if(typeof TOUCHUI==='undefined'||!TOUCHUI||typeof TS==='undefined')return;const j=TS.joy;if(!j||j.l<.25)return;
@@ -8528,6 +8547,7 @@ hookWrap('update','v9net.update',(o=>function(dt){if(!NET.role)return o.apply(th
 hookWrap('notify','v9net.notify',(o=>function(text,cat,pri,opt){if(NET.role==='host'&&MP.act&&player.mpPeer){netHostEvent(player.mpPeer,text,opt&&opt.col);return;}return o.apply(this,arguments);}));
 // client: keyboard actions become input counters; menus/phone/shops stay closed (host is authoritative)
 hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||state==='title'||state==='over')return o.apply(this,arguments);
+  if(state==='pause'){if(code==='KeyP'||code==='Escape'||code==='KeyM')return o.apply(this,arguments);return;}   // paused: no E/R/Q actions reach the host
   if(code==='KeyE'||code==='Enter'){NETC.ec=(NETC.ec+1)&255;return;}if(code==='KeyR'){NETC.rc=(NETC.rc+1)&255;return;}if(code==='KeyQ'||code==='Tab'){NETC.wc=(NETC.wc+1)&255;return;}
   if(code==='KeyM')return o.apply(this,arguments);
   if(state==='pause'&&(code==='KeyP'||code==='Escape'))return o.apply(this,arguments);}));   // a joiner paused by the screen locking / tab hiding must be able to resume (PLAY / tap / P)
@@ -8801,7 +8821,7 @@ function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), sayi
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
 NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';mpsLanRelease();dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
-NET.onReject=why=>{if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
+NET.onReject=why=>{if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail('newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
 function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
@@ -8826,8 +8846,11 @@ const MPS_ERR={
   taken:['ROOM CODE ALREADY IN USE','Someone else is using that room code. Pick another code, or let the game pick one.'],
   lost:['CONNECTION LOST','Could not reconnect to the host for 60 seconds. The host may have left, or the network changed.'],
   reject:['CAN\u2019T JOIN',''],replaced:['YOU REJOINED FROM ANOTHER TAB','This player is now playing from another tab or window. This tab will not reconnect, so the two do not fight over the same player.'],nowebrtc:['ONLINE PLAY NOT SUPPORTED','This browser cannot make direct connections (no WebRTC). Try Chrome, Firefox or Safari.'],
+  newgame:['THE HOST STARTED A NEW GAME','The host deleted the save and started over, so this room was reset. Tap TRY AGAIN to join the new game with the same code.'],
   manual:['COPY-PASTE FAILED',''],nobridge:['TEST BRIDGE MISSING','transport=bridge needs an automation harness.']};
-function mpsFail(kind,extra){const e=MPS_ERR[kind]||['ERROR',''];try{if(MPS_DG.on&&!MPS_DG.err)dgErr(e[0]+(extra?': '+extra:''));}catch(x){}MPS.state='error';MPS.err={kind,title:e[0]+(kind==='nocode'?': '+MPS.room:''),text:(extra&&kind!=='broker'?extra:e[1])+(kind==='broker'&&extra?' ('+extra+')':'')};
+const MPS_HINT_KINDS=new Set(['ice','lost','broker','nocode']);
+const MPS_ANDROID_HINT='  ANDROID: ALLOW CHROME\u2019S \u201cNEARBY DEVICES\u201d PERMISSION (SETTINGS > APPS > CHROME > PERMISSIONS), THEN TRY AGAIN.';
+function mpsFail(kind,extra){const e=MPS_ERR[kind]||['ERROR',''];try{if(MPS_DG.on&&!MPS_DG.err)dgErr(e[0]+(extra?': '+extra:''));}catch(x){}MPS.state='error';MPS.err={kind,title:e[0]+(kind==='nocode'?': '+MPS.room:''),text:(extra&&kind!=='broker'?extra:e[1])+(kind==='broker'&&extra?' ('+extra+')':'')+(MPS_HINT_KINDS.has(kind)?MPS_ANDROID_HINT:'')};
   MPS.lastErr=kind;mpsLog('ERROR '+kind+(extra?': '+extra:''));if(MPS.dialing){const D=MPS.dialing;MPS.dialing=null;}mpsShow('error');}
 // ---------------------------------------------------------------- LOCAL WI-FI MODE
 // Without camera/mic permission, browsers only offer the default-route network and hide private addresses behind random .local names (RFC 8828 mode 2).
@@ -9002,5 +9025,11 @@ hookWrap('update','v9rtc.update',(o=>function(dt){if(NET.role==='host'&&!((MPS.p
     if(h)mpsHost({room:RTCQ.get('room')||'',mode:RTCQ.get('mode')==='pvp'?'pvp':'coop',ff:RTCQ.has('ff')?RTCQ.get('ff')==='1':undefined,nohost:RTCQ.get('nohost')==='1',transport:tr});
     if(h&&RTCQ.get('seed')&&/^\d+$/.test(RTCQ.get('seed')))try{PTA.rng.seed(+RTCQ.get('seed'));mpsLog('sim seed '+RTCQ.get('seed'));}catch(e){}
     else if(tr==='manual'){MPS.typed='';mpsShow('manual-join',{});}else mpsJoin(j,{transport:tr});};setTimeout(go,300);})();
+
+// host: Delete save + new game (or any fresh start) while guests are in the room. Their actors cannot survive the reset, so the room
+// is ended cleanly: every guest gets reject 5 (THE HOST STARTED A NEW GAME + TRY AGAIN) and its seat is freed at once; the host's
+// room code stays open, so they can rejoin the new game straight away with fresh actors.
+hookWrap('startGame','v9rtc.newGame',(o=>function(){if(NET.role==='host'&&state!=='title'){   // only a restart of a running game (the debug shell starts from the title with guests already linked)
+  let n=0;for(const P of [...NETH.peers.values()]){if(!P.rej){netHostReject(P,5);n++;}}NETH.left.clear();for(let i=players.length-1;i>=0;i--){const q=players[i];if(q&&q.mpPeer){players.splice(i,1);try{eidDrop(q);}catch(e){}}}if(n)MPS.newGameKicks=(MPS.newGameKicks|0)+n;}return o.apply(this,arguments);}));
 
 </script></body></html>
