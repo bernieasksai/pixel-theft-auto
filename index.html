@@ -1050,7 +1050,18 @@ function wasted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='WASTE
 function busted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='BUSTED';if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;const inv0=player.inv.length;msg('BUSTED: WEAPONS'+(inv0?' + STOLEN GOODS':'')+' CONFISCATED'+(fine>0?'  FINE -$'+fine:''),'#f88',3.5);
   career.busts++;if(inv0)player.inv=[];player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');saveGame();}
-function respawn(){interior=null;const s=ringTile(150,500,t=>t===SIDE)||{x:player.x,y:player.y};
+// respawn point: outside the door of the hospital nearest to where the player died / was busted (all deaths, drowning included).
+// The spot must be dry land you can stand on (not water, sea or a building); otherwise the nearest such tile around the hospital, then the old nearby-sidewalk pick.
+function respawnSafeTile(x,y){const tx=Math.floor(x/T),ty=Math.floor(y/T);if(tx<1||ty<1||tx>=N-1||ty>=N-1)return false;const t=map[ty*N+tx];
+  if(t===BLD||t===WATER||(typeof SEA!=='undefined'&&t===SEA))return false;return typeof walkable==='function'?walkable(t):true;}
+function respawnLandNear(x,y){const tx0=Math.floor(x/T),ty0=Math.floor(y/T);if(respawnSafeTile(x,y))return{x,y};
+  for(let r=1;r<40;r++)for(let k=-r;k<=r;k++)for(const [tx,ty] of [[tx0+k,ty0-r],[tx0+k,ty0+r],[tx0-r,ty0+k],[tx0+r,ty0+k]]){const cx=(tx+.5)*T,cy=(ty+.5)*T;if(respawnSafeTile(cx,cy))return{x:cx,y:cy};}
+  return null;}
+function hospitalRespawnPoint(x,y){let best=null,bd=Infinity;
+  for(const o of (typeof pois!=='undefined'?pois:[])){if(!o||o.type!=='hosp'||!o.spot)continue;const d=Math.hypot(o.spot.x-x,o.spot.y-y);if(d<bd){bd=d;best=o;}}
+  if(best){const q=respawnLandNear(best.spot.x,best.spot.y);if(q)return q;}
+  const s=ringTile(150,500,t=>t===SIDE);if(s&&respawnSafeTile(s.x,s.y))return s;return respawnLandNear(x,y)||{x,y};}
+function respawn(){interior=null;const s=hospitalRespawnPoint(player.x,player.y);
   Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
   for(const c of cars)if(c.ai&&c.ai.mode==='chase')c.ai.mode='idle';for(const p of peds)if(p.cop)p.state='wander';
   state='play';msg(deadMsg==='WASTED'?'BACK FROM THE HOSPITAL':'RELEASED ON BAIL','#fff',3);}
@@ -8176,7 +8187,7 @@ function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,
   if(!interior)updateWanted(dt);
   try{stTick(dt);}catch(e){console.error(e);}try{w9Tick(dt,h0);}catch(e){console.error(e);}
   if(!drive&&typeof V4READY!=='undefined'&&V4READY)try{alTickPlayer(dt);}catch(e){console.error(e);}},true);}
-function mpRespawnActor(){const s=ringTile(60,220,t=>t===SIDE)||{x:player.x,y:player.y};
+function mpRespawnActor(){const s=typeof hospitalRespawnPoint==='function'?hospitalRespawnPoint(player.x,player.y):(ringTile(60,220,t=>t===SIDE)||{x:player.x,y:player.y});   // nearest hospital, like single player
   Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
   interior=null;ST.calls=[];ST.task=null;AL.pq=[];AL.gate=null;W9.st={phase:'none',t:0,unit:null,due:0,ep:0};
   for(const c of cars)if(c.ai&&c.ai.mode==='chase'&&c.ai.tgtEid===player.eid){c.ai.mode='idle';c.ai.tgtEid=0;}
@@ -8518,7 +8529,8 @@ hookWrap('notify','v9net.notify',(o=>function(text,cat,pri,opt){if(NET.role==='h
 // client: keyboard actions become input counters; menus/phone/shops stay closed (host is authoritative)
 hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||state==='title'||state==='over')return o.apply(this,arguments);
   if(code==='KeyE'||code==='Enter'){NETC.ec=(NETC.ec+1)&255;return;}if(code==='KeyR'){NETC.rc=(NETC.rc+1)&255;return;}if(code==='KeyQ'||code==='Tab'){NETC.wc=(NETC.wc+1)&255;return;}
-  if(code==='KeyM')return o.apply(this,arguments);}));
+  if(code==='KeyM')return o.apply(this,arguments);
+  if(state==='pause'&&(code==='KeyP'||code==='Escape'))return o.apply(this,arguments);}));   // a joiner paused by the screen locking / tab hiding must be able to resume (PLAY / tap / P)
 // client: draw the other players on foot, and labels / net banner (big text)
 hookWrap('drawWorldOverlays','v9net.drawWorldOverlays',(o=>function(){const r=o.apply(this,arguments);if(NET.role!=='client'||interior)return r;
   for(const g of NETC.others.values())if(g.active&&!g.inCar){try{drawPed(g);g_ring(g);}catch(e){}}return r;}));
