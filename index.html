@@ -8382,7 +8382,7 @@ const NETQ=(()=>{try{return new URLSearchParams(location.search);}catch(e){retur
 // snapshot (netSelf, netPlayers, netHostSnap, netSpawn / netUpd and their readers), welcome / hello / reject. Hosts reject a different
 // version at hello, guests double-check it in welcome. gta2test/netlayout.js hashes those functions and fails when the layout changed
 // without a bump (update gta2test/net_layout.json together with NET.ver).
-const NET={ver:4,shell:false,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};NET.shell=!!NET.role;// shell = the ?mp2=1 debug frames; phase 3 sets NET.role at runtime (v9rtc)
+const NET={ver:5,shell:false,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};NET.shell=!!NET.role;// shell = the ?mp2=1 debug frames; phase 3 sets NET.role at runtime (v9rtc)
 class NetEndpoint{constructor(name){this.name=name||'ep';this.open=false;this._m=[];this._o=[];this._c=[];this.stats={tx:0,rx:0,txN:0,rxN:0};}
   onmessage(f){this._m.push(f);}onopen(f){this._o.push(f);if(this.open)f();}onclose(f){this._c.push(f);}
   _emitOpen(){this.open=true;for(const f of this._o)f();}_emitClose(){this.open=false;for(const f of this._c)f();}
@@ -8442,7 +8442,7 @@ const NET_SLOTCOL=['#ffe040','#4fb4ff','#ff6ad0','#7dff7a'];
 // ---------------------------------------------------------------- HOST
 const NETH={peers:new Map(),left:new Map(),tick:0,every:3,hist:64,margin:250,stats:{snaps:0,full:0,bytes:0,rejoins:0,drops:0}};
 function netHostAddPeer(id,ep,meta){const old=NETH.peers.get(id);if(old)netHostDrop(old);const P={id,ep,q:null,hist:new Map(),ack:0,seq:-1,view:{w:660,h:370},tx:[],rx:[],ready:false,rtt:0,gotIn:0,lostIn:0,token:'',t0:performance.now(),meta:meta||{}};NETH.peers.set(id,P);
-  ep.onmessage((buf,meta)=>{P.rx.push([performance.now(),buf.byteLength]);if(P.rx.length>400)P.rx.splice(0,200);try{netHostRecv(P,buf);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});ep.onclose(()=>netHostDrop(P));return P;}
+  ep.onmessage((buf,meta)=>{P.lastAny=performance.now();P.rx.push([performance.now(),buf.byteLength]);if(P.rx.length>400)P.rx.splice(0,200);try{netHostRecv(P,buf);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});ep.onclose(()=>netHostDrop(P));return P;}
 function netHostDrop(P){if(P.dropped)return;P.dropped=1;const listed=NETH.peers.get(P.id)===P;if(listed)NETH.peers.delete(P.id);NETH.stats.drops++;
   const q0=P.q;P.q=null;if(!listed)return;   // already replaced/removed: never touch the player again
   if(q0){const q=q0,i=players.indexOf(q);if(i>=0)players.splice(i,1);if(q.inCar){q.inCar.driver=null;q.inCar=null;}eidDrop(q);q.eid=0;if(q.mpPeer===P.id)q.mpPeer=null;if(P.token)NETH.left.set(P.token,{q,t:performance.now()});}
@@ -8467,13 +8467,15 @@ const P_=P;// map block size (P is the grid constant from build_v1)
 function ringTileAt(x,y){for(let r=1;r<8;r++)for(let k=0;k<16;k++){const a=k/16*TAU,tx=x+Math.cos(a)*r*T,ty=y+Math.sin(a)*r*T;if(tileW(tx,ty)===SIDE)return{x:tx,y:ty};}return null;}
 // takeover: tell the old tab it was replaced (it must not auto-reconnect and fight for the seat), then close its link
 function netHostReplace(o){o.rej=1;try{if(typeof MPS_REPLACED!=='undefined'){MPS_REPLACED.add(String(o.id));if(MPS_REPLACED.size>64)MPS_REPLACED.delete(MPS_REPLACED.values().next().value);}}catch(e){}const w=new NW(4);w.u8(NM.reject);w.u8(4);try{o.ep.send(w.out(),{reliable:true});}catch(e){}setTimeout(()=>{try{o.ep.close();}catch(e){}},400);}
-function netHostReject(P,why){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why);try{P.ep.send(w.out(),{reliable:true});}catch(e){}
+function netHostReject(P,why,info){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why);if(why===2&&info){w.u8(info.ver);w.str(info.gv);w.str(info.bid);}   // v5: a version reject also tells the guest the host's version + build ID
+  try{P.ep.send(w.out(),{reliable:true});}catch(e){}
   if(why===3||why===5){if(P.token)NETH.left.delete(P.token);P.token='';netHostDrop(P);}   // kicked / room reset: the seat is free at once (no rejoin hold)
   setTimeout(()=>{try{P.ep.close();}catch(e){}netHostDrop(P);},300);}
 function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return;   // stale/replaced connection: ignore everything
   const r=new NR(buf),t=r.u8();
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)P.rtt=Math.max(0,(performance.now()>>>0)-t0);else{const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);P.ep.send(w.out(),{reliable:false});}return;}
-  if(t===NM.hello){const v=r.u8();P.view={w:r.u16(),h:r.u16()};P.name=r.str();P.token=r.n<r.b.length?r.str():'';if(v!==NET.ver){netHostReject(P,2);return;}if(state==='title'||state==='over')return;
+  if(t===NM.hello){const v=r.u8();P.v=v;P.view={w:r.u16(),h:r.u16()};P.name=r.str();P.token=r.n<r.b.length?r.str():'';P.bid=r.n<r.b.length?r.str():'';P.gv=r.n<r.b.length?r.str():'';   // v5: hello carries the build ID + version string
+    if(v!==NET.ver||P.bid!==BUILD_ID){try{if(typeof bvHostTurned==='function')bvHostTurned(P,P.gv,P.bid);}catch(e){}netHostReject(P,2,{ver:NET.ver,gv:GAME_VERSION,bid:BUILD_ID});return;}   // strict: same protocol AND same build, checked before any seat or game stateif(state==='title'||state==='over')return;
     netLeftPrune();
     if(!P.q&&P.token){for(const o of NETH.peers.values())if(o!==P&&o.q&&o.token===P.token){if(performance.now()-(o.rx.length?o.rx[o.rx.length-1][0]:o.t0)>4000){netHostReplace(o);netHostDrop(o);}else P.token='';break;}}   // same player coming back before the host noticed the old link died
     if(!P.q&&P.token&&NETH.left.has(P.token)){const L=NETH.left.get(P.token);let slot=L.q.mpSlot;
@@ -8481,7 +8483,7 @@ function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return
       if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
       NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
     if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
-    if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');P.ep.send(w.out(),{reliable:true});}
+    if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');w.str(BUILD_ID);w.str(GAME_VERSION);P.ep.send(w.out(),{reliable:true});}   // v5: welcome carries the host's build ID + version
   else if(t===NM.input&&P.q&&P.q.mpPeer===P.id){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
     const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
@@ -8515,10 +8517,12 @@ function netKBps(tx){if(tx.length<2)return 0;const dt=(tx[tx.length-1][0]-tx[0][
 function netHostEvent(peerId,text,col){const P=NETH.peers.get(peerId);if(!P)return;const w=new NW(64);w.u8(NM.event);w.u8(1);w.str(text);w.rgb(col||'#ffffff');P.ep.send(w.out(),{reliable:true});}
 // ---------------------------------------------------------------- CLIENT
 const NETC={on:false,ep:null,eid:0,slot:1,seq:0,ec:0,rc:0,wc:0,states:new Map(),last:0,applied:0,bad:0,rx:[],tx:[],others:new Map(),by:new Map(),helloT:0,welcomed:false,rtt:0,mode:0,room:'',reject:0,desync:0,hashOk:0,snapT:[],lost:0,got:0,token:'',stats:{snaps:0,full:0,err:0,drop:0}};
-function netClientRecv(buf){const r=new NR(buf),t=r.u8();NETC.rx.push([performance.now(),buf.byteLength]);while(NETC.rx.length&&performance.now()-NETC.rx[0][0]>2000)NETC.rx.shift();
-  if(t===NM.welcome){const hv=r.u8();if(hv!==NET.ver){try{if(NET.onReject)NET.onReject(2);}catch(e){}return;}NETC.slot=r.u8();NETC.eid=r.vu();const seed=r.u32();NETC.seedOk=seed===_simSeed;r.u32();if(r.n<r.b.length){NETC.mode=r.u8();NETC.room=r.str();}NETC.welcomed=true;NETC.states.clear();NETC.last=0;NETC.wT=performance.now();
+function netClientRecv(buf){NETC.lastAny=performance.now();const r=new NR(buf),t=r.u8();NETC.rx.push([performance.now(),buf.byteLength]);while(NETC.rx.length&&performance.now()-NETC.rx[0][0]>2000)NETC.rx.shift();
+  if(t===NM.welcome){const hv=r.u8();NETC.slot=r.u8();NETC.eid=r.vu();const seed=r.u32();NETC.seedOk=seed===_simSeed;r.u32();if(r.n<r.b.length){NETC.mode=r.u8();NETC.room=r.str();}const hbid=r.n<r.b.length?r.str():'',hgv=r.n<r.b.length?r.str():'';
+    if(hv!==NET.ver||hbid!==BUILD_ID){try{if(NET.onRejectInfo)NET.onRejectInfo(2,{ver:hv,gv:hgv,bid:hbid});else if(NET.onReject)NET.onReject(2);}catch(e){}return;}   // defense in depth: the guest checks the host's protocol and build ID too
+    NETC.welcomed=true;NETC.states.clear();NETC.last=0;NETC.wT=performance.now();
     player.mpName='P'+(NETC.slot+1);player.mpCol=NET_SLOTCOL[NETC.slot%4];player.shirt=player.mpCol;try{if(NET.onWelcome)NET.onWelcome();}catch(e){}return;}
-  if(t===NM.reject){NETC.reject=r.u8();try{if(NET.onReject)NET.onReject(NETC.reject);}catch(e){}return;}
+  if(t===NM.reject){NETC.reject=r.u8();if(NETC.reject===2&&r.n<r.b.length){const hv=r.u8(),hgv=r.str(),hbid=r.n<=r.b.length?r.str():'';try{if(NET.onRejectInfo){NET.onRejectInfo(2,{ver:hv,gv:hgv,bid:hbid});return;}}catch(e){}}try{if(NET.onReject)NET.onReject(NETC.reject);}catch(e){}return;}
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)NETC.rtt=Math.max(0,(performance.now()>>>0)-t0);else if(NETC.ep){const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);NETC.ep.send(w.out(),{reliable:false});}return;}
   if(t===NM.event){const k=r.u8();if(k===1){const tx=r.str(),col=r.rgb();try{notify(tx,null,null,{col});}catch(e){}}return;}
   if(t!==NM.snap)return;const tick=r.u32(),baseT=r.u32();if(tick<=NETC.last){NETC.stats.drop++;return;}
@@ -8579,7 +8583,7 @@ function netClientStart(ep){if(NETC.on)return;NETC.on=true;netClientSetEp(ep||NE
 // (re)attach the client to a transport endpoint: a fresh hello, full snapshot next
 function netClientSetEp(ep){NETC.ep=ep;NETC.welcomed=false;NETC.helloT=-99;NETC.states.clear();NETC.last=0;NETC.bad=0;NETC.reject=0;
   ep.onmessage(b=>{try{netClientRecv(b);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});}
-function netClientHello(){const w=new NW(32);w.u8(NM.hello);w.u8(NET.ver);w.u16(Math.round(LW/S));w.u16(Math.round(LH/S));w.str('P2');w.str(NETC.token||'');NETC.ep.send(w.out(),{reliable:true});}
+function netClientHello(){const w=new NW(32);w.u8(NM.hello);w.u8(NET.ver);w.u16(Math.round(LW/S));w.u16(Math.round(LH/S));w.str('P2');w.str(NETC.token||'');w.str(BUILD_ID);w.str(GAME_VERSION);NETC.ep.send(w.out(),{reliable:true});}
 // ---------------------------------------------------------------- hooks (all fall through when NET.role is null)
 // RTT: each side pings once a second over the unreliable channel; the other side echoes
 let NET_PT=0;function netPing(dt){NET_PT+=dt;if(NET_PT<1)return;NET_PT=0;const w=new NW(8);w.u8(NM.ping);w.u32(performance.now()>>>0);w.u8(0);const b=w.out();
@@ -8840,9 +8844,10 @@ function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
 async function mpsManualHost(){if(MPS.role!=='host')mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;}
   await mpsLanPrime();dgReset('copy-paste host');const ep=mpsManualEndpoint(),id='m'+(++MPS.manualN);MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');mpsShow('manual-host',{offer:'',busy:true});
   try{await ep.pc.setLocalDescription(await ep.pc.createOffer());await mpsGather(ep.pc,15000);
-    const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}
+    const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}
   ep.onopen(()=>{dgStep('data channel open');mpsHostAccept(id,ep);mpsShow('manual-host',{offer:'',done:true});});}
 async function mpsManualHostAnswer(txt){const ep=MPS.manualEp;if(!ep)return;try{const o=await mpsUnpack(txt);if(o.t!=='a')throw new Error('Paste the REPLY code from the joining player.');
+    if(!bvCodeOk(o)){try{bvHostTurned({},o.gv||'',o.b||'');}catch(e){}mpsShow('manual-host',{offer:'',note:'A PLAYER ON A DIFFERENT VERSION WAS TURNED AWAY. Their reply code is from another build. Every device must load the same game link.'});return;}
     dgStep('reply code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');await ep.pc.setRemoteDescription({type:'answer',sdp:o.sdp});mpsShow('manual-host',{offer:'',waiting:true});
     let t0=performance.now();const vis=()=>{if(!document.hidden)t0=Math.max(t0,performance.now()-5000);};document.addEventListener('visibilitychange',vis);
     const w=setInterval(()=>{if(ep.open){clearInterval(w);document.removeEventListener('visibilitychange',vis);return;}const st=ep.pc.iceConnectionState;if(st==='closed'||performance.now()-t0>MPS_JOIN_MS){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
@@ -8875,15 +8880,15 @@ function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), sayi
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
 NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';mpsLanRelease();dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
-NET.onReject=why=>{if(why===2){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('version mismatch');mpsFail('version');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail(MPS.transport==='manual'?'newgamem':'newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
-function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
+NET.onReject=why=>{if(why===2){if(typeof BV!=='undefined'&&!BV.guest)BV.guest={mine:bvMine(),host:bvLabel(null)};MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('version mismatch');mpsFail('version');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail(MPS.transport==='manual'?'newgamem':'newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){try{if(typeof HB!=='undefined')HB.lost=false;}catch(e){}MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
+function mpsClientLost(ep){if(typeof HB!=='undefined'&&HB.lost&&MPS.state==='losthb')return;if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
-async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(o.v!==NET.ver)throw new Error(NET_REJ[2]);
+async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(!bvCodeOk(o)){bvGuestFail({ver:o.v,gv:o.gv||'',bid:o.b||''});return;}
     try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.err=null;MPS.noRetry=false;MPS.state='connecting';dgReset('copy-paste join');dgStep('host code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');
     MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken('');mpsNetBtn(true);await mpsLanPrime();const ep=mpsManualEndpoint();MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');
     await ep.pc.setRemoteDescription({type:'offer',sdp:o.sdp});await ep.pc.setLocalDescription(await ep.pc.createAnswer());await mpsGather(ep.pc,15000);
-    const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'a',v:NET.ver,sdp});dgStep('reply code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-join',{reply:code,n});ep.onopen(()=>{dgStep('data channel open');mpsClientUp(ep);});
+    const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'a',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('reply code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-join',{reply:code,n});ep.onopen(()=>{dgStep('data channel open');mpsClientUp(ep);});
     // The guest can't see when the host pastes the reply, so it waits MPS_MANUAL_WAIT for the host (about the host's own 20 s ICE limit) and shows a countdown;
     // touching the reply screen (COPY REPLY, selecting the text) restarts it so a person relaying the code by chat isn't cut off. ICE failure ends it at once.
     MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;let hidAt=0;const vis=()=>{if(document.hidden)hidAt=performance.now();else{if(hidAt)MPS.manualDeadline+=performance.now()-hidAt;hidAt=0;MPS.manualDeadline=Math.max(MPS.manualDeadline,performance.now()+15000);}};document.addEventListener('visibilitychange',vis);
@@ -9112,5 +9117,104 @@ document.addEventListener('visibilitychange',bgVis);
 // a host that starts (or gets its first guest) while hidden: keep a ticker only while the tab is hidden
 setInterval(()=>{if(document.hidden&&typeof NET!=='undefined'&&NET.role==='host'&&!BG.w&&!BG.tm)bgStart();},1000);
 window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(){return BG.mode;},get ticks(){return BG.ticks;},get steps(){return BG.steps;},get starts(){return BG.starts;},get err(){return BG.err;},tick:bgTick,get muted(){return BG.muted;}};
+
+// v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
+// game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
+// the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
+const BUILD_ID='7b21fc84';
+const GAME_VERSION='0.3.1';
+const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
+function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
+function bvLabel(v){if(!v)return 'UNKNOWN (OLDER BUILD)';if(v.gv)return v.gv+'  (BUILD '+(v.bid||'?')+')';return 'PROTOCOL '+(v.ver!=null?v.ver:'?')+'  (OLDER BUILD, NO BUILD ID)';}
+// host: a guest was turned away (different protocol or different build)
+function bvHostTurned(P,gv,bid){BV.turned++;BV.lastGuest={gv:gv||'',bid:bid||'',ver:P.v};BV.host={mine:bvMine(),guest:bvLabel(BV.lastGuest),t:performance.now(),n:BV.turned};
+  try{mpsLog('turned away a player on a different version: '+BV.host.guest);}catch(e){}bvDraw();}
+// guest: show the version screen (hostV = what the host reported, if anything)
+function bvGuestFail(hostV){BV.lastHost=hostV||null;BV.guest={mine:bvMine(),host:bvLabel(hostV)};
+  try{MPS.noRetry=true;if(MPS.reconnect)MPS.reconnect.on=false;}catch(e){}
+  try{mpsFail('version');}catch(e){}try{NETC.ep&&NETC.ep.close();}catch(e){}bvDraw();}
+NET.onRejectInfo=(why,info)=>{if(why===2)bvGuestFail(info);};
+// copy-paste: the codes carry the build ID too, so a mismatch is caught before any connection
+function bvCodeOk(o){return o&&o.v===NET.ver&&o.b===BUILD_ID;}
+// ---------------------------------------------------------------- screens
+function bvEl(t,cls,txt){const e=document.createElement(t);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+function bvBox(title,rows,note){const b=bvEl('div','bvbox');b.id='ptaBVbox';b.appendChild(bvEl('div','bvtitle',title));
+  for(const [k,v] of rows){const r=bvEl('div','bvrow');r.appendChild(bvEl('div','bvk',k));r.appendChild(bvEl('div','bvv',v));b.appendChild(r);}
+  if(note)b.appendChild(bvEl('div','bvnote',note));return b;}
+function bvCSS(){if(document.getElementById('ptaBVcss'))return;const s=document.createElement('style');s.id='ptaBVcss';s.textContent=
+  '.bvbox{border:3px solid #ff5a5a;background:rgba(40,6,10,.92);border-radius:.5em;padding:.5em .9em;margin:.3em 0;max-width:36em;font:bold clamp(20px,3vmin + 10px,38px)/1.3 system-ui,sans-serif;color:#fff}'+
+  '.bvtitle{color:#ff8a8a;font-size:1.05em;margin-bottom:.2em}.bvrow{margin:.25em 0}.bvk{color:#ffd23a;font-size:.8em}.bvv{font-size:1.15em;color:#fff;word-break:break-word}'+
+  '.bvnote{font-size:.7em;color:#ddd;margin-top:.3em}'+
+  '#ptaBVhost{position:fixed;left:50%;top:3vmin;transform:translateX(-50%);z-index:70;text-align:center;max-width:94vw}'+
+  '#ptaBVhost button{font:bold clamp(16px,2vmin + 8px,24px) system-ui,sans-serif;margin-top:.3em;padding:.3em 1em;border-radius:.4em;border:3px solid #4fb4ff;background:#16304e;color:#fff}';
+  document.head.appendChild(s);}
+function bvDraw(){try{bvCSS();
+  // guest: inside the DIFFERENT GAME VERSIONS error screen
+  if(BV.guest&&MPS.ui&&MPS.ui.screen==='error'&&MPS.err&&MPS.err.kind==='version'){const r=document.getElementById('ptaMP');
+    if(r&&!document.getElementById('ptaBVbox')){const b=bvBox('DIFFERENT GAME VERSIONS',[['YOUR VERSION',BV.guest.mine],['HOST VERSION',BV.guest.host]],'Every device must load the same game link. Reload this page, and ask the host to reload too.');
+      const h=document.getElementById('mpsErrTitle');if(h&&h.nextSibling)r.insertBefore(b,h.nextSibling);else r.appendChild(b);}}
+  // host: big notice that a player on a different version was turned away
+  const old=document.getElementById('ptaBVhost');
+  if(BV.host&&MPS.role==='host'&&performance.now()-BV.host.t<20000){if(!old){const w=bvEl('div');w.id='ptaBVhost';
+      w.appendChild(bvBox('A PLAYER ON A DIFFERENT VERSION WAS TURNED AWAY',[['THEIR VERSION',BV.host.guest],['YOUR VERSION (HOST)',BV.host.mine]],'They were not let in. Every device must load the same game link.'+(BV.host.n>1?'  ('+BV.host.n+' turned away)':'')));
+      const k=bvEl('button','','OK');k.onclick=ev=>{ev.preventDefault();ev.stopPropagation();BV.host=null;w.remove();};w.appendChild(k);document.body.appendChild(w);}}
+  else if(old){old.remove();if(BV.host&&performance.now()-BV.host.t>=20000)BV.host=null;}
+}catch(e){}}
+setInterval(bvDraw,400);
+// title screen: small but readable version + build ID, bottom-left corner
+if(!drawTitle._hook)drawTitle=hookify('drawTitle',drawTitle);
+hookWrap('drawTitle','v9bv.drawTitle',(o=>function(){const r=o.apply(this,arguments);if(state!=='title')return r;
+  try{ctx.save();const px=Math.max(12,Math.round(14*U));ctx.font='bold '+px+'px '+FONT;ctx.textAlign='left';ctx.textBaseline='bottom';
+    const t='v'+GAME_VERSION+'  BUILD '+BUILD_ID,w=ctx.measureText(t).width,x=W-w-8,y=H-6;ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(x-4,y-px-4,w+8,px+8);
+    ctx.fillStyle='#e8e8e8';ctx.fillText(t,x,y);   // bottom-right: the bottom-left/-center holds the WASTED/BUSTED note
+    ctx.restore();}catch(e){}
+  return r;}));
+PTA.buildver={id:()=>BUILD_ID,version:()=>GAME_VERSION,turned:()=>BV.turned,host:()=>BV.host,guest:()=>BV.guest};
+
+// v9hb: connection heartbeat + timeout, so a guest that vanished (phone lost the link without a close) does not stay on the host as a ghost player.
+//  * Host and guest already exchange a small ping every 1 s (netPing, v9net). ANY received message counts as alive.
+//  * Host: a guest with nothing received for HB.timeout ms is dropped through the normal leave path (netHostDrop: actor parked for the rejoin window,
+//    seat held for that player, rejoin later works). A link whose data channel / peer connection is closed/failed/disconnected for more than HB.down ms is dropped too.
+//  * Guest: nothing from the host for HB.timeout ms -> big LOST CONNECTION TO HOST screen with REJOIN (existing rejoin flow).
+//  * The checks run inside update(), which the hidden-host worker ticker (v9bg) keeps driving, so a hidden host keeps pinging and is not treated as dead.
+//  * URL overrides for tests: &hbto=<seconds> (silence timeout), &hbdown=<seconds> (link-down grace).
+const HB={every:1000,timeout:10000,down:3000,drops:0,lost:false,lostEp:null};
+(()=>{try{const q=new URLSearchParams(location.search),a=+q.get('hbto'),b=+q.get('hbdown');if(a>0)HB.timeout=a*1000;if(b>0)HB.down=b*1000;}catch(e){}})();
+function hbLinkDown(ep){try{const pc=ep.pc||(ep.conn&&ep.conn.peerConnection),ch=ep.conn&&ep.conn.dataChannel,bad=s=>s==='closed'||s==='failed'||s==='disconnected';
+  if(ch&&(ch.readyState==='closed'||ch.readyState==='closing'))return true;if(ep.conn&&ep.conn.open===false)return true;
+  if(pc&&(bad(pc.connectionState)||bad(pc.iceConnectionState)))return true;}catch(e){}return false;}
+function hbToast(text){try{let t=document.getElementById('ptaHBtoast');if(t)t.remove();t=document.createElement('div');t.id='ptaHBtoast';t.textContent=text;
+  t.style.cssText='position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:65;background:rgba(20,6,6,.92);border:3px solid #ff8a5a;border-radius:.5em;padding:.4em .9em;color:#fff;font:bold clamp(26px,4vmin + 12px,52px)/1.25 system-ui,sans-serif;text-align:center;max-width:92vw;pointer-events:none';
+  document.body.appendChild(t);setTimeout(()=>{try{t.remove();}catch(e){}},6000);}catch(e){}}
+function hbHostDrop(P,why){const name=P.q?P.q.mpName:'A PLAYER';HB.drops++;try{mpsLog(name+' dropped: '+why);}catch(e){}
+  try{P.ep.close();}catch(e){}   // close event -> netHostDrop (existing leave cleanup: actor parked in NETH.left for the rejoin window)
+  if(!P.dropped)try{netHostDrop(P);}catch(e){}
+  hbToast(name+' DISCONNECTED');try{if(MPS.statOpen)mpsStatDraw();}catch(e){}}
+function hbHostCheck(){const now=performance.now();
+  for(const P of [...NETH.peers.values()]){if(P.dropped||P.rej)continue;
+    if(!P.q&&!P.ready)continue;   // still in the handshake
+    const lastRx=P.lastAny||P.t0;
+    if(hbLinkDown(P.ep)){if(!P.hbDownAt)P.hbDownAt=now;if(now-P.hbDownAt>HB.down){hbHostDrop(P,'link down');continue;}}else P.hbDownAt=0;
+    if(now-Math.max(lastRx,P.hbBorn||0)>HB.timeout)hbHostDrop(P,'silent for '+Math.round((now-lastRx)/1000)+' s');}}
+function hbGuestLost(){if(HB.lost)return;HB.lost=true;HB.lostEp=NETC.ep;try{mpsLog('nothing from the host for '+HB.timeout/1000+' s');}catch(e){}
+  // the link is left open on purpose: a tab that was replaced by another tab may learn that only when it talks again (host re-sends 'replaced')
+  MPS.state='losthb';MPS.reconnect.on=false;try{releaseAllInput();}catch(e){}hbShowLost();}
+function hbShowLost(){try{mpsCSS();let r=document.getElementById('ptaMP');if(!r){r=mpsRoot();}r.innerHTML='';MPS.ui={screen:'losthb',d:{}};NET.uiOpen=true;
+  const h=mpsEl('h1',{class:'err',id:'mpsLostTitle'},['LOST CONNECTION TO HOST']);h.style.fontSize='1.6em';r.appendChild(h);
+  r.appendChild(mpsEl('p',{},['Nothing was received from the host for '+Math.round(HB.timeout/1000)+' seconds.']));
+  const row=mpsEl('div',{class:'row'});
+  if(MPS.transport!=='manual')row.appendChild(mpsBtn('REJOIN',hbRejoin,'go','mpsRejoin'));
+  row.appendChild(mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsLostTitleBtn'));r.appendChild(row);}catch(e){}}
+function hbRejoin(){HB.lost=false;try{mpsHide();}catch(e){}MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};mpsShow('reconnecting');mpsDial(true);}
+function hbGuestCheck(){if(HB.lost&&MPS.ui&&MPS.ui.screen==='losthb'&&MPS.state!=='losthb'){HB.lost=false;}   // another outcome (e.g. replaced by another tab) took over the screen
+  if(HB.lost||!NETC.on||!NETC.ep||!NETC.welcomed||MPS.noRetry||MPS.state!=='connected')return;
+  const now=performance.now(),lastRx=NETC.lastAny||0,base=Math.max(lastRx,NETC.wT||0);
+  if(hbLinkDown(NETC.ep)){if(!NETC.hbDownAt)NETC.hbDownAt=now;if(now-NETC.hbDownAt>HB.down){hbGuestLost();return;}}else NETC.hbDownAt=0;
+  if(now-base>HB.timeout)hbGuestLost();}
+hookWrap('update','v9hb.update',(o=>function(dt){const r=o.apply(this,arguments);
+  try{if(NET.role==='host')hbHostCheck();else if(NET.role==='client'&&!NET.shell)hbGuestCheck();}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}return r;}));
+// a successful (re)join clears the lost screen state
+hookWrap('update','v9hb.welcome',(o=>function(dt){if(HB.lost&&NETC.welcomed&&MPS.state==='connected'){HB.lost=false;try{if(MPS.ui&&MPS.ui.screen==='losthb')mpsHide();}catch(e){}}return o.apply(this,arguments);}));
+PTA.hb={cfg:()=>({timeout:HB.timeout,down:HB.down}),drops:()=>HB.drops,lost:()=>HB.lost};
 
 </script></body></html>
