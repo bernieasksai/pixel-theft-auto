@@ -8853,7 +8853,15 @@ async function mpsManualHostAnswer(txt){const ep=MPS.manualEp;if(!ep)return;try{
     dgStep('reply code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');await ep.pc.setRemoteDescription({type:'answer',sdp:o.sdp});mpsShow('manual-host',{offer:'',waiting:true});
     let t0=performance.now();const vis=()=>{if(!document.hidden)t0=Math.max(t0,performance.now()-5000);};document.addEventListener('visibilitychange',vis);
     const w=setInterval(()=>{if(ep.open){clearInterval(w);document.removeEventListener('visibilitychange',vis);return;}const st=ep.pc.iceConnectionState;if(st==='closed'||performance.now()-t0>MPS_JOIN_MS){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
-  catch(e){mpsShow('manual-host',{offer:'',note:String(e.message||e)});}}
+  catch(e){// any bad reply: keep the current offer code, the reply field and CONNECT (reply field starts empty) so the host can paste again
+    const k=await mpsCodeKind(txt);let warn;
+    if(k==='empty')warn='NOTHING WAS PASTED - PASTE THE OTHER PLAYER\u2019S REPLY CODE';
+    else if(k==='o')warn='THAT\u2019S A HOST CODE (MAYBE YOUR OWN) - PASTE THE OTHER PLAYER\u2019S REPLY';
+    else if(k==='a')warn='THAT REPLY COULD NOT BE USED - ASK THE OTHER PLAYER TO COPY IT AGAIN IN FULL';
+    else warn='CODE NOT RECOGNISED - CHECK IT WAS COPIED IN FULL';
+    if(MPS.manualOffer)mpsShow('manual-host',{offer:MPS.manualOffer,n:MPS.manualOfferN|0,warn});else mpsShow('manual-host',{offer:'',note:String(e.message||e)});}}
+// classify a pasted copy-paste code: 'empty', or its type 'o' (host offer) / 'a' (guest reply), or 'bad' (garbage / truncated / not ours)
+async function mpsCodeKind(txt){if(!String(txt||'').trim())return 'empty';try{const o=await mpsUnpack(txt);return o&&o.t||'bad';}catch(e){return 'bad';}}
 // ---------------------------------------------------------------- client
 function mpsJoin(code,o){o=o||{};code=mpsNorm(code);if(MPS.role)return;if(code.length!==MPS_LEN&&(o.transport||'peerjs')==='peerjs'){mpsShow('join');return;}
   MPS.role='client';MPS.room=code;MPS.transport=o.transport||'peerjs';NET.role='client';NETC.token=mpsToken(MPS.room);MPS.t0=performance.now();MPS.noRetry=false;
@@ -8897,7 +8905,13 @@ async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=
     const w=setInterval(()=>{if(document.hidden)return;if(ep.open||MPS.state==='connected'){clearInterval(w);return;}const left=MPS.manualDeadline-performance.now(),c=document.getElementById('mpsCount');
       if(c)c.textContent='Giving up in '+Math.max(0,Math.ceil(left/1000))+' s (touch COPY REPLY to wait longer)';
       if(left<=0){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
-  catch(e){mpsShow('manual-join',{note:String(e.message||e)});}}
+  catch(e){// bad offer: stay on JOIN BY COPY-PASTE (paste field starts empty) with a specific warning
+    const k=await mpsCodeKind(txt);let warn;
+    if(k==='empty')warn='NOTHING WAS PASTED - PASTE THE CODE THE HOST SENT YOU';
+    else if(k==='a')warn='THAT\u2019S A REPLY CODE - PASTE THE CODE THE HOST SENT YOU';
+    else if(k==='o')warn='THAT HOST CODE COULD NOT BE USED - ASK THE HOST TO COPY IT AGAIN IN FULL';
+    else warn='CODE NOT RECOGNISED - CHECK IT WAS COPIED IN FULL';
+    mpsShow('manual-join',{warn});}}
 function mpsLeave(){try{if(MPS.peer)MPS.peer.destroy();}catch(e){}try{for(const e of MPS_BR.values())e.close();}catch(e){}location.href=location.href.split('?')[0].split('#')[0];}
 // ---------------------------------------------------------------- errors
 const MPS_ERR={
@@ -8942,6 +8956,7 @@ function mpsCSS(){if(document.getElementById('ptaMPcss'))return;const st=documen
  '#ptaMP .pad{display:grid;grid-template-columns:repeat(4,1fr);gap:.35em;width:min(92vw,16em)}#ptaMP .pad button{min-height:2.3em;font-size:1.25em;padding:0;min-width:0;width:100%;margin:0}'+
  '#ptaMP textarea{font:16px/1.3 ui-monospace,monospace;width:min(92vw,40em);height:6em;background:#000;color:#9f9;border:2px solid #4fb4ff;border-radius:.3em}'+
  '#ptaMP .small{font-size:.7em;color:#bcd}#ptaMP .err{color:#ff8a8a}'+
+ '#ptaMP .cpwarn{font-size:1.15em;color:#ffd23a;background:rgba(60,10,10,.85);border:3px solid #ff5a5a;border-radius:.4em;padding:.35em .7em;max-width:34em}'+
  '#ptaMP{justify-content:safe center}#ptaMP>*{flex-shrink:0}'+
  '#ptaMP .diagwrap{width:min(96vw,44em)}#ptaMP pre.diag{margin:.2em 0;text-align:left;white-space:pre-wrap;word-break:break-word;font:bold clamp(15px,1.4vmin + 9px,22px)/1.35 ui-monospace,monospace;background:#000;color:#bfe;border:2px solid #ffd23a;border-radius:.3em;padding:.4em .6em;max-height:45vh;overflow:auto}'+
  '#ptaMPstat{position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:55;background:rgba(0,0,0,.84);color:#fff;font:bold clamp(17px,1.6vmin + 9px,24px)/1.3 ui-monospace,monospace;padding:.4em .7em;border:3px solid #4fb4ff;border-radius:.4em;max-width:96vw;max-height:80vh;overflow:auto;white-space:pre-wrap}'+
@@ -8987,12 +9002,12 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
   else if(screen==='manual-host'){let cpy;const ta=mpsEl('textarea',{readonly:'',id:'mpsOffer'});ta.value=d.offer||'';const ra=mpsEl('textarea',{id:'mpsAnswerIn',placeholder:'Paste the reply code here'});
     A(mpsEl('h1',{},['COPY-PASTE CONNECTION']),txt(d.done?'Player connected! Add another or close.':d.busy?'Making your code\u2026':d.waiting?'Connecting\u2026':'1) Send this code to the other player (text, chat, email).'),
       d.offer?ta:null,d.offer?txt('('+(d.n|0)+' network addresses in this code'+(d.n?'':' — NONE FOUND, it cannot work')+')','small'+(d.n?'':' err')):null,d.offer?row(cpy=mpsBtn('COPY CODE',()=>{ta.focus();ta.select();try{ta.setSelectionRange(0,ta.value.length);}catch(e){}mpsCopyText(ta.value,cpy,'COPY CODE');},'','mpsCopy'),navigator.share?mpsBtn('SHARE…',()=>mpsShareText(ta.value,'Pixel Theft Auto code'),'','mpsShare'):null):null,
-      d.offer?txt('2) Paste their reply code below, then CONNECT.'):null,d.offer?ra:null,d.offer?row(mpsBtn('CONNECT',()=>mpsManualHostAnswer(ra.value),'go','mpsConnect')):null,d.note?txt(d.note,'err'):null,
+      d.offer?txt('2) Paste their reply code below, then CONNECT.'):null,d.offer?ra:null,d.offer?row(mpsBtn('CONNECT',()=>mpsManualHostAnswer(ra.value),'go','mpsConnect')):null,d.warn?mpsEl('p',{class:'cpwarn',id:'mpsCpWarn'},[d.warn]):null,d.note?txt(d.note,'err'):null,
       row(d.done?mpsBtn('ADD ANOTHER PLAYER',mpsManualHost,'','mpsAddMore'):null,mpsBtn('CLOSE',mpsHide,'bk','mpsClose')),MPS_DG.on?dgBox():null);}
   else if(screen==='manual-join'){let cpy;const ia=mpsEl('textarea',{id:'mpsOfferIn',placeholder:'Paste the host\u2019s code here'}),ra=mpsEl('textarea',{readonly:'',id:'mpsReply'});ra.value=d.reply||'';for(const ev of['focus','click','select','touchstart'])ra.addEventListener(ev,()=>{MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;});
     A(mpsEl('h1',{},['JOIN BY COPY-PASTE']),d.reply?txt('Send this REPLY code back to the host. The game starts when the host connects.'):txt('1) Paste the code the host sent you, then MAKE REPLY.'),
       d.reply?ra:ia,d.reply?mpsEl('p',{class:'small',id:'mpsCount'},['']):null,d.reply?txt('('+(d.n|0)+' network addresses in this reply'+(d.n?'':' — NONE FOUND, it cannot work')+')','small'+(d.n?'':' err')):null,d.reply?row(cpy=mpsBtn('COPY REPLY',()=>{MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;ra.focus();ra.select();try{ra.setSelectionRange(0,ra.value.length);}catch(e){}mpsCopyText(ra.value,cpy,'COPY REPLY');},'go','mpsCopyR'),navigator.share?mpsBtn('SHARE…',()=>{MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;mpsShareText(ra.value,'Pixel Theft Auto reply');},'','mpsShareR'):null):row(mpsBtn('MAKE REPLY',()=>mpsManualJoinOffer(ia.value),'go','mpsMakeReply')),
-      d.note?txt(d.note,'err'):null,row(mpsBtn('BACK',d.reply?mpsLeave:mpsHide,'bk','mpsBack')),MPS_DG.on?dgBox():null);}
+      d.warn?mpsEl('p',{class:'cpwarn',id:'mpsCpWarn'},[d.warn]):null,d.note?txt(d.note,'err'):null,row(mpsBtn('BACK',d.reply?mpsLeave:mpsHide,'bk','mpsBack')),MPS_DG.on?dgBox():null);}
   return r;}
 // keyboard for the overlay (capture: the game never sees these keys while it is open); F2 / ` toggle the status panel in a session
 addEventListener('keydown',e=>{const c=e.code;
@@ -9123,7 +9138,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='2c7fe829';
+const BUILD_ID='c6ed2be3';
 const GAME_VERSION='0.3.1';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
