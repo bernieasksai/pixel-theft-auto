@@ -987,9 +987,9 @@ function startMission(o){if(mission){msg('FINISH YOUR CURRENT JOB FIRST','#f88')
   else{heat=Math.max(heat,STAR[3]+40);lastSeen=0;m.timer=90;m.obj='Lose the cops!';}
   mission=m;msg('JOB: '+o.title.toUpperCase(),'#ffd23a',2.5);sfx('phone');}
 function cleanupMission(){const m=mission;if(!m)return;if(m.car){m.car.missionCar=false;}if(m.ped){m.ped.keep=false;}if(m.thugs)for(const t of m.thugs)t.keep=false;
-  const i=CONTACTS.findIndex(c=>c.type===m.type);if(i>=0)offers[i]=genOffer(m.type);mission=null;}
+  const i=CONTACTS.findIndex(c=>c.type===m.type);if(i>=0)offers[i]=genOffer(m.type);mission=null;try{refreshMenu();}catch(e){}}   // whatever ended the job: a live hand-in menu is rebuilt without its job row
 function completeMission(bonus){const m=mission;const v=Math.round(m.reward*(bonus||1));addMoney(v);gainXP(m.xp);career.missions++;msg('JOB COMPLETE!  +$'+v,'#7f7',3.5);sfx('level');cleanupMission();saveT=1;}
-function failMission(why){msg('JOB FAILED: '+why,'#f55',3.5);cleanupMission();try{refreshMenu();}catch(e){}}   // an open hand-in menu must lose its job item
+function failMission(why){msg('JOB FAILED: '+why,'#f55',3.5);cleanupMission();}
 function deliverOk(m,c){return !!(m&&m===mission&&m.type==='steal'&&c&&m.car===c&&!c.wreck&&player.inCar===c);}
 function deliverMissionCar(o){const c=player.inCar,m=mission;if(!deliverOk(m,c)){msg("VINNIE'S ORDER IS OFF",'#f88',2);return;}const b=.5+.5*c.hp/c.maxHp;
   startFade("VINNIE'S BOYS TAKE THE CAR...",()=>{if(!deliverOk(m,c))return;exitCarAt(o);const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);completeMission(b);},1);}   // re-checked: the job can fail (car wrecked) between menu and fade
@@ -7617,7 +7617,11 @@ window.PTA=window.PTA||{};PTA.players={list:()=>players,local:()=>localPlayer,ne
 // expired projectiles leave the registry (bullets are removed by splice in many places): drop any registered bullet no longer in bullets[]
 const EID_BUL=new Set();
 if(typeof fire==='function')hookWrap('fire','v9id.fireReg',(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)if(bullets[i]&&bullets[i].eid)EID_BUL.add(bullets[i]);return r;}));
-function eidPruneBullets(){if(!EID_BUL.size)return;const live=new Set(bullets);for(const b of EID_BUL)if(!live.has(b)){if(EID.map.get(b.eid)===b)EID.map.delete(b.eid);EID_BUL.delete(b);EID.stats.bulFreed=(EID.stats.bulFreed|0)+1;}}
+function eidIsBullet(e){return !!e&&typeof e==='object'&&e.vx!==undefined&&e.dmg!==undefined&&e.life!==undefined&&e.owner!==undefined&&e.hp===undefined;}
+// every registered projectile that is no longer in bullets[] (player AND cop/thug rounds, incl. ones stamped by snapshots) is freed; swept every 6 ticks
+let EID_BT=0;
+function eidPruneBullets(){EID_BT=(EID_BT+1)%6;if(EID_BT&&!EID_BUL.size)return;if(EID_BT)return pruneKnown();const live=new Set(bullets);let n=0;for(const [id,e] of EID.map)if(eidIsBullet(e)&&!live.has(e)){EID.map.delete(id);EID_BUL.delete(e);n++;}if(n)EID.stats.bulFreed=(EID.stats.bulFreed|0)+n;}
+function pruneKnown(){if(!EID_BUL.size)return;const live=new Set(bullets);for(const b of EID_BUL)if(!live.has(b)){if(EID.map.get(b.eid)===b)EID.map.delete(b.eid);EID_BUL.delete(b);EID.stats.bulFreed=(EID.stats.bulFreed|0)+1;}}
 hookWrap('update','v9id.bulPrune',(o=>function(){const r=o.apply(this,arguments);eidPruneBullets();return r;}));
 hookWrap('startGame','v9id.bulReset',(o=>function(){EID_BUL.clear();return o.apply(this,arguments);}));
 
@@ -8145,12 +8149,15 @@ function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=fa
   const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
 // run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
-function mpRun(q,fn,input){if(!q||q===player||MP.act)return fn();
+// MP.headWin: screen-only host. The whole world step runs inside ONE remote's window (MP.act===MP.headWin); the other remotes are
+// reached by NESTING a second window on top of it, so shooter/driver/target effects land on the right actor, like a playing host.
+function mpBase(){return !MP.act||(MP.headWin&&MP.act===MP.headWin);}
+function mpRun(q,fn,input){if(!q||q===player||q===MP.act)return fn();if(MP.act&&!(MP.headWin&&MP.act===MP.headWin&&q.eid!==player.eid))return fn();const prevAct=MP.act;
   const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
   const pix=players.indexOf(player)<0?players.indexOf(q):-1;mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;if(pix>=0)players[pix]=player;mpMapFix();
   MP.act=q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
   try{return fn();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);console.error(e);}
-  finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=null;
+  finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=prevAct||null;
     focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
 function mpHeadHits(){const L=MP.headHits||[];MP.headHits=[];for(const [eid,dmg] of L){const q=mpByEid(eid);if(!q||!q.active)continue;
@@ -8224,12 +8231,13 @@ hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&l
   if(!localPlayer){// host with no player of its own: the first outdoor remote's window runs the whole tick; the rest tick in their own windows
     const rs=players.filter(q=>q&&q!==player);if(!rs.length)return o.apply(this,arguments);
     const pr=rs.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||rs[0],A=arguments;let r;
-    MP.headHits=[];MP.headWin=true;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=false;}mpHeadHits();for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
+    MP.headHits=[];MP.headWin=pr;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=null;}mpHeadHits();for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
     MP.stats.headless=(MP.stats.headless|0)+1;return r;}
   if(phone.open&&phone.app==='inv8'&&typeof openInv8==='function'){phone.open=false;openInv8();}   // v9p.invHop runs inside, where the phone is already hidden: open INVENTORY here
-  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause';let r;
+  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',mis0=mission;let r;
   if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
-    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead')menu=mn;if(ps&&state==='play')state='pause';}}
+    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead'){menu=mn;if(mission!==mis0)try{refreshMenu();}catch(e){}}   // the job changed while the menu was parked (another player wrecked the marked car): rebuild it
+    if(ps&&state==='play')state='pause';}}
   else r=o.apply(this,arguments);
   // the local player inside (or fading) doesn't stop the outdoor world: an outdoor player's window steps it
   const others=mpOthers();let drv=null;
@@ -8240,31 +8248,31 @@ hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&l
 // entities that belong to (or are chasing) another player run in that player's window
 function mpOwnerOfCar(c){for(const q of mpOthers())if(q.inCar===c)return q;
   if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
-hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   const q=mpOwnerOfCar(c);if(!q)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a),q.inCar===c);}));
 function mpPedTarget(p){if(p.cop)return mpChaseTarget(p);
   if(!(p.hostile||p.state==='flee')){if(p.mpTgt)p.mpTgt=0;return null;}
   let q=p.mpTgt?mpByEid(p.mpTgt):null;if(!q||!plAlive(q))q=nearestPlayer(p.x,p.y);return q;}
-hookWrap('updatePed','v9mp.updatePed',(o=>function(p,dt){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+hookWrap('updatePed','v9mp.updatePed',(o=>function(p,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   const q=mpPedTarget(p);if(!q||q===player)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a));}));
 // bullets: stamp the shooter's eid; run a player's bullets in its window; let enemy bullets hit other players
 hookWrap('fire','v9mp.fire',(o=>function(x,y,a,wi,owner){const n=bullets.length,r=o.apply(this,arguments);
   if(MP.on&&owner==='player')for(let i=n;i<bullets.length;i++)if(!bullets[i].oe)bullets[i].oe=player.eid;return r;}));
 function mpBulletHits(bl,q,dt){if(!q||!q.active||q.inCar||(q.lvl|0)!==(bl.lvl|0))return false;if(q.mpG&&q.mpG.state!=='play')return false;
   return segCircle(bl.x,bl.y,bl.x+bl.vx*dt,bl.y+bl.vy*dt,q.x,q.y,5)&&tileW(bl.x+bl.vx*dt,bl.y+bl.vy*dt)!==BLD;}
-hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||(MP.act&&!MP.headWin)||players.length<2)return o.apply(this,arguments);
+hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   const hw=!!MP.act;// screen-only host: the whole world steps inside one remote's window, so hits on other players are applied after it (mpHeadHits)
   const bl=bullets[i];if(!bl)return;const own=bl.owner==='player'?(mpByEid(bl.oe)||player):null;
   for(const q of players){if(q===own)continue;if(q===player&&!own)continue;// enemy bullets vs the local player: core code does it
     if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
     const dmg=bl.dmg;bullets.splice(i,1);if(hw){(MP.headHits||(MP.headHits=[])).push([q.eid,dmg]);return;}mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
-  const a=arguments;if(own&&own!==player&&!hw){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
+  const a=arguments;if(own&&own!==player){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
 // car-vs-car crashes involving another player's car run in that player's window (damage/heat credit)
-hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||MP.act||players.length<2)return o.apply(this,arguments);
+hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
 // explosions: whoever last damaged the car (c.byEid) gets the kills, money and heat
 hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck)c.byEid=player.eid;return o.apply(this,arguments);}));
-hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||MP.act||players.length<2||!c||!c.byPlayer||!c.byEid)return o.apply(this,arguments);
+hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||!mpBase()||players.length<2||!c||!c.byPlayer||!c.byEid)return o.apply(this,arguments);
   const q=mpByEid(c.byEid);if(!q||q===player)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
 hookWrap('exitCar','v9mp.exitCar',(o=>function(){const c=player.inCar;const r=o.apply(this,arguments);if(MP.on&&c){c.lastEid=player.eid;if(!player.inCar&&mpSeatTaken(c))c.driver='player';}return r;}));
 // dispatcher: a unit sent for a player chases that player
@@ -8440,7 +8448,8 @@ function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.v
 function netSelf(q,w){const G=q.mpG||{},b=q;w.u16(NQ(b.x));w.u16(NQ(b.y));w.u16(NA16(b.a||0));
   const ins=G.interior;w.u8((q.inCar?1:0)|(G.state==='dead'?2:0)|(ins?4:0)|(q.active?8:0)|(G.deadMsg==='BUSTED'?16:0));w.vu(q.inCar&&q.inCar.eid||0);
   w.u8(Math.max(0,Math.min(255,Math.round(q.hp||0))));w.u8(Math.max(0,Math.min(255,Math.round(q.armor||0))));w.u32(Math.max(0,q.money|0));w.u16(Math.round(G.heat||0));w.u8(G.stars|0);
-  w.u8(q.wp|0);const am=q.ammo&&q.ammo[q.wp];w.u16(am===Infinity?65535:Math.min(65534,am|0));w.u32(G.xp|0);w.u16(ins&&ins.poi?pois.indexOf(ins.poi):65535);w.u8(Math.round(q.stam||0));}
+  w.u8(q.wp|0);const am=q.ammo&&q.ammo[q.wp];w.u16(am===Infinity?65535:Math.min(65534,am|0));w.u32(G.xp|0);w.u16(ins&&ins.poi?pois.indexOf(ins.poi):65535);w.u8(Math.round(q.stam||0));
+  {let om=0;const nW=Math.min(16,WEAPONS.length);for(let i=1;i<nW;i++)if(q.owned&&q.owned[i])om|=1<<i;w.u16(om);for(let i=1;i<nW;i++){const a=q.ammo&&q.ammo[i];w.u16(a===Infinity?65535:Math.min(65534,Math.max(0,a|0)));}}}   // whole loadout, so the touch weapon wheel sees a crate pickup of a weapon that is not in hand
 function netPlayers(P,w){const ls=players.filter(o=>o&&o!==P.q);w.u8(ls.length);
   for(const o of ls){const b=plBody(o),ins=!!plInsideOf(o),dead=o.mpG?o.mpG.state==='dead':state==='dead';w.vu(o.eid||0);w.u16(NQ(b.x));w.u16(NQ(b.y));w.u8(NA8(o.a||0));
     w.u8((o.inCar?1:0)|(dead?2:0)|(ins?4:0)|(o.active?8:0));w.vu(o.inCar&&o.inCar.eid||0);w.u8(plStars(o));w.u8(o.mpSlot|0);}}
@@ -8472,7 +8481,7 @@ function netClientRecv(buf){const r=new NR(buf),t=r.u8();NETC.rx.push([performan
   const base=baseT?NETC.states.get(baseT):null;if(baseT&&!base){NETC.stats.err++;NETC.bad=1;return;}// can't decode: ack 0 asks for a full one
   const S={tick,ackSeq:r.u16(),dn:r.u16()/40,self:{},pl:[],ents:new Map(base?base.ents:[])};const s=S.self;
   s.x=r.u16()/4;s.y=r.u16()/4;s.a=r.u16()/65536*TAU;const f=r.u8();s.inCar=!!(f&1);s.dead=!!(f&2);s.inside=!!(f&4);s.active=!!(f&8);s.busted=!!(f&16);s.car=r.vu();
-  s.hp=r.u8();s.armor=r.u8();s.money=r.u32();s.heat=r.u16();s.stars=r.u8();s.wp=r.u8();s.ammo=r.u16();s.xp=r.u32();s.poi=r.u16();s.stam=r.u8();
+  s.hp=r.u8();s.armor=r.u8();s.money=r.u32();s.heat=r.u16();s.stars=r.u8();s.wp=r.u8();s.ammo=r.u16();s.xp=r.u32();s.poi=r.u16();s.stam=r.u8();{const nW=Math.min(16,WEAPONS.length),om=r.u16();s.own=[];s.am=[];for(let i=1;i<nW;i++){s.own[i]=!!(om&(1<<i));const a=r.u16();s.am[i]=a===65535?Infinity:a;}}
   const np=r.u8();for(let i=0;i<np;i++){const o={eid:r.vu(),x:r.u16()/4,y:r.u16()/4,a:r.u8()/256*TAU};const g=r.u8();o.inCar=!!(g&1);o.dead=!!(g&2);o.inside=!!(g&4);o.active=!!(g&8);o.car=r.vu();o.stars=r.u8();o.slot=r.u8();S.pl.push(o);}
   if(r.u8()){S.pr={E:r.str(),R:r.str()};}
   const nr=r.vu();for(let i=0;i<nr;i++)S.ents.delete(r.vu());
@@ -8511,7 +8520,7 @@ function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;cons
   const mine=s.car?by.get(s.car):null;if(p.inCar!==mine){if(p.inCar&&p.inCar.driver==='player')p.inCar.driver=null;p.inCar=mine||null;}
   if(interior||p.inCar){p.x=s.x;p.y=s.y;}else netSmooth(p,s.x,s.y,dt);if(!p.inCar)netAngle(p,s.a,dt);
   if(Math.hypot(s.x-(p._lx||0),s.y-(p._ly||0))>.3)p.walk=(p.walk||0)+dt*20;p._lx=s.x;p._ly=s.y;
-  Object.assign(p,{active:s.active||s.dead,hp:s.hp,armor:s.armor,money:s.money,wp:s.wp,stam:s.stam});p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;heat=s.heat;stars=s.stars;xp=s.xp;
+  Object.assign(p,{active:s.active||s.dead,hp:s.hp,armor:s.armor,money:s.money,wp:s.wp,stam:s.stam});p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;if(s.am){p.owned=p.owned||[];for(let i=1;i<s.am.length;i++){p.ammo[i]=s.am[i];p.owned[i]=s.own[i];}p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;}heat=s.heat;stars=s.stars;xp=s.xp;
   if(s.dead){if(state!=='dead'){state='dead';deadMsg=s.busted?'BUSTED':'WASTED';deadT=3.5;}}else if(state==='dead')state='play';
   // other players
   const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);g._new=true;NETC.others.set(o.eid,g);}
@@ -8821,7 +8830,7 @@ function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), sayi
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
 NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';mpsLanRelease();dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
-NET.onReject=why=>{if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail('newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
+NET.onReject=why=>{if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail(MPS.transport==='manual'?'newgamem':'newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
 function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
@@ -8847,6 +8856,7 @@ const MPS_ERR={
   lost:['CONNECTION LOST','Could not reconnect to the host for 60 seconds. The host may have left, or the network changed.'],
   reject:['CAN\u2019T JOIN',''],replaced:['YOU REJOINED FROM ANOTHER TAB','This player is now playing from another tab or window. This tab will not reconnect, so the two do not fight over the same player.'],nowebrtc:['ONLINE PLAY NOT SUPPORTED','This browser cannot make direct connections (no WebRTC). Try Chrome, Firefox or Safari.'],
   newgame:['THE HOST STARTED A NEW GAME','The host deleted the save and started over, so this room was reset. Tap TRY AGAIN to join the new game with the same code.'],
+  newgamem:['THE HOST STARTED A NEW GAME','The host deleted the save and started over, so this room was reset. COPY-PASTE rooms have no room code, so you need a FRESH CODE EXCHANGE: ask the host to tap NET, then ADD PLAYER (NEW CODE), then tap NEW CODE EXCHANGE here, paste their code, and send your reply back.'],
   manual:['COPY-PASTE FAILED',''],nobridge:['TEST BRIDGE MISSING','transport=bridge needs an automation harness.']};
 const MPS_HINT_KINDS=new Set(['ice','lost','broker','nocode']);
 const MPS_ANDROID_HINT='  ANDROID: ALLOW CHROME\u2019S \u201cNEARBY DEVICES\u201d PERMISSION (SETTINGS > APPS > CHROME > PERMISSIONS), THEN TRY AGAIN.';
@@ -8917,8 +8927,8 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
   else if(screen==='error'){const E=MPS.err||{title:'ERROR',text:''},host=MPS.role==='host';
     A(mpsEl('h1',{class:'err',id:'mpsErrTitle'},[E.title]),txt(E.text),
       row(E.kind==='broker'||E.kind==='ice'?mpsBtn('COPY-PASTE INSTEAD',()=>{if(host){mpsManualHost();}else{mpsShow('manual-join',{});}},'go','mpsErrManual'):null,
-        !host&&E.kind!=='reject'?mpsBtn('TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
-          if(NETC.on){location.href=location.href.split('?')[0]+'?join='+c;return;}mpsJoin(c,{transport:tr});},'','mpsRetry'):null,
+        !host&&E.kind!=='reject'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
+          if(NETC.on){location.href=location.href.split('?')[0]+(tr==='manual'?'?join=manual&transport=manual':'?join='+c);return;}mpsJoin(c,{transport:tr});},'','mpsRetry'):null,
         host&&state==='play'?mpsBtn('KEEP PLAYING (OFFLINE)',mpsHide,'','mpsKeep'):null,mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsTitle')),E.kind==='ice'?row(mpsLanBtn('error',{})):null,d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='manual-host'){let cpy;const ta=mpsEl('textarea',{readonly:'',id:'mpsOffer'});ta.value=d.offer||'';const ra=mpsEl('textarea',{id:'mpsAnswerIn',placeholder:'Paste the reply code here'});
     A(mpsEl('h1',{},['COPY-PASTE CONNECTION']),txt(d.done?'Player connected! Add another or close.':d.busy?'Making your code\u2026':d.waiting?'Connecting\u2026':'1) Send this code to the other player (text, chat, email).'),
@@ -8974,6 +8984,7 @@ function mpsStatDraw(){const p=document.getElementById('ptaMPstat');if(!p)return
   if(S.role==='host'){for(const q of S.peers||[])L.push('  '+q.name+': ping '+q.pingMs+' ms, up '+q.kbpsUp.toFixed(1)+' / down '+q.kbpsDown.toFixed(1)+' KB/s, loss '+q.inputLossPct+'%, '+q.entities+' things');if(!(S.peers||[]).length)L.push('  WAITING FOR PLAYERS \u2026 CODE: '+(S.room||''));if(S.failedJoins)L.push('  FAILED JOIN ATTEMPTS: '+S.failedJoins);}
   if(S.error)L.push('ERROR: '+S.error.title);if(S.bot)L.push('TEST BOT DRIVING');if(MPS_DG.on){L.push('--- LAST CONNECTION ('+MPS_DG.role+') ---');L.push(dgText(true));}
   p.textContent=L.join('\n');const r=mpsEl('div');if(MPS_DG.on){let cb;cb=mpsBtn('COPY DIAGNOSTICS',()=>mpsCopyText(dgReport(),cb,'COPY DIAGNOSTICS'),'','mpsStatDiag');r.appendChild(cb);}if(S.role==='host')for(const q of S.peers||[])r.appendChild(mpsBtn('KICK '+q.name,()=>mpsKick(q.id),'','mpsKick'+q.slot));
+  if(S.role==='host'&&MPS.transport==='manual')r.appendChild(mpsBtn('ADD PLAYER (NEW CODE)',()=>{MPS.statOpen=false;const e=document.getElementById('ptaMPstat');if(e)e.remove();mpsManualHost();},'','mpsStatAdd'));
   r.appendChild(mpsBtn('LEAVE GAME',mpsLeave,'','mpsLeaveBtn'));r.appendChild(mpsBtn('CLOSE',mpsStatToggle,'','mpsStatClose'));p.appendChild(r);}
 setInterval(()=>{if(MPS.statOpen)mpsStatDraw();if(MPS.ui&&/connecting|reconnecting/.test(MPS.ui.screen)&&MPS.state!=='connected'){const h=document.querySelector('#ptaMP .small');if(h)h.textContent='Waiting '+Math.round((performance.now()-MPS.t0)/1000)+' s (gives up after '+MPS_JOIN_MS/1000+' s)';}},500);
 // on-screen banner (canvas, big): room code for the host; joiner's slot for 10 s
