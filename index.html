@@ -834,7 +834,7 @@ function openGarage(o){const c=player.inCar;if(!c)return;if(!carUsable(c,o)){msg
   openMenu({title:o.name,sub:CAR_TYPES[c.type].name+'   CONDITION '+pct+'%   WALLET $'+player.money,items:it,reopen:f,garage:o,car:c});};
   c.vx=c.vy=0;f();}
 function exitCarAt(o){const c=player.inCar;player.inCar=null;c.driver=null;player.x=o.spot.x+o.n[0]*14+o.n[1]*20;player.y=o.spot.y+o.n[1]*14+o.n[0]*20;}
-function sellCar(o){const c=player.inCar;if(!c)return;const v=carPrice(c);startFade('CHOPPING...',()=>{exitCarAt(o);const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);addMoney(v);gainXP(15);msg('SOLD FOR $'+v,'#7f7',2.5);saveT=1;},1);}
+function sellCar(o){const c=player.inCar;if(!c)return;if(!carUsable(c)){msg('THE CAR IS WRECKED','#f88',2.5);return;}const v=carPrice(c);startFade('CHOPPING...',()=>{if(!carUsable(c)||player.inCar!==c){msg('SALE CANCELLED - THE CAR IS WRECKED','#f88',2.5);return;}exitCarAt(o);const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);addMoney(v);gainXP(15);msg('SOLD FOR $'+v,'#7f7',2.5);saveT=1;},1);}
 function respray(c){startFade('RESPRAYING...',()=>{const col=pick(CAR_COLORS);c.color=col;c.roof=shade(col,1.15);c.dark=shade(col,.7);heat=0;stars=0;lastSeen=99;
   for(const k of cars)if(k.ai&&k.ai.mode==='chase')k.ai.mode='idle';for(const q of peds)if(q.cop)q.state='wander';msg('NEW PAINT - THE COPS LOST YOU','#8f8',2.5);},1.1);}
 
@@ -8177,7 +8177,7 @@ function mpHeadHits(){const L=MP.headHits||[];MP.headHits=[];for(const [eid,dmg]
   mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});MP.stats.headHits=(MP.stats.headHits|0)+1;}}
 // ---- debug second local player ----
 function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;const q={};
-  for(const k in player){const v=player[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local')continue;
+  for(const k in player){const v=player[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpUid')continue;
     try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
   Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),shirt:'#2a8cff',pants:'#203050',mpName:'P2',mpCol:'#4fb4ff'});
   const s=ringTile(30,90,t=>t===SIDE)||{x:player.x+24,y:player.y};q.x=s.x;q.y=s.y;
@@ -8285,7 +8285,12 @@ hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||!mpBase()|
 hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
 // explosions: whoever last damaged the car (c.byEid) gets the kills, money and heat
-hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck&&c.hp>0)c.byEid=player.eid;   // the blow that kills the car keeps the credit (later crash damage while it burns must not steal it)
+// a stable player id: eids are re-issued when a guest closes and rejoins (same actor object, new eid), so a stored shooter is kept by uid
+function mpUidOf(q){if(q&&!q.mpUid)q.mpUid=MP.uidN=(MP.uidN|0)+1;return q?q.mpUid:0;}
+function mpByUid(u){if(!u)return null;for(const q of players)if(q&&q.mpUid===u)return q;return null;}
+// is actor x in the blast's room and on its level? (a shop interior or the other garage deck can have overlapping coordinates)
+function mpInBlast(x,c){return !plInsideOf(x)&&(x.lvl|0)===(c.lvl|0);}
+hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck&&c.hp>0){c.byEid=player.eid;c.byUid=mpUidOf(player);}   // the blow that kills the car keeps the credit (later crash damage while it burns must not steal it)
   return o.apply(this,arguments);}));
 // explosions. ONE rule set, every host config and window:
 //  * the blast's WORLD effects (reward, chained damage to other cars, NPC kills, XP) run in the window of the ATTACKER (c.byEid), nested on top of whatever
@@ -8293,11 +8298,15 @@ hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c
 //  * the occupants' death/ejection and the splash on other players are separate effects queued for each actor's OWN window (mpFlushFx);
 //  * splash on players: a player-caused blast only hurts the attacker (as in single player) and everyone else only with friendly fire on; any other blast hurts everyone.
 hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||players.length<2||!c||c.wreck)return o.apply(this,arguments);
-  const att=c.byPlayer&&c.byEid?mpByEid(c.byEid):null,fx=MP.fx||(MP.fx=[]),A=arguments;
+  // attacker = the stable uid of the last player who damaged the car. If that player is gone (left and not back), the blast is a NON-player blast: nobody is credited, everyone near is hurt.
+  const att=c.byPlayer&&c.byUid?mpByUid(c.byUid):null,lost=!!(c.byPlayer&&c.byUid&&!att),pl=!!c.byPlayer&&!lost,fx=MP.fx||(MP.fx=[]),A=arguments,self=this;
+  const R=att||player;   // core explode() splashes exactly this actor (the window it runs in); everybody else is queued - never both
   for(const x of players)if(x&&x.inCar===c)fx.push({e:x.eid,t:'kill',car:c});
-  if(!c.byPlayer||MP.ff)for(const x of players){if(!x||x===att||!x.active||x.inCar)continue;const d=Math.hypot(x.x-c.x,x.y-c.y);if(d<85)fx.push({e:x.eid,t:'hurt',amt:(1-d/85)*95});}
-  if(att&&att!==player&&att.eid!==player.eid){MP.nestOk=true;return mpRun(att,()=>o.apply(this,A));}
-  return o.apply(this,arguments);}));
+  if(!pl||MP.ff)for(const x of players){if(!x||x===R||!x.active||x.inCar||!mpInBlast(x,c))continue;const d=Math.hypot(x.x-c.x,x.y-c.y);if(d<85)fx.push({e:x.eid,t:'hurt',amt:(1-d/85)*95});}
+  const run=()=>{const had=player.active,off=!!interior||(player.lvl|0)!==(c.lvl|0),bp=c.byPlayer;if(off)player.active=false;if(lost)c.byPlayer=false;   // core's own splash: same room/level test
+    try{return o.apply(self,A);}finally{if(off)player.active=had;if(lost)c.byPlayer=bp;}};
+  if(att&&att!==player&&att.eid!==player.eid){MP.nestOk=true;return mpRun(att,run);}
+  return run();}));
 function mpFlushFx(){const L=MP.fx;if(!L||!L.length)return;MP.fx=[];
   for(const f of L){const q=mpByEid(f.e);if(!q){MP.stats.fxMissing=(MP.stats.fxMissing|0)+1;continue;}MP.stats['fx_'+f.t]=(MP.stats['fx_'+f.t]|0)+1;
     mpRun(q,()=>{if(f.t==='reward'){addHeat(f.cop?120:40);addMoney(f.cop?250:100);msg(f.cop?'COP CAR TOASTED! +$250':'+$100','#7f7');}
@@ -8443,7 +8452,7 @@ function netFreeSlot(except){netLeftPrune();const used=new Set(players.filter(x=
   for(const v of NETH.left.values())if(v.q!==except)used.add(v.q.mpSlot);for(let s=localPlayer?1:0;s<4;s++)if(!used.has(s))return s;return -1;}
 function netSetSlot(q,slot){q.mpSlot=slot;q.mpName='P'+(slot+1);q.mpCol=NET_SLOTCOL[slot%4];q.shirt=q.mpCol;}
 function netNewRemote(P){const src=player,q={};
-  for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
+  for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpUid'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
   const slot=netFreeSlot();if(slot<0)return null;
   Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
     mpIn:{up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
