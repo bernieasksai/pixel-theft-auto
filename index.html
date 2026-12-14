@@ -8297,7 +8297,9 @@ hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c
 //    window is current (owner / base / screen-only window), so a whole chain stays credited to whoever started it (single player: byPlayer -> cash + heat);
 //  * the occupants' death/ejection and the splash on other players are separate effects queued for each actor's OWN window (mpFlushFx);
 //  * splash on players: a player-caused blast only hurts the attacker (as in single player) and everyone else only with friendly fire on; any other blast hurts everyone.
-hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||players.length<2||!c||c.wreck)return o.apply(this,arguments);
+hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||!c||c.wreck)return o.apply(this,arguments);
+  // only one player left: still run the multiplayer logic when the car carries a stored shooter (they may have left during the fuse), so a departed shooter is not credited to whoever remains
+  if(players.length<2&&!(c.byPlayer&&c.byUid))return o.apply(this,arguments);
   // attacker = the stable uid of the last player who damaged the car. If that player is gone (left and not back), the blast is a NON-player blast: nobody is credited, everyone near is hurt.
   const att=c.byPlayer&&c.byUid?mpByUid(c.byUid):null,lost=!!(c.byPlayer&&c.byUid&&!att),pl=!!c.byPlayer&&!lost,fx=MP.fx||(MP.fx=[]),A=arguments,self=this;
   const R=att||player;   // core explode() splashes exactly this actor (the window it runs in); everybody else is queued - never both
