@@ -760,13 +760,21 @@ function tryEnter(){let best=null,bd=14;for(const c of cars){if(c.wreck)continue
 function startFade(text,mid,hold){fade={t:0,hold:hold===undefined?1:hold,text:text||'',mid,done:false};}
 function openMenu(m){menu=Object.assign({sel:0,items:[]},m);sfx('phone');}
 function closeMenu(){menu=null;}
-function refreshMenu(){if(menu&&menu.reopen){const s=menu.sel,f=menu.reopen;f();if(menu)menu.sel=Math.min(s,menu.items.length-1);}}
+// refreshMenu(own): rebuild a live menu. own=true = the player's own action just ran (labels may legitimately change, e.g. ENGINE LV1 > LV2): keep the row index.
+// Otherwise (the world changed the list: job failed, car wrecked...) the highlight follows the ACTION it was on (matched by label); if that action is gone the
+// highlight goes to the last (exit) row and menu.fresh is set, so a confirm that was already in flight is ignored once and a fresh choice is needed.
+function menuCarOk(m){const c=m&&m.car;return !(c&&m.garage)||(!c.wreck&&c.hp>0&&cars.includes(c));}
+function refreshMenu(own){if(!menu||!menu.reopen)return;const m0=menu,s=m0.sel,it0=m0.items[s],key=it0&&it0.label,fr=m0.fresh,f=m0.reopen;
+  if(!own&&!menuCarOk(m0)){menu=null;msg('THE CAR IS WRECKED','#f88',2.5);return;}   // a hand-in / garage menu for a car that just got destroyed closes
+  f();if(!menu)return;const n=menu.items.length;
+  if(own){menu.sel=Math.min(s,n-1);if(fr)menu.fresh=fr;return;}
+  const k=menu.items.findIndex(i=>i.label===key);if(k>=0){menu.sel=k;if(fr)menu.fresh=fr;}else{menu.sel=n-1;menu.fresh=1;}}
 function menuKey(code){const m=menu,n=m.items.length;
-  if(code==='ArrowUp'||code==='KeyW'){m.sel=(m.sel-1+n)%n;}else if(code==='ArrowDown'||code==='KeyS'){m.sel=(m.sel+1)%n;}
+  if(code==='ArrowUp'||code==='KeyW'){m.sel=(m.sel-1+n)%n;m.fresh=0;}else if(code==='ArrowDown'||code==='KeyS'){m.sel=(m.sel+1)%n;m.fresh=0;}
   else if(code==='Enter'||code==='KeyE'||code==='Space'){activateMenuItem(m.sel);}
   else if(code==='Escape'||code==='Backspace'||code==='KeyQ'||code==='KeyC'){if(m.back&&code!=='KeyC')m.back();else closeMenu();}}
 menuKey=hookify('menuKey',menuKey);
-function activateMenuItem(i){const m=menu,it=m.items[i];if(!it)return;m.sel=i;if(it.dis){msg(it.why||'NOT AVAILABLE','#f88',1.4);sfx('hurt');return;}it.act();if(menu===m)refreshMenu();}
+function activateMenuItem(i){const m=menu,it=m.items[i];if(!it)return;if(m.fresh){m.fresh=0;msg('THE LIST CHANGED - PICK AGAIN','#fc8',1.6);return;}m.sel=i;if(it.dis){msg(it.why||'NOT AVAILABLE','#f88',1.4);sfx('hurt');return;}it.act();if(menu===m)refreshMenu(true);}
 activateMenuItem=hookify('activateMenuItem',activateMenuItem);
 function buy(price,fn,req){return()=>{if(req&&level()<req){msg('REQUIRES REP LEVEL '+req,'#f88');sfx('hurt');return;}if(player.money<price){msg('NOT ENOUGH CASH','#f88');sfx('hurt');return;}
   player.money-=price;fn();sfx('cash');saveT=Math.min(saveT,2);};}
@@ -814,8 +822,8 @@ function openGarage(o){const c=player.inCar;if(!c)return;const f=()=>{const it=[
     it.push(upgItem(c,'ARMOR PLATING','arm',3,[600,1200,2400],[2,3,5],'+40% car health, less bullet dmg'));
     it.push(upgItem(c,'SPORT TIRES','tire',2,[400,900],[1,3],'+15% grip'));}
   else{if(mission&&mission.type==='steal'&&mission.car===c)it.push({label:"DELIVER VINNIE'S ORDER",right:'JOB',act:()=>{closeMenu();deliverMissionCar(o);}});
-    it.push({label:'Sell this car',price:null,right:'+$'+carPrice(c),note:c.stolen?'No questions asked':'',act:()=>{closeMenu();sellCar(o);}});
-    it.push({label:'Respray (clears wanted level)',price:250,act:()=>{if(player.money<250){msg('NOT ENOUGH CASH','#f88');return;}player.money-=250;closeMenu();respray(c);}});
+    it.push({label:'Sell this car',price:null,right:'+$'+carPrice(c),note:c.stolen?'No questions asked':'',act:()=>{closeMenu();if(c.wreck||c.hp<=0||player.inCar!==c){msg('THE CAR IS WRECKED','#f88',2.5);return;}sellCar(o);}});
+    it.push({label:'Respray (clears wanted level)',price:250,act:()=>{if(c.wreck||c.hp<=0){closeMenu();msg('THE CAR IS WRECKED','#f88',2.5);return;}if(player.money<250){msg('NOT ENOUGH CASH','#f88');return;}player.money-=250;closeMenu();respray(c);}});
     it.push(upgItem(c,'NITRO ('+KL('sprint')+')','nitro',1,[900],[2],'Hold '+KL('sprint')+' to boost; refills over time'));
     it.push(upgItem(c,'BULLETPROOF TIRES','bpt',1,[600],[2],'Tires can not be shot out'));
     it.push(upgItem(c,'RAM PLATE','ram',1,[700],[3],'You take 70% less crash damage, they take more'));}
@@ -1328,7 +1336,7 @@ function drawMenu(){const m=menu,u=U,mw=Math.min(W-40*u,(m.preview?720:540)*u),r
     ctx.font='bold '+Math.round((it.big?18:15)*u)+'px '+FONT;ctx.fillStyle=it.hl&&!sel?it.hl:it.dis?'#666':sel?'#fff':'#ccc';ctx.fillText(it.label,tx,y+(it.big?4:6)*u+RP);
     ctx.textAlign='right';const right=it.right||(it.price>0?'$'+it.price:it.price===0?'FREE':'');ctx.fillStyle=it.dis?'#664':(it.price>player.money?'#f77':'#8f8');ctx.fillText(right,mx+lw-20*u,y+6*u+RP);
     if(it.req&&level()<it.req){ctx.fillStyle='#c8f';ctx.font='bold '+Math.round(11*u)+'px '+FONT;ctx.fillText('LV'+it.req,mx+lw-90*u,y+8*u+RP);}ctx.textAlign='left';
-    uiRects.push({x:mx,y,w:lw,h:rowH,fn:()=>{if(menu.sel===i)activateMenuItem(i);else menu.sel=i;}});}
+    uiRects.push({x:mx,y,w:lw,h:rowH,fn:()=>{if(menu.sel===i)activateMenuItem(i);else{menu.sel=i;menu.fresh=0;}}});}
   if(n>vis){ctx.fillStyle='#888';ctx.font=Math.round(11*u)+'px '+FONT;ctx.fillText((off>0?'\u25b2 ':'')+(off+vis<n?'\u25bc more':''),mx+20*u,y0+vis*rowH);}
   const it=m.items[m.sel],note=it?(it.dis&&it.why?it.why:it.note):'';ctx.font=Math.round(13*u)+'px '+FONT;ctx.fillStyle=it&&it.dis?'#f99':'#bcd';ctx.fillText(note||m.note||'',mx+18*u,my+mh-46*u);
   ctx.fillStyle='rgba(255,255,255,.55)';ctx.font=Math.round(12*u)+'px '+FONT;ctx.fillText(TOUCHUI?'Tap to select, tap again or OK to '+(m.garage||interior?'buy':'choose')+'. Drag to scroll.':KL('up')+'/'+KL('down')+' or click: select    '+KL('interact')+'/ENTER: '+(m.garage||interior?'buy':'choose')+'    ESC: leave',mx+18*u,my+mh-24*u);
@@ -8226,7 +8234,7 @@ hookWrap('killPed','v9mp.killPed',(o=>function(p,by){if(MP.act&&by&&p&&!p.dead)M
 hookWrap('saveGame','v9mp.saveGame',(o=>function(){if(MP.act)return;return o.apply(this,arguments);}));
 hookWrap('notify','v9mp.notify',(o=>function(text){if(MP.act&&MP.act.mpG!==undefined){const a=[...arguments];a[0]=(player.mpName||'P2')+': '+text;return o.apply(this,a);}return o.apply(this,arguments);}));
 // main loop: world runs through local overlays in MP; other players tick after the local one
-hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&localPlayer))return o.apply(this,arguments);
+hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players.length<2&&localPlayer))return o.apply(this,arguments);
   if(state==='title'||state==='over')return o.apply(this,arguments);
   if(!localPlayer){// host with no player of its own: the first outdoor remote's window runs the whole tick; the rest tick in their own windows
     const rs=players.filter(q=>q&&q!==player);if(!rs.length)return o.apply(this,arguments);
@@ -8236,7 +8244,7 @@ hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&l
   if(phone.open&&phone.app==='inv8'&&typeof openInv8==='function'){phone.open=false;openInv8();}   // v9p.invHop runs inside, where the phone is already hidden: open INVENTORY here
   const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',mis0=mission;let r;
   if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
-    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead'){menu=mn;if(mission!==mis0)try{refreshMenu();}catch(e){}}   // the job changed while the menu was parked (another player wrecked the marked car): rebuild it
+    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead'){menu=mn;try{if(mission!==mis0||!menuCarOk(mn))refreshMenu();}catch(e){}}   // the job changed while the menu was parked (another player wrecked the marked car): rebuild it
     if(ps&&state==='play')state='pause';}}
   else r=o.apply(this,arguments);
   // the local player inside (or fading) doesn't stop the outdoor world: an outdoor player's window steps it
@@ -8244,7 +8252,8 @@ hookWrap('update','v9mp.update',(o=>function(dt){if(!MP.on||(players.length<2&&l
   if(interior||fade)drv=others.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||null;
   for(const q of others)mpTickOther(q,dt,q===drv);
   MP.stats.drv=drv?(MP.stats.drv|0)+1:(MP.stats.drv|0);
-  return r;}));
+  return r;};
+  return function(dt){const r=mpUp.apply(this,arguments);try{mpFlushFx();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);}return r;};}));   // queued explosion effects land in the right actor's window
 // entities that belong to (or are chasing) another player run in that player's window
 function mpOwnerOfCar(c){for(const q of mpOthers())if(q.inCar===c)return q;
   if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
@@ -8271,9 +8280,23 @@ hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||!mpBase()|
 hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
 // explosions: whoever last damaged the car (c.byEid) gets the kills, money and heat
-hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck)c.byEid=player.eid;return o.apply(this,arguments);}));
-hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||!mpBase()||players.length<2||!c||!c.byPlayer||!c.byEid)return o.apply(this,arguments);
-  const q=mpByEid(c.byEid);if(!q||q===player)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
+hookWrap('damageCar','v9mp.damageCar',(o=>function(c,amt,by){if(MP.on&&by&&c&&!c.wreck&&c.hp>0)c.byEid=player.eid;   // the blow that kills the car keeps the credit (later crash damage while it burns must not steal it)
+  return o.apply(this,arguments);}));
+// explosions: the DESTRUCTION REWARD goes to the last attacker (c.byEid; same rule as single player: byPlayer -> heat + cash) and the
+// OCCUPANT'S death/ejection is a separate effect, whoever is in whichever window and whatever the host config. Core explode() only knows the
+// window's own `player`, so: keep the reward in core only when the attacker IS that player (otherwise suppress it), and queue the rest
+// (attacker reward, other occupants' death, splash on other on-foot players) to run in the right actor's own window after the tick.
+hookWrap('explode','v9mp.explode',(o=>function(c){if(!MP.on||players.length<2||!c||c.wreck)return o.apply(this,arguments);
+  const att=c.byPlayer&&c.byEid?mpByEid(c.byEid):null,attCur=!att||att===player,fx=MP.fx||(MP.fx=[]);
+  for(const x of players)if(x&&x!==player&&x.inCar===c)fx.push({e:x.eid,t:'kill',car:c});
+  if(!(c.byPlayer&&!MP.ff))for(const x of players){if(!x||x===player||!x.active||x.inCar)continue;const d=Math.hypot(x.x-c.x,x.y-c.y);if(d<85)fx.push({e:x.eid,t:'hurt',amt:(1-d/85)*95});}
+  if(!attCur)fx.push({e:att.eid,t:'reward',cop:c.type==='police'});
+  const bp=c.byPlayer;if(!attCur)c.byPlayer=false;try{return o.apply(this,arguments);}finally{if(!attCur)c.byPlayer=bp;}}));
+function mpFlushFx(){const L=MP.fx;if(!L||!L.length)return;MP.fx=[];
+  for(const f of L){const q=mpByEid(f.e);if(!q){MP.stats.fxMissing=(MP.stats.fxMissing|0)+1;continue;}MP.stats['fx_'+f.t]=(MP.stats['fx_'+f.t]|0)+1;
+    mpRun(q,()=>{if(f.t==='reward'){addHeat(f.cop?120:40);addMoney(f.cop?250:100);msg(f.cop?'COP CAR TOASTED! +$250':'+$100','#7f7');}
+      else if(f.t==='kill'){if(player.inCar===f.car){player.inCar=null;f.car.driver=null;player.hp=0;wasted();}}
+      else if(f.t==='hurt'){if(player.active&&!player.inCar){hurtPlayer(f.amt);player.hurtT=.4;}}});}}
 hookWrap('exitCar','v9mp.exitCar',(o=>function(){const c=player.inCar;const r=o.apply(this,arguments);if(MP.on&&c){c.lastEid=player.eid;if(!player.inCar&&mpSeatTaken(c))c.driver='player';}return r;}));
 // dispatcher: a unit sent for a player chases that player
 hookWrap('w9Dispatch','v9mp.w9Dispatch',(o=>function(){const c=o.apply(this,arguments);if(MP.on&&c&&c.ai&&players.length>1)c.ai.tgtEid=player.eid;return c;}));
@@ -8337,7 +8360,11 @@ hookWrap('render','v9mp.lobby',(o=>function(){const r=o.apply(this,arguments);if
 // is an Endpoint: send(bytes,{reliable}) / onmessage(fn(bytes,{reliable})) / onopen(fn) / onclose(fn) / close() / stats.
 // reliable = ordered and never dropped; unreliable = may be dropped or reordered (latest wins).
 const NETQ=(()=>{try{return new URLSearchParams(location.search);}catch(e){return null;}})();
-const NET={ver:3,shell:false,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};NET.shell=!!NET.role;// shell = the ?mp2=1 debug frames; phase 3 sets NET.role at runtime (v9rtc)
+// NET.ver IS THE WIRE PROTOCOL VERSION. Bump it on ANY change to what goes over the wire: input packet (netClientSend / netHostRecv),
+// snapshot (netSelf, netPlayers, netHostSnap, netSpawn / netUpd and their readers), welcome / hello / reject. Hosts reject a different
+// version at hello, guests double-check it in welcome. gta2test/netlayout.js hashes those functions and fails when the layout changed
+// without a bump (update gta2test/net_layout.json together with NET.ver).
+const NET={ver:4,shell:false,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};NET.shell=!!NET.role;// shell = the ?mp2=1 debug frames; phase 3 sets NET.role at runtime (v9rtc)
 class NetEndpoint{constructor(name){this.name=name||'ep';this.open=false;this._m=[];this._o=[];this._c=[];this.stats={tx:0,rx:0,txN:0,rxN:0};}
   onmessage(f){this._m.push(f);}onopen(f){this._o.push(f);if(this.open)f();}onclose(f){this._c.push(f);}
   _emitOpen(){this.open=true;for(const f of this._o)f();}_emitClose(){this.open=false;for(const f of this._c)f();}
@@ -8375,7 +8402,7 @@ const NA8=a=>Math.round((((a%TAU)+TAU)%TAU)/TAU*256)&255,NA16=a=>Math.round((((a
 const NCT=Object.keys(CAR_TYPES);
 // message types
 const NM={hello:1,welcome:2,input:3,snap:4,event:5,ping:6,reject:7};
-const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'GAME VERSION DOES NOT MATCH THE HOST. RELOAD BOTH PAGES.',3:'THE HOST REMOVED YOU FROM THE GAME',4:'YOU REJOINED FROM ANOTHER TAB',5:'THE HOST STARTED A NEW GAME. TAP TRY AGAIN TO JOIN IT.'};
+const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'YOU AND THE HOST ARE ON DIFFERENT VERSIONS OF THE GAME. RELOAD THIS PAGE TO GET THE LATEST VERSION. IF IT HAPPENS AGAIN, ASK THE HOST TO RELOAD THEIR PAGE TOO.',3:'THE HOST REMOVED YOU FROM THE GAME',4:'YOU REJOINED FROM ANOTHER TAB',5:'THE HOST STARTED A NEW GAME. TAP TRY AGAIN TO JOIN IT.'};
 // order-independent snapshot checksum (both ends compute it over the decoded entity set -> desync indicator)
 function netH(id,key){let h=(2166136261^id)>>>0;for(let i=0;i<key.length;i++){h^=key.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
 // ---------------------------------------------------------------- entity records (shared by host encoder and client decoder)
@@ -8471,7 +8498,7 @@ function netHostEvent(peerId,text,col){const P=NETH.peers.get(peerId);if(!P)retu
 // ---------------------------------------------------------------- CLIENT
 const NETC={on:false,ep:null,eid:0,slot:1,seq:0,ec:0,rc:0,wc:0,states:new Map(),last:0,applied:0,bad:0,rx:[],tx:[],others:new Map(),by:new Map(),helloT:0,welcomed:false,rtt:0,mode:0,room:'',reject:0,desync:0,hashOk:0,snapT:[],lost:0,got:0,token:'',stats:{snaps:0,full:0,err:0,drop:0}};
 function netClientRecv(buf){const r=new NR(buf),t=r.u8();NETC.rx.push([performance.now(),buf.byteLength]);while(NETC.rx.length&&performance.now()-NETC.rx[0][0]>2000)NETC.rx.shift();
-  if(t===NM.welcome){r.u8();NETC.slot=r.u8();NETC.eid=r.vu();const seed=r.u32();NETC.seedOk=seed===_simSeed;r.u32();if(r.n<r.b.length){NETC.mode=r.u8();NETC.room=r.str();}NETC.welcomed=true;NETC.states.clear();NETC.last=0;NETC.wT=performance.now();
+  if(t===NM.welcome){const hv=r.u8();if(hv!==NET.ver){try{if(NET.onReject)NET.onReject(2);}catch(e){}return;}NETC.slot=r.u8();NETC.eid=r.vu();const seed=r.u32();NETC.seedOk=seed===_simSeed;r.u32();if(r.n<r.b.length){NETC.mode=r.u8();NETC.room=r.str();}NETC.welcomed=true;NETC.states.clear();NETC.last=0;NETC.wT=performance.now();
     player.mpName='P'+(NETC.slot+1);player.mpCol=NET_SLOTCOL[NETC.slot%4];player.shirt=player.mpCol;try{if(NET.onWelcome)NET.onWelcome();}catch(e){}return;}
   if(t===NM.reject){NETC.reject=r.u8();try{if(NET.onReject)NET.onReject(NETC.reject);}catch(e){}return;}
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)NETC.rtt=Math.max(0,(performance.now()>>>0)-t0);else if(NETC.ep){const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);NETC.ep.send(w.out(),{reliable:false});}return;}
@@ -8830,7 +8857,7 @@ function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), sayi
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
 NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';mpsLanRelease();dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
-NET.onReject=why=>{if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail(MPS.transport==='manual'?'newgamem':'newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
+NET.onReject=why=>{if(why===2){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('version mismatch');mpsFail('version');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail(MPS.transport==='manual'?'newgamem':'newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
 function mpsClientLost(ep){if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
@@ -8855,6 +8882,7 @@ const MPS_ERR={
   taken:['ROOM CODE ALREADY IN USE','Someone else is using that room code. Pick another code, or let the game pick one.'],
   lost:['CONNECTION LOST','Could not reconnect to the host for 60 seconds. The host may have left, or the network changed.'],
   reject:['CAN\u2019T JOIN',''],replaced:['YOU REJOINED FROM ANOTHER TAB','This player is now playing from another tab or window. This tab will not reconnect, so the two do not fight over the same player.'],nowebrtc:['ONLINE PLAY NOT SUPPORTED','This browser cannot make direct connections (no WebRTC). Try Chrome, Firefox or Safari.'],
+  version:['DIFFERENT GAME VERSIONS',NET_REJ[2]],
   newgame:['THE HOST STARTED A NEW GAME','The host deleted the save and started over, so this room was reset. Tap TRY AGAIN to join the new game with the same code.'],
   newgamem:['THE HOST STARTED A NEW GAME','The host deleted the save and started over, so this room was reset. COPY-PASTE rooms have no room code, so you need a FRESH CODE EXCHANGE: ask the host to tap NET, then ADD PLAYER (NEW CODE), then tap NEW CODE EXCHANGE here, paste their code, and send your reply back.'],
   manual:['COPY-PASTE FAILED',''],nobridge:['TEST BRIDGE MISSING','transport=bridge needs an automation harness.']};
@@ -8927,7 +8955,8 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
   else if(screen==='error'){const E=MPS.err||{title:'ERROR',text:''},host=MPS.role==='host';
     A(mpsEl('h1',{class:'err',id:'mpsErrTitle'},[E.title]),txt(E.text),
       row(E.kind==='broker'||E.kind==='ice'?mpsBtn('COPY-PASTE INSTEAD',()=>{if(host){mpsManualHost();}else{mpsShow('manual-join',{});}},'go','mpsErrManual'):null,
-        !host&&E.kind!=='reject'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
+        E.kind==='version'?mpsBtn('RELOAD PAGE',()=>{location.href=location.href.split('?')[0];},'go','mpsReload'):null,
+        !host&&E.kind!=='reject'&&E.kind!=='version'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
           if(NETC.on){location.href=location.href.split('?')[0]+(tr==='manual'?'?join=manual&transport=manual':'?join='+c);return;}mpsJoin(c,{transport:tr});},'','mpsRetry'):null,
         host&&state==='play'?mpsBtn('KEEP PLAYING (OFFLINE)',mpsHide,'','mpsKeep'):null,mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsTitle')),E.kind==='ice'?row(mpsLanBtn('error',{})):null,d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='manual-host'){let cpy;const ta=mpsEl('textarea',{readonly:'',id:'mpsOffer'});ta.value=d.offer||'';const ra=mpsEl('textarea',{id:'mpsAnswerIn',placeholder:'Paste the reply code here'});
