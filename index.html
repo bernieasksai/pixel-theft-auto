@@ -8844,10 +8844,12 @@ function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
 async function mpsManualHost(){if(MPS.role!=='host')mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;}
   await mpsLanPrime();dgReset('copy-paste host');const ep=mpsManualEndpoint(),id='m'+(++MPS.manualN);MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');mpsShow('manual-host',{offer:'',busy:true});
   try{await ep.pc.setLocalDescription(await ep.pc.createOffer());await mpsGather(ep.pc,15000);
-    const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}
+    const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');MPS.manualOffer=code;MPS.manualOfferN=n;mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}
   ep.onopen(()=>{dgStep('data channel open');mpsHostAccept(id,ep);mpsShow('manual-host',{offer:'',done:true});});}
 async function mpsManualHostAnswer(txt){const ep=MPS.manualEp;if(!ep)return;try{const o=await mpsUnpack(txt);if(o.t!=='a')throw new Error('Paste the REPLY code from the joining player.');
-    if(!bvCodeOk(o)){try{bvHostTurned({},o.gv||'',o.b||'');}catch(e){}mpsShow('manual-host',{offer:'',note:'A PLAYER ON A DIFFERENT VERSION WAS TURNED AWAY. Their reply code is from another build. Every device must load the same game link.'});return;}
+    if(!bvCodeOk(o)){try{bvHostTurned({},o.gv||'',o.b||'');}catch(e){}
+      // keep the current offer code, the reply field and CONNECT on screen (reply field starts empty) so the host can paste the right reply
+      mpsShow('manual-host',{offer:MPS.manualOffer||'',n:MPS.manualOfferN|0,note:'A PLAYER ON A DIFFERENT VERSION WAS TURNED AWAY. Their reply code is from another build, so it was cleared. Paste the reply from a player on the same build. Every device must load the same game link.'});return;}
     dgStep('reply code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');await ep.pc.setRemoteDescription({type:'answer',sdp:o.sdp});mpsShow('manual-host',{offer:'',waiting:true});
     let t0=performance.now();const vis=()=>{if(!document.hidden)t0=Math.max(t0,performance.now()-5000);};document.addEventListener('visibilitychange',vis);
     const w=setInterval(()=>{if(ep.open){clearInterval(w);document.removeEventListener('visibilitychange',vis);return;}const st=ep.pc.iceConnectionState;if(st==='closed'||performance.now()-t0>MPS_JOIN_MS){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
@@ -8884,7 +8886,7 @@ NET.onReject=why=>{if(why===2){if(typeof BV!=='undefined'&&!BV.guest)BV.guest={m
 function mpsClientLost(ep){if(typeof HB!=='undefined'&&HB.lost&&MPS.state==='losthb')return;if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
-async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(!bvCodeOk(o)){bvGuestFail({ver:o.v,gv:o.gv||'',bid:o.b||''});return;}
+async function mpsManualJoinOffer(txt){try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(!bvCodeOk(o)){bvGuestBadOffer({ver:o.v,gv:o.gv||'',bid:o.b||''});return;}
     try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.err=null;MPS.noRetry=false;MPS.state='connecting';dgReset('copy-paste join');dgStep('host code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');
     MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken('');mpsNetBtn(true);await mpsLanPrime();const ep=mpsManualEndpoint();MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');
     await ep.pc.setRemoteDescription({type:'offer',sdp:o.sdp});await ep.pc.setLocalDescription(await ep.pc.createAnswer());await mpsGather(ep.pc,15000);
@@ -9121,7 +9123,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='7b21fc84';
+const BUILD_ID='2c7fe829';
 const GAME_VERSION='0.3.1';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
@@ -9133,6 +9135,10 @@ function bvHostTurned(P,gv,bid){BV.turned++;BV.lastGuest={gv:gv||'',bid:bid||'',
 function bvGuestFail(hostV){BV.lastHost=hostV||null;BV.guest={mine:bvMine(),host:bvLabel(hostV)};
   try{MPS.noRetry=true;if(MPS.reconnect)MPS.reconnect.on=false;}catch(e){}
   try{mpsFail('version');}catch(e){}try{NETC.ep&&NETC.ep.close();}catch(e){}bvDraw();}
+// guest pasted a copy-paste offer from a different build: show the version warning ON the paste screen (offer field stays, emptied) so another offer can be pasted without reloading
+function bvGuestBadOffer(hostV){BV.lastHost=hostV||null;BV.guest={mine:bvMine(),host:bvLabel(hostV)};
+  try{mpsLog('copy-paste offer from a different version');}catch(e){}
+  try{mpsShow('manual-join',{note:'DIFFERENT GAME VERSIONS: that code is from a different build, so it was cleared. Paste the code from a host on the same build.'});}catch(e){}bvDraw();}
 NET.onRejectInfo=(why,info)=>{if(why===2)bvGuestFail(info);};
 // copy-paste: the codes carry the build ID too, so a mismatch is caught before any connection
 function bvCodeOk(o){return o&&o.v===NET.ver&&o.b===BUILD_ID;}
@@ -9153,6 +9159,9 @@ function bvDraw(){try{bvCSS();
   if(BV.guest&&MPS.ui&&MPS.ui.screen==='error'&&MPS.err&&MPS.err.kind==='version'){const r=document.getElementById('ptaMP');
     if(r&&!document.getElementById('ptaBVbox')){const b=bvBox('DIFFERENT GAME VERSIONS',[['YOUR VERSION',BV.guest.mine],['HOST VERSION',BV.guest.host]],'Every device must load the same game link. Reload this page, and ask the host to reload too.');
       const h=document.getElementById('mpsErrTitle');if(h&&h.nextSibling)r.insertBefore(b,h.nextSibling);else r.appendChild(b);}}
+  // guest: copy-paste paste screen after a mismatched offer
+  if(BV.guest&&MPS.ui&&MPS.ui.screen==='manual-join'){const r=document.getElementById('ptaMP');
+    if(r&&!document.getElementById('ptaBVbox')){const b=bvBox('DIFFERENT GAME VERSIONS',[['YOUR VERSION',BV.guest.mine],['HOST VERSION',BV.guest.host]],'Every device must load the same game link.');const f=document.getElementById('mpsOfferIn');if(f)r.insertBefore(b,f);else r.appendChild(b);}}
   // host: big notice that a player on a different version was turned away
   const old=document.getElementById('ptaBVhost');
   if(BV.host&&MPS.role==='host'&&performance.now()-BV.host.t<20000){if(!old){const w=bvEl('div');w.id='ptaBVhost';
