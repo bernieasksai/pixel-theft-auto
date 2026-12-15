@@ -4,13 +4,15 @@ A single-file GTA2-style top-down action game you can play in the browser.
 
 ## Astra graphics preview
 
-**[Play the full art build](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html)** · [Play the main version](https://bernieasksai.github.io/pixel-theft-auto/)
+**[Play the full art build](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html)** · [Play the main version](https://bernieasksai.github.io/pixel-theft-auto/)
 
-For co-op, open the full art build on each device and check that both show `546d14ef`.
+For co-op, open the full art build on each device and check that both show `a2c47a0c`.
 
 ### Jump into a scene
 
-[Fitting room](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=wardrobe) · [Clothing store](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=clothing) · [Grocery store](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=grocery) · [Hospital](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=hosp) · [Laundromat](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=laundry) · [Apartment](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=apt) · [Penthouse](https://raw.githack.com/bernieasksai/pixel-theft-auto/5fd80f7218feda8b028e44b93852d3701bc24189/index.html?showcase=penthouse)
+[Two-dancer lounge stage](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=strip) · [Five-dancer nightclub stage](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=club)
+
+[Fitting room](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=wardrobe) · [Clothing store](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=clothing) · [Grocery store](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=grocery) · [Hospital](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=hosp) · [Laundromat](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=laundry) · [Apartment](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=apt) · [Penthouse](https://raw.githack.com/bernieasksai/pixel-theft-auto/4456bd236f4e460e0cf40f70f6844e8b8bafb51c/index.html?showcase=penthouse)
 
 Each scene starts a fresh solo game with $2,500 and uses a separate save slot. In the fitting room, try a new hairstyle or jacket, then head outside to see the change on your street sprite and HUD portrait. Reload a scene to reset it.
 
