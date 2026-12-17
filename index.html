@@ -455,7 +455,7 @@ const video=(()=>{
     if(!interior&&DN.on&&(DN.warm>.01||DN.dark>=.02))front.drawImage(visible,0,0);
   }
   function present(){
-    if(active)return;
+    if(active||g===ctx)return;
     ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;ctx.drawImage(buf,0,0,LW*PIX,LH*PIX);
   }
   function renderScene(){
@@ -463,7 +463,12 @@ const video=(()=>{
     const paint=interior?drawInterior:renderWorld;
     try{
       g=start();
-      paint();
+      // A 1:1 Canvas world can paint directly into the screen. Isolate
+      // its transform and paint state from the HUD that follows it.
+      if(!active&&PIX===1){
+        ctx.save();g=ctx;
+        try{paint();}finally{ctx.restore();}
+      }else paint();
     }catch(e){
       if(!active)throw e;
       if(ultra&&visible===ultra.canvas)dropUltra(e.message);else fail(e);
@@ -471,7 +476,7 @@ const video=(()=>{
     }finally{g=front;}
   }
   function endBase(){
-    if(g!==front){finish();g=front;setWorld(0);}
+    if(active){finish();g=front;setWorld(0);}
   }
   // A swimming sheet grows as new poses are visited. Each finished cell
   // is immutable and uploaded only once, even if other cells change.
@@ -12605,7 +12610,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='17300a40';
+const BUILD_ID='8a3de81e';
 const GAME_VERSION='0.3.1-gl';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
