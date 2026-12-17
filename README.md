@@ -4,9 +4,9 @@ A single-file GTA2-style top-down action game you can play in the browser.
 
 ## GPU preview
 
-[Play with the FPS meter](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1) · [Compare renderers on this device](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?bench=1) · [Previous Astra build](https://raw.githack.com/bernieasksai/pixel-theft-auto/a2f487b20687eba663558bcaa399996ed9477574/index.html)
+[Play with the FPS meter](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1) · [Compare renderers on this device](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?bench=1) · [Previous Astra build](https://raw.githack.com/bernieasksai/pixel-theft-auto/a2f487b20687eba663558bcaa399996ed9477574/index.html)
 
-For co-op, use the same preview on every device and check for build `8a3de81e`. Each player can use a different renderer. This preview is a single HTML file. The main version is unchanged.
+For co-op, use the same preview on every device and check for build `34438bb8`. Each player can use a different renderer. This preview is a single HTML file. The main version is unchanged.
 
 ### Comparing performance
 
@@ -21,9 +21,9 @@ Open the in-game phone with **C** or the phone button, then choose **System**. T
 | Setting | What it does |
 |---|---|
 | Renderer · Auto | Prefers hardware WebGL 2 and falls back to Canvas 2D if unavailable or recognized as software. |
-| [WebGL 2](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?renderer=webgl2&perf=1) | Batches streets, people, vehicles and room art. Uses a shader for South Beach surf. |
-| [WebGPU](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?renderer=webgpu&perf=1) | Experimental. Requires a compatible adapter and secure browser context. Falls back when unavailable. |
-| [Canvas 2D](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?renderer=canvas&perf=1) | Compatibility renderer. All modes retain the Astra artwork. |
+| [WebGL 2](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?renderer=webgl2&perf=1) | Batches streets, people, vehicles and room art. Uses a shader for South Beach surf. |
+| [WebGPU](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?renderer=webgpu&perf=1) | Experimental. Requires a compatible adapter and secure browser context. Falls back when unavailable. |
+| [Canvas 2D](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?renderer=canvas&perf=1) | Compatibility renderer. All modes retain the Astra artwork. |
 | Resolution · Auto | Starts at Standard and adjusts world detail after sustained slow frames. |
 | Standard / Enhanced | Standard uses the original resolution thresholds. Enhanced restores the sharper Astra thresholds. |
 | Pixels · Retro | Forces a coarser pixel grid. |
@@ -32,13 +32,17 @@ All GPU modes keep complex building cutaways, lighting, effects and HUD on Canva
 
 ### Jump into a scene
 
-[Start swimming](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=swim) · [Start on South Beach](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=beach)
+[Drive at night with Enhanced resolution](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?showcase=headlights&perf=1&quality=enhanced)
+
+The night drive starts at 10 p.m. in a Sportster. Turn slowly to see the two beams follow the headlamps, then drive through the intersection to see them on passing cars. The FPS meter shows the world resolution, which can change when you enter fullscreen.
+
+[Start swimming](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=swim) · [Start on South Beach](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=beach)
 
 The swimming preview starts just offshore. Your first movement starts the air timer. Swim left to return to the beach. Stop moving in the water to tread or hold Shift while moving to swim faster.
 
-[Two-dancer lounge stage](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=strip) · [Five-dancer nightclub stage](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=club)
+[Two-dancer lounge stage](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=strip) · [Five-dancer nightclub stage](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=club)
 
-[Fitting room](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=wardrobe) · [Clothing store](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=clothing) · [Grocery store](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=grocery) · [Hospital](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=hosp) · [Laundromat](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=laundry) · [Apartment](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=apt) · [Penthouse](https://raw.githack.com/bernieasksai/pixel-theft-auto/7903f1d78689411ce3bd271f3aafeb6f3c7b8a5f/index.html?perf=1&showcase=penthouse)
+[Fitting room](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=wardrobe) · [Clothing store](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=clothing) · [Grocery store](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=grocery) · [Hospital](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=hosp) · [Laundromat](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=laundry) · [Apartment](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=apt) · [Penthouse](https://raw.githack.com/bernieasksai/pixel-theft-auto/ba81aeead76961e42e7df8310b173e81dead8fdb/index.html?perf=1&showcase=penthouse)
 
 Each scene starts a fresh solo game with $2,500 and uses a separate save slot. In the fitting room, try a new hairstyle or jacket, then head outside to see the change on your street sprite and HUD portrait. Reload a scene to reset it.
 
