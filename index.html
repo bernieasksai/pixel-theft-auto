@@ -1627,7 +1627,7 @@ const artTour=(()=>{
   const u=new URLSearchParams(location.search);
   if(['host','join','p2','mp2host','mp2client','bot'].some(k=>u.has(k)))return '';
   const t=u.get('showcase');
-  return t==='swim'||t==='beach'||t==='wardrobe'||t==='penthouse'||(t!=='pent'&&Object.hasOwn(cityArt.places,t))?t:'';
+  return t==='headlights'||t==='swim'||t==='beach'||t==='wardrobe'||t==='penthouse'||(t!=='pent'&&Object.hasOwn(cityArt.places,t))?t:'';
 })();
 const SAVE_KEY=video.testing?'pta_drive_trial':artTour?'pixeltheftauto_art_tour':'pixeltheftauto_v2';
 Object.assign(player,{armor:0,maxHp:100,stam:100,swingT:0,hat:null,ammo:[Infinity,0,0,48,0,0,0],wp:3});
@@ -9188,12 +9188,43 @@ function dnGlowSpr(col){const key='g'+col;if(DN.spr[key])return DN.spr[key];cons
 function dnPoolSpr(col){const key='p'+col;if(DN.spr[key])return DN.spr[key];const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d'),[r,gg,b]=dnRGB(col);
   const gr=x.createRadialGradient(48,48,0,48,48,48);gr.addColorStop(0,`rgba(${r},${gg},${b},1)`);gr.addColorStop(.12,`rgba(${r},${gg},${b},.9)`);gr.addColorStop(.32,`rgba(${r},${gg},${b},.45)`);gr.addColorStop(.6,`rgba(${r},${gg},${b},.14)`);gr.addColorStop(.82,`rgba(${r},${gg},${b},.04)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
   x.fillStyle=gr;x.fillRect(0,0,96,96);return DN.spr[key]=c;}
-function dnConeSpr(col){const key='c'+col;if(DN.spr[key])return DN.spr[key];const c=document.createElement('canvas');c.width=128;c.height=96;const x=c.getContext('2d'),[r,gg,b]=dnRGB(col);
-  const lobe=(y0,y1,ye0,ye1)=>{const gr=x.createRadialGradient(6,y0,0,6,(y0+y1)/2,124);gr.addColorStop(0,`rgba(${r},${gg},${b},1)`);gr.addColorStop(.35,`rgba(${r},${gg},${b},.7)`);gr.addColorStop(.72,`rgba(${r},${gg},${b},.22)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
-    x.fillStyle=gr;x.beginPath();x.moveTo(6,y0);x.lineTo(124,ye0);x.lineTo(124,ye1);x.lineTo(6,y1);x.closePath();x.fill();};
-  try{x.filter='blur(6px)';}catch(e){}lobe(32,44,6,40);lobe(52,64,56,90);
-  try{x.filter='none';}catch(e){}const g2=x.createRadialGradient(8,48,0,8,48,26);g2.addColorStop(0,`rgba(${r},${gg},${b},.85)`);g2.addColorStop(1,`rgba(${r},${gg},${b},0)`);x.fillStyle=g2;x.fillRect(0,24,32,48);
-  return DN.spr[key]=c;}
+// Both lamps share one cached draw per lighting pass. Coordinates are in
+// vehicle space, with the two lens centers at (0, -offset) and (0, offset).
+const DN_BEAM_PAD=3;
+function dnHeadlights(offset,reach){
+  const key='head/'+offset+'/'+reach;
+  if(DN.spr[key])return DN.spr[key];
+  const c=document.createElement('canvas');
+  c.width=DN_BEAM_PAD+reach+1;
+  c.height=2*Math.ceil(offset+6+reach*.36);
+  const x=c.getContext('2d'),image=x.createImageData(c.width,c.height),rgba=image.data;
+  // A narrow bright core and softer spill, both reaching zero before the texture edge.
+  const falloff=v=>{const m=Math.max(0,1-v*v);return m*m*m;};
+  for(let i=0;i<c.width;i++){
+    const dx=i+.5-DN_BEAM_PAD,d=Math.max(0,dx),t=d/reach;
+    if(dx<=-2||t>=1)continue;
+    const light=dnSmooth(-2,0,dx)*(1-t)*(1-t)*(1+1.35*t);
+    const axis=offset+.096*d,core=2.7+.155*d,spill=4.3+.257*d;
+    for(let j=0;j<c.height;j++){
+      const y=j+.5-c.height/2;
+      const a=y-axis,b=y+axis;
+      const strength=.77*(falloff(a/core)+falloff(b/core))+.23*(falloff(a/spill)+falloff(b/spill));
+      const k=4*(j*c.width+i);
+      rgba[k]=255;rgba[k+1]=242-7*t;rgba[k+2]=215-28*t;
+      rgba[k+3]=255*light*strength;
+    }
+  }
+  x.putImageData(image,0,0);
+  return DN.spr[key]=c;
+}
+function dnDrawHeadlights(ctx,l,k,glow){
+  // Identical light footprints in the darkness mask and the warm additive pass.
+  const [,x,y,ca,sa,sprite,on]=l,s=S*k;
+  ctx.globalAlpha=on*(glow ? .41 : .94);
+  ctx.setTransform(ca*s,sa*s,-sa*s,ca*s,x*k,y*k);
+  ctx.drawImage(sprite,-DN_BEAM_PAD,-sprite.height/2);
+  ctx.setTransform(1,0,0,1,0,0);
+}
 // ---- streetlights: sidewalk tiles beside a road, every 4th tile along the curb, bucketed in 12x12 tile cells
 const DN_NEON_COL=['#ff4fd8','#3ff0ff','#b86bff','#5dffb0','#ff7a3a','#ffe14a'];
 const DN_NEON_D=new Set(['SOUTH BEACH','OCEAN DRIVE']);
@@ -9210,7 +9241,7 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
   // reuse last light/glow buffers when the camera, lights and flash phase have not moved enough
   let ck=((camX*8)|0)+((camY*8)|0)*1e3+((S*100)|0)+LW+LH+((d*100)|0)+DN.bright+((gtime*7)|0);
   {const tg=player.inCar||player;ck+=((tg.x*4)|0)+((tg.y*4)|0)*1e3;}
-  for(const c of cars){if(c._fly)continue;const driven=!!c.driver||player.inCar===c;if(!(driven||(c.wreck&&(c.fire>0||c.smokeT>0))))continue;ck+=c.id+((c.x*2)|0)+((c.y*2)|0)+((c.a*8)|0)+(c.braking?1:0);}
+  for(const c of cars){if(c._fly)continue;const driven=!!c.driver||player.inCar===c;if(!(driven||(c.wreck&&(c.fire>0||c.smokeT>0))))continue;ck+=c.id+((c.x*2)|0)+((c.y*2)|0)+((c.a*1024)|0)+(c.braking?1:0);}
   ck+=DN.flashes.length+explosions.length+(typeof bullets!=='undefined'?bullets.length:0);
   if(DN._ck===ck&&DN.lm&&DN.gm&&!DN.debug){const sm=g.imageSmoothingEnabled;g.imageSmoothingEnabled=true;
     g.drawImage(DN.lm,0,0,DN.lm.width,DN.lm.height,0,0,LW,LH);
@@ -9239,9 +9270,17 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
     if(c.wreck){if(c.fire>0||c.smokeT>0){const p=Pj(c.x,c.y,0),f=.8+.2*Math.sin(gtime*20+c.id);glow(p[0],p[1],60*sc*f,.7,'#ff7020',.45*f);}continue;}
     const driven=!!c.driver||player.inCar===c;if(!driven)continue;
     const ca=Math.cos(c.a),sa=Math.sin(c.a),hl=c.L/2,hw=c.W/2;
-    if(on>0){const fx=c.x+ca*hl,fy=c.y+sa*hl,p=Pj(fx,fy,0),len=(c.boat?110:200)*sc,wid=(c.boat?80:120)*sc;
-      P.push([1,p[0],p[1],len,wid,c.a,.9*on]);G2.push([1,p[0],p[1],len,wid,c.a,'#fff0c8',.34*on]);
-      for(const s of [-1,1]){const hx=fx+(-sa)*hw*.55*s,hy=fy+ca*hw*.55*s,hp=Pj(hx,hy,0);G2.push([0,hp[0],hp[1],6*sc,'#fffbe8',.85*on]);}
+    if(on>0){
+      // Match the two-texels-per-unit lenses in motorSprite.frontEnd, including the recessed sport nose.
+      const sport=c.type==='sport',forward=hl-(c.boat?0:sport?1.75:1.25);
+      const offset=c.boat?hw*.55:hw-(sport?4:3.75);
+      const [x,y]=Pj(c.x+ca*forward,c.y+sa*forward,0);
+      const pair=[1,x,y,ca,sa,dnHeadlights(offset,c.boat?110:200),on];
+      P.push(pair);G2.push(pair);
+      for(const side of [-1,1]){
+        const shift=offset*sc*side;
+        G2.push([0,x-sa*shift,y+ca*shift,3.8*sc,'#fffbe8',.94*on]);
+      }
       for(const s of [-1,1]){const tx=c.x-ca*hl+(-sa)*hw*.65*s,ty=c.y-sa*hl+ca*hw*.65*s,tp=Pj(tx,ty,0),br=c.braking?1:.6;G2.push([0,tp[0],tp[1],(c.braking?12:8)*sc,'#ff2020',br*on]);}}
     if(c.type==='police'&&c.driver==='cop'&&(stars>0||(c.ai&&c.ai.mode==='chase'))){const p=Pj(c.x,c.y,.06);
       glow(p[0]-(-sa)*0,p[1],95*sc,.55,fl?'#ff2a2a':'#2a5aff',.55);G2.push([0,p[0],p[1],22*sc,fl?'#ff6060':'#6a8aff',.9]);}}
@@ -9267,13 +9306,13 @@ function dnLight(){DN.stats.frames++;const wins=DN.wins;DN.wins=[];if(!DN.on||st
   // roofs (screen rects at roof height) mask the ground lights so a street lamp never shines through a building
   const roofs=[];for(const bd of buildings){if(bd.x1<vx0-80||bd.x0>vx1+80||bd.y1<vy0-80||bd.y0>vy1+80||!bd.h)continue;if(typeof cutRoofRects==='function'){cutRoofRects(bd,roofs);continue;}const a=Pj(bd.x0,bd.y0,bd.h),b=Pj(bd.x1,bd.y1,bd.h);roofs.push([a[0],a[1],b[0]-a[0],b[1]-a[1]]);}
   if(typeof GAR!=='undefined')for(const Gg of GAR.list){if(Gg.x1<vx0-80||Gg.x0>vx1+80||Gg.y1<vy0-80||Gg.y0>vy1+80)continue;const a=Pj(Gg.x0,Gg.y0,Gg.H[2]),b=Pj(Gg.x1,Gg.y1,Gg.H[2]);roofs.push([a[0],a[1],b[0]-a[0],b[1]-a[1]]);}
-  const wg=dnGlowSpr('#ffffff'),wp=dnPoolSpr('#ffffff'),wc=dnConeSpr('#ffffff');
+  const wg=dnGlowSpr('#ffffff'),wp=dnPoolSpr('#ffffff');
   const punch=(X,list)=>{X.globalCompositeOperation='destination-out';for(const l of list){if(l[0]===0||l[0]===3){const [,x,y,r,a]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(a,0,1);X.drawImage(l[0]===3?wp:wg,(x-r)*q,(y-r)*q,2*r*q,2*r*q);}
     else if(l[0]===2){const [,x,y,w2,h2,a]=l;X.globalAlpha=clamp(a,0,1);X.fillStyle='#000';X.fillRect(x*q,y*q,w2*q,h2*q);}
-    else{const [,x,y,len,wid,ang,a]=l;X.globalAlpha=clamp(a,0,1);X.setTransform(Math.cos(ang)*q,Math.sin(ang)*q,-Math.sin(ang)*q,Math.cos(ang)*q,x*q,y*q);X.drawImage(wc,-len*4/124,-wid/2,len*128/124,wid);X.setTransform(1,0,0,1,0,0);}}
+    else dnDrawHeadlights(X,l,q,false);}
     X.globalAlpha=1;X.globalCompositeOperation='source-over';};
   const add=(X,list,k)=>{X.globalCompositeOperation='lighter';for(const l of list){if(l[0]===0||l[0]===3){const [,x,y,r,col,ca]=l;if(x+r<0||y+r<0||x-r>LW||y-r>LH)continue;X.globalAlpha=clamp(ca,0,1);X.drawImage((l[0]===3?dnPoolSpr:dnGlowSpr)(col),(x-r)*k,(y-r)*k,2*r*k,2*r*k);}
-    else if(l[0]===1){const [,x,y,len,wid,ang,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.setTransform(Math.cos(ang)*k,Math.sin(ang)*k,-Math.sin(ang)*k,Math.cos(ang)*k,x*k,y*k);X.drawImage(dnConeSpr(col),-len*4/124,-wid/2,len*128/124,wid);X.setTransform(1,0,0,1,0,0);}
+    else if(l[0]===1)dnDrawHeadlights(X,l,k,true);
     else{const [,x0,y0,x1,y1,col,ca]=l;X.globalAlpha=clamp(ca,0,1);X.strokeStyle=col;X.lineWidth=Math.max(1,2.2*sc*k);X.strokeRect(x0*k,y0*k,(x1-x0)*k,(y1-y0)*k);X.globalAlpha=clamp(ca*.3,0,1);X.lineWidth=Math.max(2,9*sc*k);X.strokeRect(x0*k,y0*k,(x1-x0)*k,(y1-y0)*k);}}
     X.globalAlpha=1;X.globalCompositeOperation='source-over';};
   punch(L,PG);
@@ -12610,7 +12649,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='8a3de81e';
+const BUILD_ID='34438bb8';
 const GAME_VERSION='0.3.1-gl';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
@@ -12717,7 +12756,15 @@ hookWrap('update','v9hb.welcome',(o=>function(dt){if(HB.lost&&NETC.welcomed&&MPS
 PTA.hb={cfg:()=>({timeout:HB.timeout,down:HB.down}),drops:()=>HB.drops,lost:()=>HB.lost};
 
 // URL shortcuts for reviewing the actual game scenes, with their ordinary interactions.
-if(!video.testing&&state==='title'&&(artTour==='swim'||artTour==='beach')){
+if(!video.testing&&state==='title'&&artTour==='headlights'){
+  startGame(true);player.money=2500;PTA.time.setTime(22);
+  const car=cars.find(c=>c.type==='sport'&&!c.driver&&!c.wreck);
+  if(car){
+    window.__game.dbg.enterCar(car);window.__game.dbg.tp(car.x,car.y);
+    player.x=car.x;player.y=car.y;
+  }
+  computePrompts();
+}else if(!video.testing&&state==='title'&&(artTour==='swim'||artTour==='beach')){
   const wet=artTour==='swim';
   startGame(true);player.money=2500;
   window.__game.dbg.tp((M5.ocean+(wet?1.9:-3.1))*T,(wet?69.5:68.3)*T);
