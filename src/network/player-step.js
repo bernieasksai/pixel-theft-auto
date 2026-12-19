@@ -27,18 +27,38 @@ function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.
 // button presses for the current actor: remote players send press counters (loss-proof), the debug P2 uses KB.phys edges
 function mpEdges(){const m=player.mpIn;if(m){const L=player.mpInL||(player.mpInL={ec:m.ec,rc:m.rc,wc:m.wc});const r={ed:m.ec!==L.ec,rb:m.rc!==L.rc,wp:m.wc!==L.wc};L.ec=m.ec;L.rc=m.rc;L.wc=m.wc;return mpInStale(m)?{}:r;}
   const P=KB.phys,K=MP.keys;const r={ed:!!P[K.enter]&&!MP.prev.enter,wp:!!P[K.weap]&&!MP.prev.weap,rb:!!P[K.rob]&&!MP.prev.rob};MP.prev.enter=!!P[K.enter];MP.prev.weap=!!P[K.weap];MP.prev.rob=!!P[K.rob];return r;}
-// enter/exit/use, rob, next weapon for the current actor (outdoors); returns the edges
-function mpActs(E){if(state!=='play'||!player.active||interior)return;
-  if(E.ed){if(player.inCar)exitCar();else{const a=prompts.E;if(a&&a.act)a.act();else tryEnter();}}else if(E.rb){const a=prompts.R;if(a&&a.act)a.act();}
-  if(E.wp)cycleWeapon();}
-function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,rb=E.rb;
-  if(interior){if(state==='play'){if(ed||rb){computePrompts();const k=ed?'E':'R';const a=prompts[k];if(a&&a.act)a.act();}
+// Every guest uses the same indoor prompts, even the last guest inside
+// a room on a screen-only host. Their action edge is consumed once.
+function mpActs(E){
+  if(state!=='play'||!player.active)return;
+  if(interior){
+    if(E.ed||E.rb){
+      computePrompts();
+      const a=prompts[E.ed?'E':'R'];
+      if(a&&a.act)a.act();
+    }
+  }else if(E.ed){
+    if(player.inCar)exitCar();
+    else if(prompts.E?.act)prompts.E.act();
+    else tryEnter();
+  }else if(E.rb&&prompts.R?.act)prompts.R.act();
+  if(E.wp)cycleWeapon();
+}
+function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges();
+  if(interior){if(state==='play'){mpActs(E);
       if(interior){updateInterior(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}}
     else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;mpRespawnActor();}}}
   else if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();}
   else if(state==='play'&&player.active){mpActs(E);
     if(!interior)mpTagNear(player.x,player.y,player.eid,()=>updatePlayer(dt));}
-  if(drive){updateWorld(dt);updateCams(dt);}
+  if(drive){
+    // As on a screen-only host, car and pedestrian hooks must be able
+    // to borrow another guest's controls and assign the correct credit.
+    const previous=MP.headWin;
+    MP.headWin=q;
+    try{updateWorld(dt);updateCams(dt);}
+    finally{MP.headWin=previous;}
+  }
   updateActorV3(dt);
   if(!interior)updateWanted(dt);
   try{stTick(dt);}catch(e){console.error(e);}try{w9Tick(dt,h0);}catch(e){console.error(e);}
@@ -46,19 +66,30 @@ function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,
 function mpRespawnActor(){const s=typeof hospitalRespawnPoint==='function'?hospitalRespawnPoint(player.x,player.y):(ringTile(60,220,t=>t===SIDE)||{x:player.x,y:player.y});   // nearest hospital, like single player
   Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
   interior=null;ST.calls=[];ST.task=null;AL.pq=[];AL.gate=null;W9.st={phase:'none',t:0,unit:null,due:0,ep:0};
-  for(const c of cars)if(c.ai&&c.ai.mode==='chase'&&c.ai.tgtEid===player.eid){c.ai.mode='idle';c.ai.tgtEid=0;}
+  resetCombatAfterRespawn();
   state='play';msg(deadMsg==='WASTED'?'BACK IN THE GAME':'RELEASED ON BAIL','#fff',3);}
 // death / busted for a non-local actor: its own state only (no menus, mission, save, or global resets)
 hookWrap('wasted','v9mp.wasted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
   rsClearEffects();
   state='dead';deadT=3.5;deadMsg='WASTED';MP.stats.p2deaths++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   if(!interior){const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0});peds.push(c);killPed(c,false);}
-  player.money=0;player.inv=[];player.pick=null;player.active=false;msg('WASTED','#f66',3);sfx('hurt');}));
+  player.money=0;player.inv=player.inv.filter(x=>!bagStolen9(x));
+  player.pick=null;player.active=false;msg('WASTED','#f66',3);sfx('hurt');}));
 hookWrap('busted','v9mp.busted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
   rsClearEffects();
   state='dead';deadT=3.5;deadMsg='BUSTED';MP.stats.p2busts++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
-  player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;
-  player.inv=[];player.pick=null;player.active=false;msg('BUSTED'+(fine>0?'  FINE -$'+fine:''),'#f88',3);}));
+  // The remote path bypasses the local recovery hooks and must apply
+  // the same legal-item and standing rules without writing P1's save.
+  const tier=gwTier(),keepGuns=tier>=3;
+  if(!keepGuns){
+    player.ammo=WEAPONS.map((w,i)=>w.melee?(player.ammo[i]||0):0);
+    player.owned=[];player.wp=0;
+  }
+  player.inv=player.inv.filter(x=>bagLegal9(x)||bagSpare9(x)&&(WEAPONS[x.wi].melee||keepGuns));
+  const base=Math.floor(player.money*.1),fine=base-Math.floor(base*GW7.bust[tier]);
+  player.money-=fine;
+  gwAdd(-GW7.loss.busted,'BUSTED');
+  player.pick=null;player.active=false;msg('BUSTED'+(fine>0?'  FINE -$'+fine:''),'#f88',3);}));
 hookWrap('killPed','v9mp.killPed',(o=>function(p,by){if(MP.act&&by&&p&&!p.dead)MP.stats.p2kills++;return o.apply(this,arguments);}));
 hookWrap('saveGame','v9mp.saveGame',(o=>function(){if(MP.act)return;return o.apply(this,arguments);}));
 hookWrap('notify','v9mp.notify',(o=>function(text){if(MP.act&&MP.act.mpG!==undefined){const a=[...arguments];a[0]=(player.mpName||'P2')+': '+text;return o.apply(this,a);}return o.apply(this,arguments);}));
@@ -96,6 +127,9 @@ hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players
   // Preserve the UI and suppress only its owner's inputs. Handle touch
   // repeat before hiding the menus, so it cannot trigger world actions.
   if(phone.open||menu||INV8.open||state==='pause')touchPre();
+  // The core chooses its branch at the start of a tick. Finishing a fade
+  // changes the flags before it returns but never advances the street.
+  const needsDriver=!!(interior||fade);
   const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',bag=INV8.open,mis0=mission;
   let r;
   if(ph||mn||ps||bag){
@@ -124,7 +158,7 @@ hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players
   }else r=o.apply(this,arguments);
   // the local player inside (or fading) doesn't stop the outdoor world: an outdoor player's window steps it
   const others=mpOthers();let drv=null;
-  if(interior||fade)drv=others.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||null;
+  if(needsDriver)drv=others.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||null;
   for(const q of others)mpTickOther(q,dt,q===drv);
   MP.stats.drv=drv?(MP.stats.drv|0)+1:(MP.stats.drv|0);
   return r;};

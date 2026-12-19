@@ -37,17 +37,35 @@ const PAWN_STOCK=[
   {name:'Mystery box',price:60,note:'Could be anything',fn:()=>{if(R()<.5){const v=ri(0,180);addMoney(v);msg(v?'IT HAD $'+v+' INSIDE':'IT WAS EMPTY. SUCKER','#ff8');}else{const k=pick(Object.keys(LOOT));if(!addLoot(k))addMoney(30);}}}];
 function openPawn(o){if(!o.stock||gtime>o.stockT){o.stockT=gtime+300;const pool=PAWN_STOCK.filter(s=>!s.ok||s.ok()).sort(()=>R()-.5);o.stock=pool.slice(0,6).map(s=>({s,sold:false}));}
   for(const t of ST_TOOLS)if(!o.stock.some(e=>e.s===t))o.stock.unshift({s:t,sold:false});
-  const f=()=>{const it=[],inv=player.inv;
-    inv.forEach((x,i)=>{const v=pawnOffer(o,x);it.push({label:'Sell '+x.name+(x.hotT>0?'  [HOT]':''),right:'+$'+v,note:x.hotT>0?'Hot goods sell cheap. Wait '+Math.ceil(x.hotT/60)+' min (stash it) for a better price.':'Clean goods, fair price.',
-      act:()=>{player.inv.splice(i,1);addMoney(v);sfx('cash');gainXP(2);career.fenced=(career.fenced||0)+1;}});});
-    if(inv.length>1){const tot=inv.reduce((s,x)=>s+pawnOffer(o,x),0);it.push({label:'Sell everything',right:'+$'+tot,act:()=>{career.fenced=(career.fenced||0)+player.inv.length;gainXP(player.inv.length*2);player.inv=[];addMoney(tot);sfx('cash');}});}
+  const f=()=>{
+    const it=[],inv=player.inv.slice();
+    // A confirmation belongs to the displayed items, even if the next row has the same name.
+    const sell=(first,count,value)=>{
+      if(menu!==view||player.inv.length!==inv.length||inv.some((x,i)=>player.inv[i]!==x))return;
+      player.inv.splice(first,count);
+      addMoney(value);
+      sfx('cash');
+      gainXP(2*count);
+      career.fenced=(career.fenced||0)+count;
+    };
+    let total=0;
+    inv.forEach((x,i)=>{
+      const v=pawnOffer(o,x);
+      total+=v;
+      it.push({label:'Sell '+x.name+(x.hotT>0?'  [HOT]':''),right:'+$'+v,
+        note:x.hotT>0?'Hot goods sell cheap. Wait '+Math.ceil(x.hotT/60)+' min (stash it) for a better price.':'Clean goods, fair price.',
+        act:()=>sell(i,1,v)});
+    });
+    if(inv.length>1)it.push({label:'Sell everything',right:'+$'+total,act:()=>sell(0,inv.length,total)});
     if(!inv.length)it.push({label:'(nothing to sell)',dis:true,why:'ROB SOME HOUSES FIRST'});
     for(const e of o.stock){if(e.sold||(e.s.ok&&!e.s.ok()))continue;it.push({label:'Buy: '+e.s.name,price:e.s.price,note:e.s.note||'Used. No refunds.',act:buy(e.s.price,()=>{
         if(e.sold||!o.stock.includes(e)||(e.s.ok&&!e.s.ok())||e.s.fn()===false)return false;
         e.sold=true;
       })});}
     it.push({label:'Leave',act:closeMenu});
-    openMenu({title:o.name,sub:'WALLET $'+player.money+'   CARRYING '+carryW()+'/'+carryCap()+' kg',items:it,reopen:f});};f();}
+    openMenu({title:o.name,sub:'WALLET $'+player.money+'   CARRYING '+carryW()+'/'+carryCap()+' kg',items:it,reopen:f});
+    const view=menu;
+  };f();}
 function openShop(o){if(o.type==='clothing')return openClothing(o,false);if(o.type==='pawn')return openPawn(o);
   const f=()=>openMenu({title:o.name,sub:'WALLET $'+player.money+(o.type==='gun'?'   YOUR REP LV '+level()+' (more stock unlocks with rep)':''),items:shopItems(o),reopen:f});f();}
 

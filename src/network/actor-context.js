@@ -30,15 +30,21 @@ function mpChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?mpByEid(ai.tgtEid
 const MP_ST=['ctx','noise','light','vis','crouch','calls','pop','showT','task','lastEject','lightT','lastHp','lastCar','picked','spotT','spotKind'];
 const MP_AL=['pq','gate','near','defer','deferLbl'];
 function mpGetG(){const pr={};for(const k in prompts)pr[k]=prompts[k];const st={},al={};for(const k of MP_ST)st[k]=ST[k];for(const k of MP_AL)al[k]=AL[k];
-  return{rep:career.rep,repCd:V7.cd,
+  return{sw:V9.sw,saw:V9.saw,rep:career.rep,repCd:V7.cd,
     heat,stars,lastSeen,xp,skillPts,buffs,state,deadT,deadMsg,interior,stats:Object.assign({},stats),prompts:pr,st,al,w9:W9.st,crp:CR9pend,crq:CR9post};}
 function mpSetG(o){
+  // Charge, release edges, trails and fuel fractions belong to this fighter.
+  V9.sw=o.sw;
+  V9.saw=o.saw;
   career.rep=o.rep;
   V7.cd=o.repCd;
   heat=o.heat;stars=o.stars;lastSeen=o.lastSeen;xp=o.xp;skillPts=o.skillPts;buffs=o.buffs;state=o.state;deadT=o.deadT;deadMsg=o.deadMsg;interior=o.interior||null;
   Object.assign(stats,o.stats);for(const k in prompts)prompts[k]=null;Object.assign(prompts,o.prompts);
   for(const k of MP_ST)ST[k]=o.st[k];for(const k of MP_AL)AL[k]=o.al[k];W9.st=o.w9;CR9pend=o.crp;CR9post=o.crq;}
-function mpFreshG(){return{rep:null,repCd:{},
+function freshWeaponState(){
+  return {sw:{hold:0,was:false,trail:null},saw:{rev:false,t:0,hum:0,heatT:0}};
+}
+function mpFreshG(){return{...freshWeaponState(),rep:null,repCd:{},
   heat:0,stars:0,lastSeen:99,xp:0,skillPts:0,buffs:{regen:0,dmg:0,stam:0},state:'play',deadT:0,deadMsg:'',interior:null,
   stats:{hp:0,stam:0,melee:0,drive:0,aim:0},prompts:{E:null,R:null},
   st:{ctx:null,noise:0,light:1,vis:1,crouch:false,calls:[],pop:null,showT:0,task:null,lastEject:null,lightT:0,lastHp:null,lastCar:null,picked:null,spotT:0,spotKind:null},
@@ -56,7 +62,8 @@ function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=fa
   const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
 // run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
-// MP.headWin: screen-only host. The whole world step runs inside ONE remote's window (MP.act===MP.headWin); the other remotes are
+// A guest drives the outdoor world when P1 is indoors or the host is screen-only.
+// During that step MP.act===MP.headWin, and other remotes are
 // reached by NESTING a second window on top of it, so shooter/driver/target effects land on the right actor, like a playing host.
 function mpBase(){return !MP.act||(MP.headWin&&MP.act===MP.headWin);}
 function mpRun(q,fn,input){const nest=MP.nestOk;MP.nestOk=false;if(!q||q===player)return fn();

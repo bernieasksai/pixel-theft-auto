@@ -8,9 +8,50 @@
 const SV={v:4,starting:false,blocked:true,loaded:false,text:null,lastRaw:null,stats:{saves:0,loads:0,migrated:0,err:0}};
 const svWid=i=>(WEAPONS[i]&&WEAPONS[i].name||('w'+i)).toLowerCase().replace(/[^a-z0-9]+/g,'_');
 const svAmmo=a=>a===Infinity?-1:(+a||0);
-const SV_PREFS=['pta_nightbright','pta_touch','pta_display','pta_gore','pta_rainfx','pta_ticker','pta_lores','pta_kb'];
-function svSettingsSnap(){const o={};try{for(const k of SV_PREFS){const v=localStorage.getItem(k);if(v!=null)o[k]=v;}}catch(e){}return o;}
-function svSettingsApply(o){if(!o||typeof o!=='object')return;try{for(const k of SV_PREFS)if(typeof o[k]==='string'&&localStorage.getItem(k)!==o[k])localStorage.setItem(k,o[k]);}catch(e){}}
+const SV_PREFS=['pta_nightbright','pta_touch','pta_display','pta_gore','pta_rainfx','pta_ticker','pta_lores','pta_kb',KB_KEY];
+function svSettingsSnap(){
+  const o={};
+  for(const k of SV_PREFS){
+    try{const v=localStorage.getItem(k);if(v!==null)o[k]=v;}catch(e){}
+  }
+  return o;
+}
+function svSettingsApply(o){
+  if(!o||typeof o!=='object')return;
+  // Settings are saved immediately, independently of checkpoints. Another tab
+  // may have changed them since the title loaded. Fill only missing keys.
+  for(const k of SV_PREFS){
+    let v;
+    try{
+      v=localStorage.getItem(k);
+      if(v===null){
+        if(typeof o[k]!=='string')continue;
+        v=o[k];
+        localStorage.setItem(k,v);
+      }
+    }catch(e){continue;}
+    // The input and display modules initialized before Continue.
+    switch(k){
+      case 'pta_nightbright': if(Number.isInteger(+v)&&+v>=1&&+v<=10)DN.bright=+v;break;
+      case 'pta_gore': if(['0','1','2'].includes(v))V9.gore=+v;break;
+      case 'pta_rainfx': if(['0','1','2','3'].includes(v))WX.fx=+v;break;
+      case 'pta_ticker': if(TICK_STEPS.includes(+v))TICK_SPEED=+v;break;
+      case 'pta_display': Object.assign(DISP,dispPrefs());break;
+      case 'pta_touch': {
+        const old=TS.pref.mode;
+        Object.assign(TS.pref,touchPrefs());
+        if(old!==TS.pref.mode)setTouchUI(TS.pref.mode==='on'||(TS.pref.mode==='auto'&&TOUCHCAP));
+        break;
+      }
+      case 'pta_lores': {
+        const hires=v!=='1';
+        if(HIRES!==hires){HIRES=hires;resize();}
+        break;
+      }
+      case KB_KEY: KB.b=kbLoad();kbRebuild();break;
+    }
+  }
+}
 function svWeapList(){const L=[];for(let i=0;i<WEAPONS.length;i++)L.push({id:svWid(i),i,ammo:svAmmo(player.ammo[i]),owned:!!(player.owned&&player.owned[i])});return L;}
 function svWeapApply(list,ammoKey,ownedKey,into){const ammo=into[ammoKey]||[],owned=into[ownedKey]||[];
   const byI=[],byId={};if(Array.isArray(list))for(const w of list){if(!w)continue;if(Number.isFinite(w.i))byI[w.i]=w;if(w.id)byId[w.id]=w;}

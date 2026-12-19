@@ -18,9 +18,22 @@ function hospitalRespawnPoint(x,y){let best=null,bd=Infinity;
   for(const o of (typeof pois!=='undefined'?pois:[])){if(!o||o.type!=='hosp'||!o.spot)continue;const d=Math.hypot(o.spot.x-x,o.spot.y-y);if(d<bd){bd=d;best=o;}}
   if(best){const q=respawnLandNear(best.spot.x,best.spot.y);if(q)return q;}
   const s=ringTile(150,500,t=>t===SIDE);if(s&&respawnSafeTile(s.x,s.y))return s;return respawnLandNear(x,y)||{x,y};}
+function resetCombatAfterRespawn(){
+  Object.assign(V9,freshWeaponState());
+  // A patrol may have no explicit target yet. Keep those units engaged
+  // if a different player is still wanted, along with their foot patrol.
+  const otherWanted=players.some(q=>q!==player&&plAlive(q)&&plWanted(q));
+  for(const c of cars){
+    if(c.ai?.mode!=='chase')continue;
+    const target=c.ai.tgtEid;
+    if(players.length>1&&(target?target!==player.eid:otherWanted))continue;
+    c.ai.mode='idle';c.ai.tgtEid=0;
+  }
+  if(!otherWanted)for(const p of peds)if(p.cop)p.state='wander';
+}
 function respawn(){interior=null;const s=hospitalRespawnPoint(player.x,player.y);
   Object.assign(player,{x:s.x,y:s.y,hp:hpMax(),inCar:null,active:true,hurtT:0,stam:stamMax()});heat=0;stars=0;lastSeen=99;buffs={regen:0,dmg:0,stam:0};
-  for(const c of cars)if(c.ai&&c.ai.mode==='chase')c.ai.mode='idle';for(const p of peds)if(p.cop)p.state='wander';
+  resetCombatAfterRespawn();
   state='play';msg(deadMsg==='WASTED'?'BACK FROM THE HOSPITAL':'RELEASED ON BAIL','#fff',3);}
 function startGame(fresh){titleScreen.clear();initAudio();cars=[];peds=[];bullets=[];parts=[];pickups=[];explosions=[];skids=[];bloods=[];scorches=[];msgs=[];
   heat=0;stars=0;lastSeen=99;policeT=0;district=-1;interior=null;menu=null;fade=null;mission=null;gps=null;phone={open:false,app:'home',sel:0};buffs={regen:0,dmg:0,stam:0};
