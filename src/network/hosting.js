@@ -5,30 +5,31 @@ function mpsHost(o){o=o||{};if(MPS.role)return;MPS.role='host';MPS.mode=o.mode==
   MP.on=true;MP.mode=MPS.mode;MP.ff=MPS.ff;NET.role='host';NET.headless=MPS.nohost;NET.room=MPS.room;
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   mpsLog('host '+MPS.mode+(MPS.ff?' ff':'')+(MPS.nohost?' no-player':'')+' via '+MPS.transport);mpsNetBtn(true);
-  mpsLanPrime();if(MPS.transport==='peerjs')mpsBrokerHost(MPS.room,0);else{MPS.state='hosting';if(MPS.transport==='manual')mpsManualHost();}
+  if(MPS.transport==='peerjs'){mpsLanPrime();mpsBrokerHost(MPS.room,0);}else{MPS.state='hosting';if(MPS.transport==='manual')return mpsManualHost();}
   if(o.showRoom&&MPS.transport==='peerjs')mpsShow('room');}
 async function mpsBrokerHost(code,tries){MPS.state='broker';try{await mpsLoadPeer();}catch(e){mpsFail('broker',String(e.message||e));return;}
+  if(MPS.role!=='host'||MPS.transport!=='peerjs'||MPS.noRetry)return;
   let pk;try{pk=new Peer(MPS_PREFIX+code,mpsPeerOpts());}catch(e){mpsFail('nowebrtc');return;}MPS.peer=pk;let opened=false;
-  const to=setTimeout(()=>{if(!opened&&MPS.peer===pk){try{pk.destroy();}catch(e){}mpsFail('broker','No answer from the room server in 12 seconds.');}},12000);
-  pk.on('open',()=>{opened=true;clearTimeout(to);MPS.room=NET.room=code;MPS.state='hosting';mpsLog('room '+code+' is open');if(MPS.ui&&MPS.ui.screen==='room')mpsShow('room');});
-  pk.on('error',err=>{const t=err&&err.type||'error';mpsLog('broker error: '+t);
-    if(!opened&&t==='unavailable-id'){clearTimeout(to);try{pk.destroy();}catch(e){}if(MPS.reqRoom||tries>=4)mpsFail('taken');else mpsBrokerHost(mpsCode(),tries+1);return;}
-    if(!opened&&/network|server-error|socket-error|socket-closed|ssl-unavailable|browser-incompatible|invalid-key/.test(t)){clearTimeout(to);mpsFail(t==='browser-incompatible'?'nowebrtc':'broker');}});
-  pk.on('disconnected',()=>{if(MPS.peer===pk&&!pk.destroyed){mpsLog('broker link dropped, retrying');setTimeout(()=>{try{if(pk.disconnected&&!pk.destroyed)pk.reconnect();}catch(e){}},2500);}});
-  pk.on('connection',conn=>mpsHostIncoming(conn));}
-function mpsHostIncoming(conn){let ok=false;mpsLog('player '+conn.peer.slice(0,6)+' connecting');dgReset('host');dgStep('player '+conn.peer.slice(5,11)+' knocked (their offer came through the room server)');const tJ=performance.now();dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
+  const to=setTimeout(()=>{if(!opened&&MPS.peer===pk){mpsDestroyPeer(pk);mpsFail('broker','No answer from the room server in 12 seconds.');}},12000);
+  pk.on('open',()=>{if(MPS.peer!==pk)return;opened=true;clearTimeout(to);MPS.room=NET.room=code;MPS.state='hosting';mpsLog('room '+code+' is open');if(MPS.ui&&MPS.ui.screen==='room')mpsShow('room');});
+  pk.on('error',err=>{if(MPS.peer!==pk)return;const t=err&&err.type||'error';mpsLog('broker error: '+t);
+    if(!opened&&t==='unavailable-id'){clearTimeout(to);mpsDestroyPeer(pk);if(MPS.reqRoom||tries>=4)mpsFail('taken');else mpsBrokerHost(mpsCode(),tries+1);return;}
+    if(!opened&&/network|server-error|socket-error|socket-closed|ssl-unavailable|browser-incompatible|invalid-key/.test(t)){clearTimeout(to);mpsDestroyPeer(pk);mpsFail(t==='browser-incompatible'?'nowebrtc':'broker');}});
+  pk.on('disconnected',()=>{if(MPS.peer===pk&&!pk.destroyed){mpsLog('broker link dropped, retrying');setTimeout(()=>{try{if(MPS.peer===pk&&pk.disconnected&&!pk.destroyed)pk.reconnect();}catch(e){}},2500);}});
+  pk.on('connection',conn=>MPS.peer===pk?mpsHostIncoming(conn,pk):conn.close());}
+function mpsHostIncoming(conn,pk=MPS.peer){let ok=false;mpsLog('player '+conn.peer.slice(0,6)+' connecting');dgReset('host');dgStep('player '+conn.peer.slice(5,11)+' knocked (their offer came through the room server)');const tJ=performance.now();dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
   const dch=setInterval(()=>{if(conn.dataChannel){MPS_DG.ch=conn.dataChannel;clearInterval(dch);}},100);setTimeout(()=>clearInterval(dch),MPS_JOIN_MS);
-  const fail=why=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);MPS.failedJoins++;MPS_DG.fail=why;dgErr('join attempt failed: '+dgFailMsg());MPS_DG.closeTag='game (host join deadline)';mpsLog('player '+conn.peer.slice(0,6)+' could not connect ('+why+')');
+  const fail=why=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);clearInterval(dch);if(MPS.peer!==pk)return;mpsLanRelease();MPS.failedJoins++;MPS_DG.fail=why;dgErr('join attempt failed: '+dgFailMsg());MPS_DG.closeTag='game (host join deadline)';mpsLog('player '+conn.peer.slice(0,6)+' could not connect ('+why+')');
     try{msg("A PLAYER TRIED TO JOIN BUT THE CONNECTION FAILED (STRICT NETWORK?)",'#fa8',4);}catch(e){}try{conn.close();}catch(e){}};
   const t=setTimeout(()=>fail(MPS_DG.iceFailAt?'ice failed':'timeout'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&pc.signalingState==='closed')fail('closed');},500);   // ICE 'failed' alone no longer ends it early (see dgHold)
-  conn.on('open',()=>{if(ok)return;ok=true;dgStep('data channel open');clearTimeout(t);clearInterval(w);mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
-function mpsHostAccept(id,ep){const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)
+  conn.on('open',()=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);clearInterval(dch);if(MPS.peer!==pk)return;dgStep('data channel open');mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
+function mpsHostAccept(id,ep){mpsLanRelease();const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)
   mpsLog('player '+String(id).slice(0,6)+' connected ('+ep.kind+')');
   if(MPS.ui&&MPS.ui.screen==='room')mpsHide();}
 NET.onPeerDrop=(P,q)=>{q=q||P.q;if(P.rej)return;mpsLog((q?q.mpName:'player')+' left');try{if(q&&state==='play')msg(q.mpName+' DISCONNECTED (CAN REJOIN WITH THE SAME CODE)','#fc8',3);}catch(e){}};
 function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
 // copy-paste host: one offer per joiner
-async function mpsManualHost(){if(MPS.role!=='host')mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;}
+async function mpsManualHost(){if(MPS.role!=='host')return mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;mpsDestroyPeer();}
   await mpsLanPrime();dgReset('copy-paste host');const ep=mpsManualEndpoint(),id='m'+(++MPS.manualN);MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');mpsShow('manual-host',{offer:'',busy:true});
   try{await ep.pc.setLocalDescription(await ep.pc.createOffer());await mpsGather(ep.pc,15000);
     const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');MPS.manualOffer=code;MPS.manualOfferN=n;mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}

@@ -94,8 +94,15 @@ const MPS_BR=new Map();
 const MPS_REPLACED=new Set();
 function mpsBridgeReplaced(peer){const w=new NW(4);w.u8(NM.reject);w.u8(4);try{window.PTA_BRIDGE_OUT(peer,1,mpsB64(w.out()));window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}}
 function mpsBridgeEp(peer){const e=new NetEndpoint('bridge:'+peer);e.kind='bridge';e.peer=peer;MPS_BR.set(peer,e);
-  e._send=(buf,rel)=>{try{window.PTA_BRIDGE_OUT(peer,rel?1:0,mpsB64(buf));}catch(x){}};
-  e.close=()=>{if(MPS_BR.get(peer)===e)MPS_BR.delete(peer);try{window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}if(e.open)e._emitClose();};return e;}
+  e._send=(buf,rel)=>{window.PTA_BRIDGE_OUT(peer,rel?1:0,mpsB64(buf));};
+  e.close=()=>{
+    if(e.closed)return;
+    if(MPS_BR.get(peer)===e){
+      MPS_BR.delete(peer);
+      try{window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}
+    }
+    e._emitClose();
+  };return e;}
 window.PTA_BRIDGE={recv(peer,rel,b){const e=MPS_BR.get(peer);if(e&&e.open)e._recv(mpsUnB64(b),{reliable:!!rel});else if(MPS.role==='host'&&MPS_REPLACED.has(peer))mpsBridgeReplaced(peer);},
   open(peer){if(MPS.role==='host'){MPS_REPLACED.delete(peer);const e=mpsBridgeEp(peer);e._emitOpen();mpsHostAccept(peer,e);}else{const e=MPS_BR.get(peer);if(e&&!e.open)e._emitOpen();}},
   close(peer){const e=MPS_BR.get(peer);if(e){MPS_BR.delete(peer);if(e.open)e._emitClose();}}};

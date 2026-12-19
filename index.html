@@ -13602,27 +13602,65 @@ function mpDrawLobby(){const u=U,it=mpLobbyItems();ctx.save();ctx.fillStyle='rgb
 hookWrap('render','v9mp.lobby',(o=>function(){const r=o.apply(this,arguments);if(state!=='title'||TOUCHUI)return r;
   try{if(MPL.open)mpDrawLobby();}catch(e){MP.err=String(e);}return r;}));
 
-// v9net (p2a / MP phase 2): transport interface, packed snapshots with acked deltas + interest management,
-// host-authoritative sim with networked remote players, and a naive snapshot-rendering client.
-//   Roles come from the URL (set by the ?mp2=1 debug shell, see v9shell): mp2host=1 / mp2client=1, nohost=1 = host without a
-//   player of its own. With no role (normal play) nothing in here runs: every hook falls straight through.
-// ---------------------------------------------------------------- transport interface
-// Every transport (this in-page fake link and the parent-frame link now; WebRTC/PeerJS in phase 3; a Node WebSocket in phase 6)
-// is an Endpoint: send(bytes,{reliable}) / onmessage(fn(bytes,{reliable})) / onopen(fn) / onclose(fn) / close() / stats.
-// reliable = ordered and never dropped; unreliable = may be dropped or reordered (latest wins).
+// All transports use NetEndpoint. A reliable send requests ordered delivery.
+// Unreliable state may be skipped or reordered. Acknowledgments, rather than
+// the return from send(), tell the host what a guest has actually applied.
 const NETQ=(()=>{try{return new URLSearchParams(location.search);}catch(e){return null;}})();
-// NET.ver IS THE WIRE PROTOCOL VERSION. Bump it on ANY change to what goes over the wire: input packet (netClientSend / netHostRecv),
-// snapshot (netSelf, netPlayers, netHostSnap, netSpawn / netUpd and their readers), welcome / hello / reject. Hosts reject a different
-// version at hello, guests double-check it in welcome. gta2test/netlayout.js hashes those functions and fails when the layout changed
-// without a bump (update gta2test/net_layout.json together with NET.ver).
-// v6 adds the swim bits to both player records and a breath byte to the swimming guest's record.
-const NET={ver:6,shell:false,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};NET.shell=!!NET.role;// shell = the ?mp2=1 debug frames; phase 3 sets NET.role at runtime (v9rtc)
-class NetEndpoint{constructor(name){this.name=name||'ep';this.open=false;this._m=[];this._o=[];this._c=[];this.stats={tx:0,rx:0,txN:0,rxN:0};}
-  onmessage(f){this._m.push(f);}onopen(f){this._o.push(f);if(this.open)f();}onclose(f){this._c.push(f);}
-  _emitOpen(){this.open=true;for(const f of this._o)f();}_emitClose(){this.open=false;for(const f of this._c)f();}
-  _recv(buf,meta){this.stats.rx+=buf.byteLength;this.stats.rxN++;for(const f of this._m)f(buf,meta||{});}
-  send(buf,o){this.stats.tx+=buf.byteLength;this.stats.txN++;this._send(buf,!!(o&&o.reliable));}
-  _send(){}close(){this._emitClose();}}
+// Bump NET.ver whenever a packet layout changes. Both sides check the
+// protocol and exact build before accepting gameplay. Keep test_contracts
+// and test_snapshot in sync with the writer and reader.
+// Protocol 7 separates fire from handbrake. Snapshots add deck height, ramps,
+// vehicle motion, boat details and weather. Check the whole frame and the
+// reconstructed entities before accepting a new baseline.
+const NET={ver:7,shell:false,role:NETQ&&NETQ.get('mp2host')==='1'?'host':NETQ&&NETQ.get('mp2client')==='1'?'client':null,headless:!!(NETQ&&NETQ.get('nohost')==='1'),err:''};NET.shell=!!NET.role;// shell = the ?mp2=1 debug frames; phase 3 sets NET.role at runtime (v9rtc)
+// A successful send means the transport accepted the message. Acknowledgments
+// are separate, and a simulated packet can still be lost in transit.
+const NET_BUSY=Symbol('channel busy'),NET_QUEUED=Symbol('queued for reliable delivery');
+class NetEndpoint{
+  constructor(name){
+    this.name=name||'ep';this.open=false;this.closed=false;this._m=[];this._o=[];this._c=[];
+    this.stats={tx:0,rx:0,txN:0,rxN:0,attempt:0,attemptN:0,failed:0,failedN:0,
+      skipped:0,skippedN:0,queued:0,queuedN:0,buffered:0,peakBuffered:0,busyMs:0};
+  }
+  onmessage(f){this._m.push(f);}
+  onopen(f){this._o.push(f);if(this.open)f();}
+  onclose(f){this._c.push(f);}
+  _emitOpen(){
+    if(this.closed||this.open)return;
+    this.open=true;
+    for(const f of this._o)f();
+  }
+  _emitClose(){
+    if(this.closed)return;
+    this.closed=true;this.open=false;
+    this._m.length=this._o.length=0;
+    for(const f of this._c.splice(0))f();
+  }
+  _recv(buf,meta){
+    if(this.closed)return;
+    this.stats.rx+=buf.byteLength;this.stats.rxN++;
+    for(const f of this._m)f(buf,meta||{});
+  }
+  send(buf,o){
+    const s=this.stats,n=buf.byteLength,reliable=!!o?.reliable;
+    s.attempt+=n;s.attemptN++;
+    let result=false;
+    if(this.open)try{result=this._send(buf,reliable);}catch(e){result=false;}
+    if(result===NET_BUSY){
+      s.skipped+=n;s.skippedN++;
+      this.busyAt??=performance.now();
+      s.busyMs=performance.now()-this.busyAt;
+      return false;
+    }
+    if(result===false){s.failed+=n;s.failedN++;return false;}
+    if(!reliable){this.busyAt=null;s.busyMs=0;}
+    if(result===NET_QUEUED){s.queued+=n;s.queuedN++;}
+    else{s.tx+=n;s.txN++;}
+    return true;
+  }
+  _send(){return false;}
+  close(){this._emitClose();}
+}
 // in-page link with latency / jitter / loss knobs (both ends in one realm; used by tests and as the reference transport)
 NET.fakeLink=function(o){o=Object.assign({lat:40,jit:10,loss:0},o||{});const a=new NetEndpoint('fakeA'),b=new NetEndpoint('fakeB');const relT=new Map();
   const wire=(from,to)=>{from._send=(buf,rel)=>{if(!rel&&o.loss>0&&Math.random()*100<o.loss){from.stats.drop=(from.stats.drop|0)+1;return;}
@@ -13631,8 +13669,11 @@ NET.fakeLink=function(o){o=Object.assign({lat:40,jit:10,loss:0},o||{});const a=n
     from.close=()=>{from._emitClose();to._emitClose();};};
   wire(a,b);wire(b,a);a.knobs=b.knobs=o;setTimeout(()=>{a._emitOpen();b._emitOpen();},0);return[a,b];};
 // link to the debug shell (parent page): the shell relays to the other frame and applies its latency/jitter/loss knobs
-NET.parentLink=function(peer){const e=new NetEndpoint('parent:'+peer);e.peer=peer;e._send=(buf,rel)=>{try{parent.postMessage({net:1,peer,rel,data:buf},'*');}catch(x){}};
-  addEventListener('message',m=>{const d=m.data;if(m.source!==parent||!d||!d.net||d.peer!==peer)return;e._recv(d.data,{reliable:!!d.rel});});setTimeout(()=>e._emitOpen(),0);return e;};
+NET.parentLink=function(peer){const e=new NetEndpoint('parent:'+peer);e.peer=peer;e._send=(buf,rel)=>parent.postMessage({net:1,peer,rel,data:buf},'*');
+  const receive=m=>{const d=m.data;if(m.source!==parent||!d||!d.net||d.peer!==peer)return;e._recv(d.data,{reliable:!!d.rel});};
+  addEventListener('message',receive);
+  e.onclose(()=>removeEventListener('message',receive));
+  setTimeout(()=>e._emitOpen(),0);return e;};
 // ---------------------------------------------------------------- byte packing
 class NW{constructor(n){this.b=new Uint8Array(n||256);this.n=0;}
   _g(k){if(this.n+k>this.b.length){const nb=new Uint8Array(Math.max(this.b.length*2,this.n+k+64));nb.set(this.b);this.b=nb;}}
@@ -13657,26 +13698,125 @@ const NM={hello:1,welcome:2,input:3,snap:4,event:5,ping:6,reject:7};
 const NET_REJ={1:'ROOM IS FULL (4 PLAYERS MAX)',2:'YOU AND THE HOST ARE ON DIFFERENT VERSIONS OF THE GAME. RELOAD THIS PAGE TO GET THE LATEST VERSION. IF IT HAPPENS AGAIN, ASK THE HOST TO RELOAD THEIR PAGE TOO.',3:'THE HOST REMOVED YOU FROM THE GAME',4:'YOU REJOINED FROM ANOTHER TAB',5:'THE HOST STARTED A NEW GAME. TAP TRY AGAIN TO JOIN IT.'};
 // order-independent snapshot checksum (both ends compute it over the decoded entity set -> desync indicator)
 function netH(id,key){let h=(2166136261^id)>>>0;for(let i=0;i<key.length;i++){h^=key.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
-// ---------------------------------------------------------------- entity records (shared by host encoder and client decoder)
-// kind 1 car, 2 ped, 3 bullet, 4 pickup. record = (kind|0x80 if spawn) u8, eid varint, [spawn extras], update fields.
-function netDrv(c){return c.driver==='ai'?1:c.driver==='cop'?2:c.driver==='player'?3:0;}
-function netUpd(kind,e,w){if(kind===1){w.u16(NQ(e.x));w.u16(NQ(e.y));w.u16(NA16(e.a));w.u8(Math.max(0,Math.min(255,Math.round(e.hp/(e.maxHp||100)*255))));
-    w.u8((e.wreck?1:0)|(e.siren?2:0)|(netDrv(e)<<2)|(e.braking?16:0)|(e.fire>0?32:0)|((e.lvl|0)>0?64:0));}
-  else if(kind===2){w.u16(NQ(e.x));w.u16(NQ(e.y));w.u8(NA8(e.a));w.u8((e.dead?1:0)|(e.cop?2:0)|(e.hostile?4:0)|(e.down>0||e.ko?8:0)|(e.swim?16:0)|(e.gun?32:0)|((e.lvl|0)>0?64:0));w.u8(Math.floor((e.walk||0)*8)&255);}
+// Protocol 7. The entity hash detects bad delta reconstruction, while these
+// bytes also cover the player records, weather, prompts and spawn metadata.
+function netFrameHash(bytes,n){
+  let h=0;
+  for(let i=0;i<n;i++)h=Math.imul(h^bytes[i],16777619);
+  return h>>>0;
+}
+
+// The normal street level adds no bytes. A garage deck adds one, a ramp adds
+// a height byte in .002 increments, and a roof jump also carries its phase.
+function netDeckFlag(e){return e.lvl||e._rmp||e._fly||e._gz?64:0;}
+function netWriteDeck(e,w){
+  if(!netDeckFlag(e))return;
+  const level=e.lvl|0,ramp=e._rmp?e._rmp.lo+1:0,flight=e._fly;
+  const z=e._gz??GAR.H[level],custom=ramp||flight||Math.abs(z-GAR.H[level])>.001;
+  w.u8(level|(ramp<<2)|(custom?16:0)|(flight?32:0));
+  if(custom)w.u8(clamp(Math.round(z*500),0,255));
+  if(flight)w.u8(netUnit(flight.t/flight.T));
+}
+function netReadDeck(o,r,flags){
+  const d=flags&64?r.u8():0;
+  o.lvl=d&3;o.ramp=(d>>2)&3;
+  o.gz=d&16?r.u8()/500:GAR.H[o.lvl]||0;
+  o.flight=d&32?r.u8()/255:null;
+}
+function netUnit(v){return clamp(Math.round(v*255),0,255);}
+const NET_WEATHER=['clear','cloudy','shower','storm'];
+function netWriteWeather(w){
+  // Always send the current conditions. A lost transition repairs itself on
+  // the next snapshot. Dry, clear skies cost just two bytes per guest.
+  const effects=WX.cloud+WX.rain+WX.wet+WX.pud+WX.light+WX.mask>.001;
+  const flash=WX.flash>0,bolt=flash&&WX.bolt&&WX.flashT<.22;
+  w.u8(NET_WEATHER.indexOf(WX.st)|(effects?4:0)|(flash?8:0)|(bolt?16:0)|(WX.held?32:0));
+  w.u8(clamp(Math.round(WX.left),0,255));
+  if(effects){
+    w.u8(netUnit(WX.cloud));w.u8(netUnit(WX.rain));w.u8(netUnit(WX.wet));
+    w.u8(netUnit(WX.pud));w.u8(netUnit(WX.light));w.u8(netUnit(WX.mask));
+  }
+  if(flash){w.u8(netUnit(WX.flash));w.u8(netUnit(WX.flashT));}
+  if(bolt){
+    w.u8(netUnit(WX.bolt.x));w.u8(netUnit(WX.bolt.y));w.u8(netUnit(WX.bolt.d));w.u32(WX.bolt.seed);
+  }
+}
+function netReadWeather(r){
+  const f=r.u8(),w={st:NET_WEATHER[f&3],left:r.u8(),held:!!(f&32),
+    cloud:0,rain:0,wet:0,pud:0,light:0,mask:0,flash:0,flashT:9,bolt:null};
+  if(f&4){
+    w.cloud=r.u8()/255;w.rain=r.u8()/255;w.wet=r.u8()/255;
+    w.pud=r.u8()/255;w.light=r.u8()/255;w.mask=r.u8()/255;
+  }
+  if(f&8){w.flash=r.u8()/255;w.flashT=r.u8()/255;}
+  if(f&16)w.bolt={x:r.u8()/255,y:r.u8()/255,d:r.u8()/255,seed:r.u32()};
+  return w;
+}
+
+// ---------------------------------------------------------------- entity records
+// A vehicle can be converted into a tow truck or repainted under the same
+// entity ID. Refresh its spawn record in either case, even if it has not moved.
+function netSpawnKey(k,e){
+  if(k!==1)return String.fromCharCode(k);
+  const rgb=netRGB(e.color);
+  return String.fromCharCode(k,Math.max(0,NCT.indexOf(e.type)),rgb&65535,rgb>>>16);
+}
+function netDrv(c){
+  return c.driver==='ai'||c.driver==='boatai'?1:c.driver==='cop'||c.driver==='copboat'?2:c.driver==='player'?3:0;
+}
+function netUpd(kind,e,w){
+  if(kind===1){
+    w.u16(NQ(e.x));w.u16(NQ(e.y));w.u16(NA16(e.a));
+    w.u8(clamp(Math.round(e.hp/(e.maxHp||100)*255),0,255));
+    // Two signed 11-bit speeds (px/s) and a throttle direction fit in
+    // three bytes. A stationary, unpowered vehicle omits all three.
+    const vx=clamp(Math.round(e.vx||0),-1024,1023),vy=clamp(Math.round(e.vy||0),-1024,1023);
+    const throttle=e.th>0?1:e.th<0?2:0;
+    const motion=(vx&2047)|((vy&2047)<<11)|(throttle<<22);
+    w.u8((e.wreck?1:0)|(e.siren?2:0)|(netDrv(e)<<2)|(e.braking?16:0)|
+      (e.fire>0?32:0)|netDeckFlag(e)|(motion?128:0));
+    netWriteDeck(e,w);
+    if(motion){w.u16(motion);w.u8(motion>>>16);}
+  }
+  else if(kind===2){
+    w.u16(NQ(e.x));w.u16(NQ(e.y));w.u8(NA8(e.a));
+    w.u8((e.dead?1:0)|(e.cop?2:0)|(e.hostile?4:0)|(e.down>0||e.ko?8:0)|
+      (e.swim?16:0)|(e.gun?32:0)|netDeckFlag(e));
+    netWriteDeck(e,w);w.u8(Math.floor((e.walk||0)*8)&255);
+  }
   else if(kind===3){w.u16(NQ(e.x));w.u16(NQ(e.y));w.i16((e.vx||0)/2);w.i16((e.vy||0)/2);}
   else{w.u16(NQ(e.x));w.u16(NQ(e.y));}}
-function netSpawn(kind,e,w){if(kind===1){w.u8(Math.max(0,NCT.indexOf(e.type)));w.rgb(e.color);}
+function netSpawn(kind,e,w){if(kind===1){w.u8(Math.max(0,NCT.indexOf(e.type)));w.rgb(e.color);if(BP5[e.type])w.rgb(e.trim||'#ef4954');}
   else if(kind===2){w.str(e.kind||'ped');w.rgb(e.skin);w.rgb(e.shirt);w.rgb(e.pants);w.rgb(e.hair);}
   else if(kind===4)w.str(e.type||'cash');}
-function netReadSpawn(kind,r,o){if(kind===1){o.type=NCT[r.u8()]||'sedan';o.color=r.rgb();}else if(kind===2){o.kindS=r.str();o.skin=r.rgb();o.shirt=r.rgb();o.pants=r.rgb();o.hair=r.rgb();}else if(kind===4)o.type=r.str();}
-function netReadUpd(kind,r,o){if(kind===1){o.x=r.u16()/4;o.y=r.u16()/4;o.a=r.u16()/65536*TAU;o.hp=r.u8()/255;const f=r.u8();o.wreck=!!(f&1);o.siren=!!(f&2);o.drv=(f>>2)&3;o.braking=!!(f&16);o.fire=!!(f&32);o.lvl=f&64?1:0;}
-  else if(kind===2){o.x=r.u16()/4;o.y=r.u16()/4;o.a=r.u8()/256*TAU;const f=r.u8();o.dead=!!(f&1);o.cop=!!(f&2);o.hostile=!!(f&4);o.down=!!(f&8);o.swim=!!(f&16);o.gun=!!(f&32);o.lvl=f&64?1:0;o.walk=r.u8()/8;}
+function netReadSpawn(kind,r,o){if(kind===1){o.type=NCT[r.u8()]||'sedan';o.color=r.rgb();o.boat=!!BP5[o.type];if(o.boat)o.trim=r.rgb();}else if(kind===2){o.kindS=r.str();o.skin=r.rgb();o.shirt=r.rgb();o.pants=r.rgb();o.hair=r.rgb();}else if(kind===4)o.type=r.str();}
+function netReadUpd(kind,r,o){
+  if(kind===1){
+    o.x=r.u16()/4;o.y=r.u16()/4;o.a=r.u16()/65536*TAU;o.hp=r.u8()/255;
+    const f=r.u8();o.wreck=!!(f&1);o.siren=!!(f&2);o.drv=(f>>2)&3;o.braking=!!(f&16);o.fire=!!(f&32);
+    netReadDeck(o,r,f);
+    const motion=f&128?r.u16()|(r.u8()<<16):0;
+    // Sign-extend each packed component, leaving the throttle bits out.
+    o.vx=(motion<<21)>>21;o.vy=(motion<<10)>>21;
+    o.th=motion>>22===1?1:motion>>22===2?-1:0;
+  }
+  else if(kind===2){
+    o.x=r.u16()/4;o.y=r.u16()/4;o.a=r.u8()/256*TAU;
+    const f=r.u8();o.dead=!!(f&1);o.cop=!!(f&2);o.hostile=!!(f&4);
+    o.down=!!(f&8);o.swim=!!(f&16);o.gun=!!(f&32);
+    netReadDeck(o,r,f);o.walk=r.u8()/8;
+  }
   else if(kind===3){o.x=r.u16()/4;o.y=r.u16()/4;o.vx=r.i16()*2;o.vy=r.i16()*2;}else{o.x=r.u16()/4;o.y=r.u16()/4;}}
 const NET_SLOTCOL=['#ffe040','#4fb4ff','#ff6ad0','#7dff7a'];
 // ---------------------------------------------------------------- HOST
 const NETH={peers:new Map(),left:new Map(),tick:0,every:3,hist:64,margin:250,stats:{snaps:0,full:0,bytes:0,rejoins:0,drops:0}};
-function netHostAddPeer(id,ep,meta){const old=NETH.peers.get(id);if(old)netHostDrop(old);const P={id,ep,q:null,hist:new Map(),ack:0,seq:-1,view:{w:660,h:370},tx:[],rx:[],ready:false,rtt:0,gotIn:0,lostIn:0,token:'',t0:performance.now(),meta:meta||{}};NETH.peers.set(id,P);
-  ep.onmessage((buf,meta)=>{P.lastAny=performance.now();P.rx.push([performance.now(),buf.byteLength]);if(P.rx.length>400)P.rx.splice(0,200);try{netHostRecv(P,buf);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});ep.onclose(()=>netHostDrop(P));return P;}
+function netHostAddPeer(id,ep,meta){const old=NETH.peers.get(id);if(old){
+    if(old.ep===ep)return old;
+    netHostDrop(old);
+    try{old.ep.close();}catch(e){mpsLog('old host link failed to close');}
+  }
+  const P={id,ep,q:null,hist:new Map(),ack:0,seq:-1,view:{w:660,h:370},tx:[],rx:[],ready:false,rtt:0,gotIn:0,lostIn:0,token:'',t0:performance.now(),meta:meta||{}};NETH.peers.set(id,P);
+  ep.onmessage((buf,meta)=>{if(P.dropped||NETH.peers.get(id)!==P)return;P.lastAny=performance.now();P.rx.push([performance.now(),buf.byteLength]);if(P.rx.length>400)P.rx.splice(0,200);try{netHostRecv(P,buf);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});ep.onclose(()=>netHostDrop(P));return P;}
 function netHostDrop(P){if(P.dropped)return;P.dropped=1;const listed=NETH.peers.get(P.id)===P;if(listed)NETH.peers.delete(P.id);NETH.stats.drops++;
   const q0=P.q;P.q=null;if(!listed)return;   // already replaced/removed: never touch the player again
   if(q0){const q=q0,i=players.indexOf(q);if(i>=0)players.splice(i,1);if(q.inCar){q.inCar.driver=null;q.inCar=null;}eidDrop(q);q.eid=0;if(q.mpPeer===P.id)q.mpPeer=null;if(P.token)NETH.left.set(P.token,{q,t:performance.now()});}
@@ -13727,10 +13867,10 @@ function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return
       const clash=players.some(x=>x&&x.mpPeer&&x.mpSlot===slot)||(localPlayer&&slot===0)||[...NETH.left.entries()].some(([k,v])=>k!==P.token&&v.q.mpSlot===slot);
       if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
       NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
-    if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
+    if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&o.q&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
     if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');w.str(BUILD_ID);w.str(GAME_VERSION);P.ep.send(w.out(),{reliable:true});}   // v5: welcome carries the host's build ID + version
   else if(t===NM.input&&P.q&&P.q.mpPeer===P.id){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
-    if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
+    if(P.seq>=0&&(seq===P.seq||((seq-P.seq)&65535)>=32768))return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
     const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,press:b&32,fire:b&128,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
 function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.view.h/2+NETH.margin,inside=!!(q.mpG&&q.mpG.interior);const out=[];
   if(inside||!q.active&&!(q.mpG&&q.mpG.state==='dead'))return out;
@@ -13738,7 +13878,8 @@ function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.v
   for(const c of cars)if(inR(c)||(c.driver==='cop'&&c.ai&&(c.ai.mode==='chase'||c.ai.mode==='respond')&&mpChaseTarget(c)===q))out.push([1,c]);
   for(const p of peds)if(inR(p))out.push([2,p]);for(const bl of bullets)if(inR(bl))out.push([3,bl]);for(const k of pickups)if(inR(k))out.push([4,k]);return out;}
 function netSelf(q,w){const G=q.mpG||{},b=q;w.u16(NQ(b.x));w.u16(NQ(b.y));w.u16(NA16(b.a||0));
-  const ins=G.interior;w.u8((q.inCar?1:0)|(G.state==='dead'?2:0)|(ins?4:0)|(q.active?8:0)|(G.deadMsg==='BUSTED'?16:0)|(q.swim?32:0));
+  const ins=G.interior;w.u8((q.inCar?1:0)|(G.state==='dead'?2:0)|(ins?4:0)|(q.active?8:0)|(G.deadMsg==='BUSTED'?16:0)|(q.swim?32:0)|netDeckFlag(plBody(q)));
+  netWriteDeck(plBody(q),w);
   if(q.swim)w.u8(Math.ceil(255*clamp(q.breath??1,0,1)));
   w.vu(q.inCar&&q.inCar.eid||0);
   w.u8(Math.max(0,Math.min(255,Math.round(q.hp||0))));w.u8(Math.max(0,Math.min(255,Math.round(q.armor||0))));w.u32(Math.max(0,q.money|0));w.u16(Math.round(G.heat||0));w.u8(G.stars|0);
@@ -13746,16 +13887,23 @@ function netSelf(q,w){const G=q.mpG||{},b=q;w.u16(NQ(b.x));w.u16(NQ(b.y));w.u16(
   {let om=0;const nW=Math.min(16,WEAPONS.length);for(let i=1;i<nW;i++)if(q.owned&&q.owned[i])om|=1<<i;w.u16(om);for(let i=1;i<nW;i++){const a=q.ammo&&q.ammo[i];w.u16(a===Infinity?65535:Math.min(65534,Math.max(0,a|0)));}}}   // whole loadout, so the touch weapon wheel sees a crate pickup of a weapon that is not in hand
 function netPlayers(P,w){const ls=players.filter(o=>o&&o!==P.q);w.u8(ls.length);
   for(const o of ls){const b=plBody(o),ins=!!plInsideOf(o),dead=o.mpG?o.mpG.state==='dead':state==='dead';w.vu(o.eid||0);w.u16(NQ(b.x));w.u16(NQ(b.y));w.u8(NA8(o.a||0));
-    w.u8((o.inCar?1:0)|(dead?2:0)|(ins?4:0)|(o.active?8:0)|(o.swim?16:0));w.vu(o.inCar&&o.inCar.eid||0);w.u8(plStars(o));w.u8(o.mpSlot|0);}}
+    w.u8((o.inCar?1:0)|(dead?2:0)|(ins?4:0)|(o.active?8:0)|(o.swim?16:0)|netDeckFlag(b));
+    netWriteDeck(b,w);w.vu(o.inCar&&o.inCar.eid||0);w.u8(plStars(o));w.u8(o.mpSlot|0);}}
 function netHostSnap(P){const q=P.q;if(!q)return;const ents=netInterest(P),base=P.ack&&P.hist.get(P.ack)||null,cur=new Map();const w=new NW(1024);
-  w.u8(NM.snap);w.u32(NETH.tick);w.u32(base?P.ack:0);w.u16(P.seq<0?0:P.seq);w.u16(Math.round(((typeof DN!=='undefined'?DN.min:600)%1440)*40));netSelf(q,w);netPlayers(P,w);netPrompts(P,w);
+  w.u8(NM.snap);w.u32(NETH.tick);w.u32(base?P.ack:0);w.u16(P.seq<0?0:P.seq);w.u16(Math.round(((typeof DN!=='undefined'?DN.min:600)%1440)*40));netWriteWeather(w);netSelf(q,w);netPlayers(P,w);netPrompts(P,w);
   const recs=new NW(1024),rw=new NW(32);let nrec=0,hs=0;
-  for(const [k,e] of ents){if(!e.eid)eidAlloc(e);rw.n=0;netUpd(k,e,rw);const key=String.fromCharCode(k)+rw.key();cur.set(e.eid,key);hs=(hs+netH(e.eid,key))>>>0;const old=base&&base.get(e.eid);
-    if(old===key)continue;const sp=!old||old.charCodeAt(0)!==key.charCodeAt(0);recs.u8(k|(sp?128:0));recs.vu(e.eid);if(sp)netSpawn(k,e,recs);recs.raw(rw.b.subarray(0,rw.n));nrec++;}
+  for(const [k,e] of ents){if(!e.eid)eidAlloc(e);rw.n=0;netUpd(k,e,rw);const prefix=netSpawnKey(k,e),key=prefix+rw.key();cur.set(e.eid,key);hs=(hs+netH(e.eid,key))>>>0;const old=base&&base.get(e.eid);
+    if(old===key)continue;const sp=!old||!old.startsWith(prefix);recs.u8(k|(sp?128:0));recs.vu(e.eid);if(sp)netSpawn(k,e,recs);recs.raw(rw.b.subarray(0,rw.n));nrec++;}
   const rem=[];if(base)for(const id of base.keys())if(!cur.has(id))rem.push(id);
-  w.vu(rem.length);for(const id of rem)w.vu(id);w.vu(nrec);w.raw(recs.b.subarray(0,recs.n));w.u32(hs);
+  w.vu(rem.length);for(const id of rem)w.vu(id);w.vu(nrec);w.raw(recs.b.subarray(0,recs.n));w.u32(hs+netFrameHash(w.b,w.n));
+  const out=w.out();
+  if(P.ep.send(out,{reliable:false})===false){
+    // Prompt repeats count accepted sends, not skipped frames.
+    P.prLeft=Math.max(1,P.prLeft|0);
+    return;
+  }
   P.hist.set(NETH.tick,cur);if(P.hist.size>NETH.hist){const it=P.hist.keys().next().value;P.hist.delete(it);}
-  const out=w.out();P.ep.send(out,{reliable:false});const now=performance.now();P.tx.push([now,out.byteLength]);while(P.tx.length&&now-P.tx[0][0]>2000)P.tx.shift();
+  const now=performance.now();P.tx.push([now,out.byteLength]);while(P.tx.length&&now-P.tx[0][0]>2000)P.tx.shift();
   NETH.stats.snaps++;if(!base)NETH.stats.full++;NETH.stats.bytes+=out.byteLength;P.lastSize=out.byteLength;P.lastN=ents.length;P.lastRec=nrec;}
 // the actor's E / R prompt labels (so the joiner's touch buttons and hints match); sent for a few snapshots after a change and every 2 s
 function netPrompts(P,w){const G=P.q.mpG||{},pr=G.prompts||{},e=pr.E&&pr.E.label||'',r=pr.R&&pr.R.label||'',k=e+'|'+r;if(k!==P.prKey){P.prKey=k;P.prLeft=6;}
@@ -13764,37 +13912,68 @@ function netKBps(tx){if(tx.length<2)return 0;const dt=(tx[tx.length-1][0]-tx[0][
 function netHostEvent(peerId,text,col){const P=NETH.peers.get(peerId);if(!P)return;const w=new NW(64);w.u8(NM.event);w.u8(1);w.str(text);w.rgb(col||'#ffffff');P.ep.send(w.out(),{reliable:true});}
 // ---------------------------------------------------------------- CLIENT
 const NETC={on:false,ep:null,eid:0,slot:1,seq:0,ec:0,rc:0,wc:0,states:new Map(),last:0,applied:0,bad:0,rx:[],tx:[],others:new Map(),by:new Map(),helloT:0,welcomed:false,rtt:0,mode:0,room:'',reject:0,desync:0,hashOk:0,snapT:[],lost:0,got:0,token:'',stats:{snaps:0,full:0,err:0,drop:0}};
+// Keep rendering the last good state while ack=0 requests a new full snapshot.
+// A delayed delta, even one whose base is still cached, must not end recovery.
+function netRejectSnapshot(){NETC.stats.err++;NETC.bad=1;}
 function netClientRecv(buf){NETC.lastAny=performance.now();const r=new NR(buf),t=r.u8();NETC.rx.push([performance.now(),buf.byteLength]);while(NETC.rx.length&&performance.now()-NETC.rx[0][0]>2000)NETC.rx.shift();
   if(t===NM.welcome){const hv=r.u8();NETC.slot=r.u8();NETC.eid=r.vu();const seed=r.u32();NETC.seedOk=seed===_simSeed;r.u32();if(r.n<r.b.length){NETC.mode=r.u8();NETC.room=r.str();}const hbid=r.n<r.b.length?r.str():'',hgv=r.n<r.b.length?r.str():'';
     if(hv!==NET.ver||hbid!==BUILD_ID){try{if(NET.onRejectInfo)NET.onRejectInfo(2,{ver:hv,gv:hgv,bid:hbid});else if(NET.onReject)NET.onReject(2);}catch(e){}return;}   // defense in depth: the guest checks the host's protocol and build ID too
-    NETC.welcomed=true;NETC.states.clear();NETC.last=0;NETC.wT=performance.now();
+    NETC.welcomed=true;NETC.states.clear();NETC.last=0;NETC.applied=0;NETC.wT=performance.now();
     player.mpName='P'+(NETC.slot+1);player.mpCol=NET_SLOTCOL[NETC.slot%4];player.shirt=player.mpCol;try{if(NET.onWelcome)NET.onWelcome();}catch(e){}return;}
   if(t===NM.reject){NETC.reject=r.u8();if(NETC.reject===2&&r.n<r.b.length){const hv=r.u8(),hgv=r.str(),hbid=r.n<=r.b.length?r.str():'';try{if(NET.onRejectInfo){NET.onRejectInfo(2,{ver:hv,gv:hgv,bid:hbid});return;}}catch(e){}}try{if(NET.onReject)NET.onReject(NETC.reject);}catch(e){}return;}
   if(t===NM.ping){const t0=r.u32(),echo=r.u8();if(echo)NETC.rtt=Math.max(0,(performance.now()>>>0)-t0);else if(NETC.ep){const w=new NW(8);w.u8(NM.ping);w.u32(t0);w.u8(1);NETC.ep.send(w.out(),{reliable:false});}return;}
   if(t===NM.event){const k=r.u8();if(k===1){const tx=r.str(),col=r.rgb();try{notify(tx,null,null,{col});}catch(e){}}return;}
-  if(t!==NM.snap)return;const tick=r.u32(),baseT=r.u32();if(tick<=NETC.last){NETC.stats.drop++;return;}
-  if(NETC.last){const miss=Math.max(0,Math.round((tick-NETC.last)/3)-1);NETC.lost+=Math.min(miss,60);}NETC.got++;const nowT=performance.now();NETC.snapT.push(nowT);while(NETC.snapT.length&&nowT-NETC.snapT[0]>2000)NETC.snapT.shift();
-  const base=baseT?NETC.states.get(baseT):null;if(baseT&&!base){NETC.stats.err++;NETC.bad=1;return;}// can't decode: ack 0 asks for a full one
-  const S={tick,ackSeq:r.u16(),dn:r.u16()/40,self:{},pl:[],ents:new Map(base?base.ents:[])};const s=S.self;
+  if(t!==NM.snap)return;
+  if(r.b.length<9)return netRejectSnapshot();
+  const tick=r.u32(),baseT=r.u32();
+  if(tick<=NETC.last||NETC.bad&&baseT){NETC.stats.drop++;return;}
+  const base=baseT?NETC.states.get(baseT):null;
+  if(baseT&&!base)return netRejectSnapshot();
+  const S={tick,ackSeq:r.u16(),dn:r.u16()/40,weather:netReadWeather(r),self:{},pl:[],ents:new Map(base?base.ents:[])};const s=S.self;
   s.x=r.u16()/4;s.y=r.u16()/4;s.a=r.u16()/65536*TAU;const f=r.u8();s.inCar=!!(f&1);s.dead=!!(f&2);s.inside=!!(f&4);s.active=!!(f&8);s.busted=!!(f&16);
-  s.swim=!!(f&32);s.breath=s.swim?r.u8()/255:1;s.car=r.vu();
+  netReadDeck(s,r,f);s.swim=!!(f&32);s.breath=s.swim?r.u8()/255:1;s.car=r.vu();
   s.hp=r.u8();s.armor=r.u8();s.money=r.u32();s.heat=r.u16();s.stars=r.u8();s.wp=r.u8();s.ammo=r.u16();s.xp=r.u32();s.poi=r.u16();s.stam=r.u8();{const nW=Math.min(16,WEAPONS.length),om=r.u16();s.own=[];s.am=[];for(let i=1;i<nW;i++){s.own[i]=!!(om&(1<<i));const a=r.u16();s.am[i]=a===65535?Infinity:a;}}
-  const np=r.u8();for(let i=0;i<np;i++){const o={eid:r.vu(),x:r.u16()/4,y:r.u16()/4,a:r.u8()/256*TAU};const g=r.u8();o.inCar=!!(g&1);o.dead=!!(g&2);o.inside=!!(g&4);o.active=!!(g&8);o.swim=!!(g&16);o.car=r.vu();o.stars=r.u8();o.slot=r.u8();S.pl.push(o);}
+  const np=r.u8();if(np>3)return netRejectSnapshot();for(let i=0;i<np;i++){const o={eid:r.vu(),x:r.u16()/4,y:r.u16()/4,a:r.u8()/256*TAU};const g=r.u8();o.inCar=!!(g&1);o.dead=!!(g&2);o.inside=!!(g&4);o.active=!!(g&8);o.swim=!!(g&16);netReadDeck(o,r,g);o.car=r.vu();o.stars=r.u8();o.slot=r.u8();S.pl.push(o);}
   if(r.u8()){S.pr={E:r.str(),R:r.str()};}
-  const nr=r.vu();for(let i=0;i<nr;i++)S.ents.delete(r.vu());
-  const nn=r.vu();for(let i=0;i<nn;i++){const kb=r.u8(),k=kb&127,sp=!!(kb&128),id=r.vu();let o;
-    if(sp){o={k};netReadSpawn(k,r,o);}else{const old=S.ents.get(id);if(!old){NETC.stats.err++;NETC.bad=1;return;}o=Object.assign({},old);}
-    const n0=r.n;netReadUpd(k,r,o);o.key=String.fromCharCode(k)+r.sub(n0);S.ents.set(id,o);}
-  if(r.n+4<=r.b.length){const hs=r.u32();let h=0;for(const [id,e] of S.ents)h=(h+netH(id,e.key))>>>0;S.hashOk=h===hs;if(h===hs)NETC.hashOk++;else{NETC.desync++;NETC.bad=1;}}
+  const nr=r.vu();if(nr>S.ents.size)return netRejectSnapshot();for(let i=0;i<nr;i++)S.ents.delete(r.vu());
+  const nn=r.vu();if(nn>(r.b.length-r.n-4)/6)return netRejectSnapshot();for(let i=0;i<nn;i++){const kb=r.u8(),k=kb&127,sp=!!(kb&128),id=r.vu();let o;
+    if(!id||!Number.isSafeInteger(id)||k<1||k>4)return netRejectSnapshot();
+    if(sp){o={k};netReadSpawn(k,r,o);}else{const old=S.ents.get(id);if(!old||old.k!==k)return netRejectSnapshot();o=Object.assign({},old);}
+    const n0=r.n;netReadUpd(k,r,o);o.key=netSpawnKey(k,o)+r.sub(n0);S.ents.set(id,o);}
+  // Protocol 7 always ends with exactly one checksum. Nothing is published
+  // until the whole frame has decoded and its entity set agrees with the host.
+  if(r.n+4!==r.b.length)return netRejectSnapshot();
+  let hash=netFrameHash(r.b,r.n);
+  for(const [id,e] of S.ents)hash=(hash+netH(id,e.key))>>>0;
+  if(hash!==r.u32()){NETC.desync++;return netRejectSnapshot();}
+  S.hashOk=true;NETC.hashOk++;
+  if(NETC.last){const miss=Math.max(0,Math.round((tick-NETC.last)/3)-1);NETC.lost+=Math.min(miss,60);}NETC.got++;const nowT=performance.now();NETC.snapT.push(nowT);while(NETC.snapT.length&&nowT-NETC.snapT[0]>2000)NETC.snapT.shift();
   if(S.pr){try{prompts.E=S.pr.E?{label:S.pr.E,act:null,net:1}:null;prompts.R=S.pr.R?{label:S.pr.R,act:null,net:1}:null;}catch(e){}}
   NETC.states.set(tick,S);if(NETC.states.size>64)NETC.states.delete(NETC.states.keys().next().value);NETC.last=tick;NETC.bad=0;NETC.stats.snaps++;if(!baseT)NETC.stats.full++;}
-function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||INV8.open||state!=='play'||!!NET.uiOpen;const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
-  // Keep the 13-byte input record. Bit 5 remains Space (attack / handbrake),
-  // bit 6 marks aim and bit 7 independently carries mouse, trigger or stick fire.
-  const k=L?{}:Object.assign({},inputDir()),useM=gtime-mouse.last<3;if(!L)netTouchDir(k);let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&keys.Space?32:0)|(!L&&mouse.down?128:0);
-  let aim=0;if(useM&&!L){const mw=interior?interiorMouse():mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
-  if(L&&NETC.sEc!=null){NETC.ec=NETC.sEc;NETC.rc=NETC.sRc;NETC.wc=NETC.sWc;}else{NETC.sEc=NETC.ec;NETC.sRc=NETC.rc;NETC.sWc=NETC.wc;}   // presses made while paused / in a menu are dropped, not delivered later
-  w.u8(b);w.u16(aim);w.u8(NETC.ec);w.u8(NETC.rc);w.u8(NETC.wc);const o=w.out();NETC.ep.send(o,{reliable:false});NETC.tx.push([performance.now(),o.byteLength]);while(NETC.tx.length&&performance.now()-NETC.tx[0][0]>2000)NETC.tx.shift();}
+function netClientSend(){
+  if(!NETC.ep||NETC.ep.closed||!NETC.welcomed)return;
+  const locked=phone.open||menu||INV8.open||state!=='play'||!!NET.uiOpen;
+  const seq=(NETC.seq+1)&65535,w=new NW(16);
+  w.u8(NM.input);w.u16(seq);w.u32(NETC.bad?0:NETC.last);
+  // The 13-byte input record assigns Space / handbrake to bit 5, aim
+  // to bit 6 and independent trigger / stick / mouse fire to bit 7.
+  const k=locked?{}:Object.assign({},inputDir());
+  let aim=0,b=0;
+  if(!locked){
+    netTouchDir(k);
+    b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|
+      (keys.ShiftLeft||keys.ShiftRight?16:0)|(keys.Space?32:0)|(mouse.down?128:0);
+    if(gtime-mouse.last<3){
+      const mw=interior?interiorMouse():mouseWorld(),bd=player.inCar||player;
+      aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;
+    }
+  }
+  if(locked&&NETC.sEc!=null){NETC.ec=NETC.sEc;NETC.rc=NETC.sRc;NETC.wc=NETC.sWc;}else{NETC.sEc=NETC.ec;NETC.sRc=NETC.rc;NETC.sWc=NETC.wc;}   // presses made while paused / in a menu are dropped, not delivered later
+  w.u8(b);w.u16(aim);w.u8(NETC.ec);w.u8(NETC.rc);w.u8(NETC.wc);const o=w.out();
+  // Action counters persist across skipped state packets. Only advance the
+  // sequence on an accepted send so local backpressure is not counted as loss.
+  if(NETC.ep.send(o,{reliable:false})===false)return;
+  NETC.seq=seq;NETC.tx.push([performance.now(),o.byteLength]);while(NETC.tx.length&&performance.now()-NETC.tx[0][0]>2000)NETC.tx.shift();}
 // a joiner on touch: the move stick becomes digital WASD (on foot: 8 directions; driving: throttle / reverse / steer relative to the car)
 function netTouchDir(k){if(typeof TOUCHUI==='undefined'||!TOUCHUI||typeof TS==='undefined')return;const j=TS.joy;if(!j||j.l<.25)return;
   const c=player.inCar;if(c&&!interior){
@@ -13814,6 +13993,48 @@ function netClientRemove(o){
   NETC.by.delete(o.eid);
   eidDrop(o);
 }
+function netApplyDeck(o,e){
+  o.lvl=e.lvl||0;o._gz=e.gz??GAR.H[o.lvl]??0;
+  const garage=e.ramp&&garAt(e.x,e.y,1);
+  o._rmp=garage?garage.ramps.find(r=>r.lo===e.ramp-1)||null:null;
+}
+function netApplyVehicle(o,e){
+  if(o.type!==e.type){
+    const t=CAR_TYPES[e.type];
+    Object.assign(o,{type:e.type,L:t.L,W:t.W,m:t.m,max:t.max,acc:t.acc,maxHp:t.hp});
+  }
+  if(o.color!==e.color||o.boat!==e.boat){
+    o.boat=!!e.boat;o.color=e.color;
+    o.roof=shade(e.color,e.boat?1.12:1.15);o.dark=shade(e.color,e.boat?.65:.7);
+    // Idle bob is cosmetic. Derive its phase without touching the simulation RNG.
+    if(e.boat)o.bob=(o.eid%256)*TAU/256;
+  }
+  o.trim=e.trim;o.vx=e.vx||0;o.vy=e.vy||0;o.th=e.th||0;
+  o.hp=e.hp*o.maxHp;o.wreck=e.wreck;o.siren=e.siren;
+  o.driver=(o.boat?NET_BOAT_DRIVERS:NET_CAR_DRIVERS)[e.drv];
+  o.braking=e.braking;o.fire=e.fire?1:0;
+  netApplyDeck(o,e);
+  o._fly=e.flight==null?null:{t:e.flight,T:1};
+  o._air=o._fly?1-e.flight:0;o._airT=1;
+  if(!o.ai)o.ai={mode:'cruise',tgtEid:0};
+  o.ai.mode=o.driver==='cop'&&o.siren?'chase':'cruise';
+}
+const NET_CAR_DRIVERS=[null,'ai','cop','player'];
+const NET_BOAT_DRIVERS=[null,'boatai','copboat','player'];
+function netApplyWeather(weather,dt,fresh){
+  if(!weather)return;
+  if(fresh){
+    const thunder=weather.mask>WX.mask+.2;
+    // Copy only replicated conditions. The guest owns its effects level,
+    // audio graph and particle generator. The host owns the weather clock.
+    Object.assign(WX,weather);
+    if(thunder&&typeof sNoise==='function'){
+      sNoise(2.6,150,.75*WX.mask,'lowpass');sNoise(.7,520,.35*WX.mask,'lowpass');
+      if(WX.mask>.75)sNoise(.18,2400,.25,'bandpass');
+    }
+  }
+  wxAudio(dt);
+}
 function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;const fresh=S.tick!==NETC.applied;NETC.applied=S.tick;
   if(typeof DN!=='undefined'&&Math.abs(DN.min-S.dn)>1){DN.min=S.dn;try{dnRefresh();}catch(e){}}
   const by=NETC.by;
@@ -13825,8 +14046,8 @@ function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;cons
       else if(e.k===2){o=makePed(e.x,e.y,e.cop,id);Object.assign(o,{kind:e.kindS==='player'?'ped':e.kindS,skin:e.skin,shirt:e.shirt,pants:e.pants,hair:e.hair,state:'wander'});peds.push(o);}
       else if(e.k===3){o={x:e.x,y:e.y,vx:e.vx,vy:e.vy,life:.7,dmg:0,owner:'net'};eidAlloc(o,id);bullets.push(o);}
       else{o={x:e.x,y:e.y,type:e.type,t:0,val:0};eidAlloc(o,id);pickups.push(o);}o._k=e.k;o._new=true;by.set(id,o);}
-    if(e.k===1){netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.hp=e.hp*o.maxHp;o.wreck=e.wreck;o.siren=e.siren;o.driver=[null,'ai','cop','player'][e.drv];o.braking=e.braking;o.fire=e.fire?1:0;o.lvl=e.lvl;if(!o.ai)o.ai={mode:'cruise',tgtEid:0};o.ai.mode=o.driver==='cop'&&o.siren?'chase':'cruise';}
-    else if(e.k===2){const mv=Math.hypot(e.x-o.x,e.y-o.y)>.3;netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.dead=e.dead;o.cop=e.cop;o.hostile=e.hostile;o.down=e.down?1:0;o.swim=e.swim;o.gun=e.gun;o.lvl=e.lvl;o.state=e.dead?'dead':'wander';if(mv)o.walk=(o.walk||0)+dt*20;}
+    if(e.k===1){netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);netApplyVehicle(o,e);}
+    else if(e.k===2){const mv=Math.hypot(e.x-o.x,e.y-o.y)>.3;netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.dead=e.dead;o.cop=e.cop;o.hostile=e.hostile;o.down=e.down?1:0;o.swim=e.swim;o.gun=e.gun;netApplyDeck(o,e);o.state=e.dead?'dead':'wander';if(mv)o.walk=(o.walk||0)+dt*20;}
     else if(e.k===3){if(fresh){o.x=e.x;o.y=e.y;o.vx=e.vx;o.vy=e.vy;}else{o.x+=o.vx*dt;o.y+=o.vy*dt;}}
     else{o.x=e.x;o.y=e.y;o.t=(o.t||0)+dt;}}
   for(const [id,o] of by)if(!S.ents.has(id))netClientRemove(o);
@@ -13835,12 +14056,14 @@ function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;cons
   const mine=s.car?by.get(s.car):null;if(p.inCar!==mine){if(p.inCar&&p.inCar.driver==='player')p.inCar.driver=null;p.inCar=mine||null;}
   if(interior||p.inCar){p.x=s.x;p.y=s.y;}else netSmooth(p,s.x,s.y,dt);if(!p.inCar)netAngle(p,s.a,dt);
   if(Math.hypot(s.x-(p._lx||0),s.y-(p._ly||0))>.3)p.walk=(p.walk||0)+dt*20;p._lx=s.x;p._ly=s.y;
+  netApplyDeck(p,s);netApplyWeather(S.weather,dt,fresh);
   p.swim=s.swim&&!s.inside&&!s.inCar;p.breath=s.breath;swimArt.track(p,dt);
   Object.assign(p,{active:s.active||s.dead,hp:s.hp,armor:s.armor,money:s.money,wp:s.wp,stam:s.stam});p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;if(s.am){p.owned=p.owned||[];for(let i=1;i<s.am.length;i++){p.ammo[i]=s.am[i];p.owned[i]=s.own[i];}p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;}heat=s.heat;stars=s.stars;xp=s.xp;
   if(s.dead){if(state!=='dead'){state='dead';deadMsg=s.busted?'BUSTED':'WASTED';deadT=3.5;}}else if(state==='dead')state='play';
   // other players
   const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);eidAlloc(g,o.eid);g._new=true;NETC.others.set(o.eid,g);}
     const car=o.car?by.get(o.car):null;g.inCar=car||null;netSmooth(g,o.x,o.y,dt);if(!car)netAngle(g,o.a,dt);if(Math.hypot(o.x-(g._lx||0),o.y-(g._ly||0))>.3)g.walk=(g.walk||0)+dt*20;g._lx=o.x;g._ly=o.y;
+    netApplyDeck(g,o);
     g.swim=o.swim&&!o.inside&&!o.inCar;swimArt.track(g,dt);
     g.active=o.active&&!o.inside;g.mpDead=o.dead;g.mpStars=o.stars;g.mpInside=o.inside;}
   for(const [id,g] of NETC.others)if(!seen.has(id)){eidDrop(g);NETC.others.delete(id);}}
@@ -13852,9 +14075,18 @@ function netClientStart(ep){if(NETC.on)return;NETC.on=true;netClientSetEp(ep||NE
   eidReset(true);EID_BUL.clear();player.eid=0;player.inCar=null;
   player.shirt=NET_SLOTCOL[1];player.mpName='P2';player.mpCol=NET_SLOTCOL[1];cars=[];peds=[];bullets=[];pickups=[];}
 // (re)attach the client to a transport endpoint: a fresh hello, full snapshot next
-function netClientSetEp(ep){NETC.ep=ep;NETC.welcomed=false;NETC.helloT=-99;NETC.states.clear();NETC.last=0;NETC.bad=0;NETC.reject=0;
-  ep.onmessage(b=>{try{netClientRecv(b);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}});}
-function netClientHello(){const w=new NW(32);w.u8(NM.hello);w.u8(NET.ver);w.u16(Math.round(LW/S));w.u16(Math.round(LH/S));w.str('P2');w.str(NETC.token||'');w.str(BUILD_ID);w.str(GAME_VERSION);NETC.ep.send(w.out(),{reliable:true});}
+function netClientSetEp(ep){
+  const old=NETC.ep;
+  NETC.ep=ep;
+  if(old&&old!==ep){try{old.close();}catch(e){mpsLog('old client link failed to close');}}
+  NETC.welcomed=false;NETC.helloT=-99;NETC.helloAt=performance.now();NETC.hbDownAt=0;
+  NETC.states.clear();NETC.last=0;NETC.applied=0;NETC.bad=0;NETC.reject=0;
+  ep.onmessage(b=>{
+    if(NETC.ep!==ep||ep.closed)return;
+    try{netClientRecv(b);}catch(e){NET.err=String(e&&e.stack||e).slice(0,300);}
+  });
+}
+function netClientHello(){if(NETC.ep.closed)return;const w=new NW(32);w.u8(NM.hello);w.u8(NET.ver);w.u16(Math.round(LW/S));w.u16(Math.round(LH/S));w.str('P2');w.str(NETC.token||'');w.str(BUILD_ID);w.str(GAME_VERSION);NETC.ep.send(w.out(),{reliable:true});}
 // ---------------------------------------------------------------- hooks (all fall through when NET.role is null)
 // RTT: each side pings once a second over the unreliable channel; the other side echoes
 let NET_PT=0;function netPing(dt){NET_PT+=dt;if(NET_PT<1)return;NET_PT=0;const w=new NW(8);w.u8(NM.ping);w.u32(performance.now()>>>0);w.u8(0);const b=w.out();
@@ -13885,9 +14117,19 @@ hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||st
   if(state==='pause'&&(code==='KeyP'||code==='Escape'))return o.apply(this,arguments);}));   // a joiner paused by the screen locking / tab hiding must be able to resume (PLAY / tap / P)
 // client: draw the other players on foot, and labels / net banner (big text)
 hookWrap('drawWorldOverlays','v9net.drawWorldOverlays',(o=>function(){const r=o.apply(this,arguments);if(NET.role!=='client'||interior)return r;
-  for(const g of NETC.others.values())if(g.active&&!g.inCar){try{drawPed(g);g_ring(g);}catch(e){}}return r;}));
+  // Garage drawing skips elevated actors in the ground pass. Online players
+  // live outside the pedestrian list, so project them at their own elevation.
+  for(const actor of NETC.others.values())if(actor.active&&!actor.inCar){
+    const drawing=GAR.drawing;
+    g.save();
+    try{
+      setWorld(actor._gz||0);GAR.drawing=!!actor._gz;
+      drawPed(actor);g_ring(actor);
+    }finally{GAR.drawing=drawing;g.restore();}
+  }
+  return r;}));
 function g_ring(o){if(o.swim){swimArt.mark(o,o.mpCol);return;}g.strokeStyle=o.mpCol;g.lineWidth=1.5;g.beginPath();g.arc(o.x,o.y,11,0,TAU);g.stroke();}
-function netLabel(o,txt,col){const b=o.inCar||o,s=w2s(b.x,b.y-(o.inCar?22:o.swim?24:14)),f=Math.round(20*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
+function netLabel(o,txt,col){const b=o.inCar||o,s=Pj(b.x,b.y-(o.inCar?22:o.swim?24:14),b._gz||0).map(v=>v*PIX),f=Math.round(20*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
   ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(txt,s[0],s[1]);ctx.fillStyle=col;ctx.fillText(txt,s[0],s[1]);}
 function netBanner(t,col,y){const f=Math.round(22*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);
   ctx.strokeStyle='rgba(0,0,0,.9)';ctx.strokeText(t,W/2,y);ctx.fillStyle=col;ctx.fillText(t,W/2,y);}
@@ -13963,22 +14205,54 @@ function mpsLoadPeer(){if(window.Peer)return Promise.resolve();return new Promis
   try{const u=URL.createObjectURL(new Blob([t.textContent],{type:'text/javascript'})),s=document.createElement('script');s.src=u;s.onload=fin;s.onerror=()=>{try{(0,eval)(t.textContent);}catch(e){}fin();};document.head.appendChild(s);}
   catch(e){try{(0,eval)(t.textContent);}catch(x){}fin();}});}
 function mpsPeerOpts(){const o={debug:0,config:MPS_ICE},b=RTCQ&&RTCQ.get('broker');if(b){const m=/^([^:\/]+)(?::(\d+))?(\/.*)?$/.exec(b);if(m){o.host=m[1];o.port=+(m[2]||443);o.secure=o.port===443;if(m[3])o.path=m[3];}}return o;}
+// PeerJS 1.5.4 iterates its live connection lists while close() removes entries.
+// Close a snapshot first so duplicate connections to one peer cannot be skipped.
+function mpsDestroyPeer(peer=MPS.peer){
+  if(!peer)return;
+  if(MPS.peer===peer)MPS.peer=null;
+  if(peer.destroyed)return;
+  const pending=Object.values(peer.connections||{}).flat();
+  for(const conn of new Set(pending)){
+    try{conn.close();}catch(e){mpsLog('connection close failed');}
+  }
+  try{peer.destroy();}catch(e){mpsLog('peer shutdown failed');}
+}
 // ---------------------------------------------------------------- endpoints
+// A queued position ages badly. Leave room for ordered control messages and
+// resume on the next simulation tick with the newest input or acknowledged base.
+const MPS_STATE_BUFFER=64*1024;
+function mpsSendChannel(ep,ch,bytes,reliable,conn){
+  if(!ch||ch.readyState!=='open'||conn&&!conn.open)return false;
+  const stats=ep.stats;
+  stats.buffered=ch.bufferedAmount||0;
+  stats.peakBuffered=Math.max(stats.peakBuffered,stats.buffered);
+  if(!reliable&&(stats.buffered>=MPS_STATE_BUFFER||conn?.bufferSize>0))return NET_BUSY;
+  if(!conn){ch.send(bytes);return true;}
+  // PeerJS can queue ordered traffic internally or close on a failed send.
+  const queued=conn.bufferSize||0;
+  conn.send(bytes);
+  if(!conn.open||ch.readyState!=='open')return false;
+  return conn.bufferSize>queued?NET_QUEUED:true;
+}
 // WebRTC via a PeerJS DataConnection (reliable) + a negotiated unreliable channel on the same RTCPeerConnection
 function mpsConnEndpoint(conn){const e=new NetEndpoint('rtc:'+conn.peer);let u=null;e.kind='webrtc';e.conn=conn;try{if(conn.dataChannel)MPS_DG.ch=conn.dataChannel;}catch(x){}
   const mkU=()=>{try{const pc=conn.peerConnection;u=pc.createDataChannel('ptau',{negotiated:true,id:900,ordered:false,maxRetransmits:0});u.binaryType='arraybuffer';
     u.onmessage=m=>{const b=mpsAB(m.data);if(b&&e.open)e._recv(b,{reliable:false});};}catch(x){u=null;mpsLog('no unreliable channel: '+x);}};
-  e._send=(buf,rel)=>{try{if(!rel&&u&&u.readyState==='open'){u.send(buf);return;}if(conn.open)conn.send(buf);}catch(x){}};
+  e._send=(buf,rel)=>!rel&&u?.readyState==='open'
+    ?mpsSendChannel(e,u,buf,false)
+    :mpsSendChannel(e,conn.dataChannel,buf,rel,conn);
   conn.on('data',d=>{const b=mpsAB(d);if(b&&e.open)e._recv(b,{reliable:true});});
-  const down=()=>{if(e.open)e._emitClose();};conn.on('close',down);conn.on('error',down);
-  e.close=()=>{try{conn.close();}catch(x){}down();};e.unrel=()=>!!(u&&u.readyState==='open');
-  const go=()=>{mkU();e._emitOpen();};if(conn.open)go();else conn.on('open',go);return e;}
+  const down=()=>{if(e.closed)return;e._emitClose();if(u&&u.readyState!=='closed')u.close?.();};
+  conn.on('close',down);
+  e.close=()=>{if(e.closed)return;try{conn.close();}finally{down();}};
+  conn.on('error',e.close);e.unrel=()=>!!(u&&u.readyState==='open');
+  const go=()=>{if(e.closed)return;mkU();e._emitOpen();};if(conn.open)go();else conn.on('open',go);return e;}
 // copy-paste: our own RTCPeerConnection with two negotiated channels (0 reliable, 1 unreliable)
 function mpsManualEndpoint(){const pc=new RTCPeerConnection(MPS_ICE),r=pc.createDataChannel('ptar',{negotiated:true,id:0,ordered:true}),u=pc.createDataChannel('ptau',{negotiated:true,id:1,ordered:false,maxRetransmits:0});
   r.binaryType=u.binaryType='arraybuffer';MPS_DG.ch=r;const e=new NetEndpoint('manual');e.kind='manual';e.pc=pc;
-  e._send=(b,rel)=>{try{const c=(rel||u.readyState!=='open')?r:u;if(c.readyState==='open')c.send(b);}catch(x){}};
+  e._send=(b,rel)=>mpsSendChannel(e,(rel||u.readyState!=='open')?r:u,b,rel);
   r.onmessage=m=>{const b=mpsAB(m.data);if(b)e._recv(b,{reliable:true});};u.onmessage=m=>{const b=mpsAB(m.data);if(b)e._recv(b,{reliable:false});};
-  r.onopen=()=>e._emitOpen();r.onclose=()=>{if(e.open)e._emitClose();};e.close=()=>{try{pc.close();}catch(x){}if(e.open)e._emitClose();};e.unrel=()=>u.readyState==='open';return e;}
+  r.onopen=()=>e._emitOpen();r.onclose=e.close=()=>{if(e.closed)return;e._emitClose();pc.close();};e.unrel=()=>u.readyState==='open';return e;}
 function mpsGather(pc,ms){return new Promise(res=>{if(pc.iceGatheringState==='complete')return res();let srflx=false,last=performance.now(),done=false;const t0=performance.now();
   const fin=why=>{if(done)return;done=true;clearInterval(w);dgStep('address search '+why+' ('+dgSdpCount(pc.localDescription&&pc.localDescription.sdp)+' in code)');res();};
   pc.addEventListener('icecandidate',e=>{last=performance.now();if(e.candidate&&/ typ (srflx|relay) /.test(e.candidate.candidate||''))srflx=true;if(!e.candidate)fin('complete');});
@@ -14080,8 +14354,15 @@ const MPS_BR=new Map();
 const MPS_REPLACED=new Set();
 function mpsBridgeReplaced(peer){const w=new NW(4);w.u8(NM.reject);w.u8(4);try{window.PTA_BRIDGE_OUT(peer,1,mpsB64(w.out()));window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}}
 function mpsBridgeEp(peer){const e=new NetEndpoint('bridge:'+peer);e.kind='bridge';e.peer=peer;MPS_BR.set(peer,e);
-  e._send=(buf,rel)=>{try{window.PTA_BRIDGE_OUT(peer,rel?1:0,mpsB64(buf));}catch(x){}};
-  e.close=()=>{if(MPS_BR.get(peer)===e)MPS_BR.delete(peer);try{window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}if(e.open)e._emitClose();};return e;}
+  e._send=(buf,rel)=>{window.PTA_BRIDGE_OUT(peer,rel?1:0,mpsB64(buf));};
+  e.close=()=>{
+    if(e.closed)return;
+    if(MPS_BR.get(peer)===e){
+      MPS_BR.delete(peer);
+      try{window.PTA_BRIDGE_OUT(peer,-2,'');}catch(x){}
+    }
+    e._emitClose();
+  };return e;}
 window.PTA_BRIDGE={recv(peer,rel,b){const e=MPS_BR.get(peer);if(e&&e.open)e._recv(mpsUnB64(b),{reliable:!!rel});else if(MPS.role==='host'&&MPS_REPLACED.has(peer))mpsBridgeReplaced(peer);},
   open(peer){if(MPS.role==='host'){MPS_REPLACED.delete(peer);const e=mpsBridgeEp(peer);e._emitOpen();mpsHostAccept(peer,e);}else{const e=MPS_BR.get(peer);if(e&&!e.open)e._emitOpen();}},
   close(peer){const e=MPS_BR.get(peer);if(e){MPS_BR.delete(peer);if(e.open)e._emitClose();}}};
@@ -14092,30 +14373,31 @@ function mpsHost(o){o=o||{};if(MPS.role)return;MPS.role='host';MPS.mode=o.mode==
   MP.on=true;MP.mode=MPS.mode;MP.ff=MPS.ff;NET.role='host';NET.headless=MPS.nohost;NET.room=MPS.room;
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   mpsLog('host '+MPS.mode+(MPS.ff?' ff':'')+(MPS.nohost?' no-player':'')+' via '+MPS.transport);mpsNetBtn(true);
-  mpsLanPrime();if(MPS.transport==='peerjs')mpsBrokerHost(MPS.room,0);else{MPS.state='hosting';if(MPS.transport==='manual')mpsManualHost();}
+  if(MPS.transport==='peerjs'){mpsLanPrime();mpsBrokerHost(MPS.room,0);}else{MPS.state='hosting';if(MPS.transport==='manual')return mpsManualHost();}
   if(o.showRoom&&MPS.transport==='peerjs')mpsShow('room');}
 async function mpsBrokerHost(code,tries){MPS.state='broker';try{await mpsLoadPeer();}catch(e){mpsFail('broker',String(e.message||e));return;}
+  if(MPS.role!=='host'||MPS.transport!=='peerjs'||MPS.noRetry)return;
   let pk;try{pk=new Peer(MPS_PREFIX+code,mpsPeerOpts());}catch(e){mpsFail('nowebrtc');return;}MPS.peer=pk;let opened=false;
-  const to=setTimeout(()=>{if(!opened&&MPS.peer===pk){try{pk.destroy();}catch(e){}mpsFail('broker','No answer from the room server in 12 seconds.');}},12000);
-  pk.on('open',()=>{opened=true;clearTimeout(to);MPS.room=NET.room=code;MPS.state='hosting';mpsLog('room '+code+' is open');if(MPS.ui&&MPS.ui.screen==='room')mpsShow('room');});
-  pk.on('error',err=>{const t=err&&err.type||'error';mpsLog('broker error: '+t);
-    if(!opened&&t==='unavailable-id'){clearTimeout(to);try{pk.destroy();}catch(e){}if(MPS.reqRoom||tries>=4)mpsFail('taken');else mpsBrokerHost(mpsCode(),tries+1);return;}
-    if(!opened&&/network|server-error|socket-error|socket-closed|ssl-unavailable|browser-incompatible|invalid-key/.test(t)){clearTimeout(to);mpsFail(t==='browser-incompatible'?'nowebrtc':'broker');}});
-  pk.on('disconnected',()=>{if(MPS.peer===pk&&!pk.destroyed){mpsLog('broker link dropped, retrying');setTimeout(()=>{try{if(pk.disconnected&&!pk.destroyed)pk.reconnect();}catch(e){}},2500);}});
-  pk.on('connection',conn=>mpsHostIncoming(conn));}
-function mpsHostIncoming(conn){let ok=false;mpsLog('player '+conn.peer.slice(0,6)+' connecting');dgReset('host');dgStep('player '+conn.peer.slice(5,11)+' knocked (their offer came through the room server)');const tJ=performance.now();dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
+  const to=setTimeout(()=>{if(!opened&&MPS.peer===pk){mpsDestroyPeer(pk);mpsFail('broker','No answer from the room server in 12 seconds.');}},12000);
+  pk.on('open',()=>{if(MPS.peer!==pk)return;opened=true;clearTimeout(to);MPS.room=NET.room=code;MPS.state='hosting';mpsLog('room '+code+' is open');if(MPS.ui&&MPS.ui.screen==='room')mpsShow('room');});
+  pk.on('error',err=>{if(MPS.peer!==pk)return;const t=err&&err.type||'error';mpsLog('broker error: '+t);
+    if(!opened&&t==='unavailable-id'){clearTimeout(to);mpsDestroyPeer(pk);if(MPS.reqRoom||tries>=4)mpsFail('taken');else mpsBrokerHost(mpsCode(),tries+1);return;}
+    if(!opened&&/network|server-error|socket-error|socket-closed|ssl-unavailable|browser-incompatible|invalid-key/.test(t)){clearTimeout(to);mpsDestroyPeer(pk);mpsFail(t==='browser-incompatible'?'nowebrtc':'broker');}});
+  pk.on('disconnected',()=>{if(MPS.peer===pk&&!pk.destroyed){mpsLog('broker link dropped, retrying');setTimeout(()=>{try{if(MPS.peer===pk&&pk.disconnected&&!pk.destroyed)pk.reconnect();}catch(e){}},2500);}});
+  pk.on('connection',conn=>MPS.peer===pk?mpsHostIncoming(conn,pk):conn.close());}
+function mpsHostIncoming(conn,pk=MPS.peer){let ok=false;mpsLog('player '+conn.peer.slice(0,6)+' connecting');dgReset('host');dgStep('player '+conn.peer.slice(5,11)+' knocked (their offer came through the room server)');const tJ=performance.now();dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
   const dch=setInterval(()=>{if(conn.dataChannel){MPS_DG.ch=conn.dataChannel;clearInterval(dch);}},100);setTimeout(()=>clearInterval(dch),MPS_JOIN_MS);
-  const fail=why=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);MPS.failedJoins++;MPS_DG.fail=why;dgErr('join attempt failed: '+dgFailMsg());MPS_DG.closeTag='game (host join deadline)';mpsLog('player '+conn.peer.slice(0,6)+' could not connect ('+why+')');
+  const fail=why=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);clearInterval(dch);if(MPS.peer!==pk)return;mpsLanRelease();MPS.failedJoins++;MPS_DG.fail=why;dgErr('join attempt failed: '+dgFailMsg());MPS_DG.closeTag='game (host join deadline)';mpsLog('player '+conn.peer.slice(0,6)+' could not connect ('+why+')');
     try{msg("A PLAYER TRIED TO JOIN BUT THE CONNECTION FAILED (STRICT NETWORK?)",'#fa8',4);}catch(e){}try{conn.close();}catch(e){}};
   const t=setTimeout(()=>fail(MPS_DG.iceFailAt?'ice failed':'timeout'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&pc.signalingState==='closed')fail('closed');},500);   // ICE 'failed' alone no longer ends it early (see dgHold)
-  conn.on('open',()=>{if(ok)return;ok=true;dgStep('data channel open');clearTimeout(t);clearInterval(w);mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
-function mpsHostAccept(id,ep){const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)
+  conn.on('open',()=>{if(ok)return;ok=true;clearTimeout(t);clearInterval(w);clearInterval(dch);if(MPS.peer!==pk)return;dgStep('data channel open');mpsHostAccept(conn.peer,mpsConnEndpoint(conn));});}
+function mpsHostAccept(id,ep){mpsLanRelease();const P=netHostAddPeer(id,ep,{kind:ep.kind});P.cap=mpsMaxRemotes();   // capacity is checked at hello, AFTER the reconnect token is resolved (a returning player may be replacing its own silent link)
   mpsLog('player '+String(id).slice(0,6)+' connected ('+ep.kind+')');
   if(MPS.ui&&MPS.ui.screen==='room')mpsHide();}
 NET.onPeerDrop=(P,q)=>{q=q||P.q;if(P.rej)return;mpsLog((q?q.mpName:'player')+' left');try{if(q&&state==='play')msg(q.mpName+' DISCONNECTED (CAN REJOIN WITH THE SAME CODE)','#fc8',3);}catch(e){}};
 function mpsKick(id){const P=NETH.peers.get(id);if(P)netHostReject(P,3);}
 // copy-paste host: one offer per joiner
-async function mpsManualHost(){if(MPS.role!=='host')mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;}
+async function mpsManualHost(){if(MPS.role!=='host')return mpsHost({transport:'manual',mode:MPS.mode,ff:MPS.ff,nohost:MPS.nohost});else{MPS.transport='manual';MPS.state='hosting';MPS.err=null;mpsDestroyPeer();}
   await mpsLanPrime();dgReset('copy-paste host');const ep=mpsManualEndpoint(),id='m'+(++MPS.manualN);MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');mpsShow('manual-host',{offer:'',busy:true});
   try{await ep.pc.setLocalDescription(await ep.pc.createOffer());await mpsGather(ep.pc,15000);
     const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'o',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('offer code ready ('+n+' addresses, '+code.length+' characters)');MPS.manualOffer=code;MPS.manualOfferN=n;mpsShow('manual-host',{offer:code,n});}catch(e){mpsFail('manual',String(e.message||e));return;}
@@ -14141,55 +14423,134 @@ async function mpsCodeKind(txt){if(!String(txt||'').trim())return 'empty';try{co
 function mpsJoin(code,o){o=o||{};code=mpsNorm(code);if(MPS.role)return;if(code.length!==MPS_LEN&&(o.transport||'peerjs')==='peerjs'){mpsShow('join');return;}
   MPS.role='client';MPS.room=code;MPS.transport=o.transport||'peerjs';NET.role='client';NETC.token=mpsToken(MPS.room);MPS.t0=performance.now();MPS.noRetry=false;
   mpsLog('join '+code+' via '+MPS.transport);mpsShow('connecting');mpsNetBtn(true);mpsDial(false);}
-async function mpsDial(retry){const again=why=>{mpsLog('connect failed: '+why);if(retry){MPS.state='reconnecting';setTimeout(mpsRetry,3000);}else mpsFail(why);};
-  if(MPS.transport==='bridge'){dgReset('join');dgStep('test bridge: asking host '+MPS.room);const e=mpsBridgeEp('host');let ok=false;e.onopen(()=>{ok=true;dgStep('test bridge link open');mpsClientUp(e);});try{window.PTA_BRIDGE_OUT('host',-1,MPS.room);}catch(x){again('nobridge');return;}
-    setTimeout(()=>{if(!ok){e.close();again('ice');}},6000);return;}
+async function mpsDial(retry){
+  const attempt=MPS.attempt={};
+  const current=()=>MPS.attempt===attempt&&!MPS.noRetry;
+  const again=why=>{
+    if(!current())return;
+    mpsLanRelease();mpsLog('connect failed: '+why);
+    if(retry){MPS.state='reconnecting';setTimeout(()=>{if(current())mpsRetry();},3000);}
+    else mpsFail(why);
+  };
+  if(MPS.transport==='bridge'){
+    dgReset('join');dgStep('test bridge: asking host '+MPS.room);
+    const e=mpsBridgeEp('host');
+    e.onopen(()=>{
+      if(!current()){e.close();return;}
+      dgStep('test bridge link open');mpsClientUp(e);
+    });
+    try{window.PTA_BRIDGE_OUT('host',-1,MPS.room);}catch(x){e.close();again('nobridge');return;}
+    setTimeout(()=>{if(!e.open&&!e.closed&&current()){e.close();again('ice');}},6000);
+    return;
+  }
   if(MPS.transport==='manual'){mpsShow('manual-join',{});return;}
   MPS.state='broker';
-  if(!MPS.peer||MPS.peer.destroyed){try{await mpsLoadPeer();}catch(e){again('broker');return;}
-    try{MPS.peer=new Peer(mpsPeerOpts());}catch(e){mpsFail('nowebrtc');return;}const pk=MPS.peer;
-    pk.on('error',err=>{const t=err&&err.type||'error';mpsLog('broker error: '+t);if(MPS.peer!==pk)return;
-      if(t==='peer-unavailable'){if(MPS.dialing){MPS.dialing.fail('nocode');}return;}
-      if(!pk.open&&/network|server-error|socket-error|socket-closed|ssl-unavailable|invalid-key/.test(t)){if(MPS.dialing)MPS.dialing.fail('broker');else again('broker');}
-      if(t==='browser-incompatible')mpsFail('nowebrtc');});
-    pk.on('disconnected',()=>{if(MPS.peer===pk&&!pk.destroyed)setTimeout(()=>{try{if(pk.disconnected&&!pk.destroyed)pk.reconnect();}catch(e){}},2500);});
-    const opened=await new Promise(res=>{if(pk.open)return res(true);const t=setTimeout(()=>res(false),12000);pk.on('open',()=>{clearTimeout(t);res(true);});pk.on('error',()=>{if(!pk.open){clearTimeout(t);res(false);}});});
-    if(!opened){try{pk.destroy();}catch(e){}MPS.peer=null;again('broker');return;}}
-  else if(MPS.peer.disconnected){try{MPS.peer.reconnect();}catch(e){}}
-  MPS.state=retry?'reconnecting':'connecting';await mpsLanPrime();dgReset('join');if(MPS.lan)dgStep('local Wi-Fi mode '+(MPS.lanOk?'on':'on, but no mic permission'));dgStep('room server reached, asking host '+MPS.room);const tJ=performance.now();const conn=MPS.peer.connect(MPS_PREFIX+MPS.room,{reliable:true,serialization:'raw'});let done=false;dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
-  const dch=setInterval(()=>{if(conn.dataChannel){MPS_DG.ch=conn.dataChannel;clearInterval(dch);}},100);setTimeout(()=>clearInterval(dch),MPS_JOIN_MS);
-  const D=MPS.dialing={fail:why=>{if(done)return;done=true;MPS_DG.fail=why;dgErr(why==='ice'?dgFailMsg():why);MPS_DG.closeTag='game (join deadline)';clearTimeout(t);clearInterval(w);MPS.dialing=null;try{conn.close();}catch(e){}if(why==='nocode'&&retry)again('ice');else again(why);}};
-  const t=setTimeout(()=>D.fail('ice'),MPS_JOIN_MS),w=setInterval(()=>{const pc=conn.peerConnection;if(pc&&pc.signalingState==='closed')D.fail('ice');},500);   // a 15 s ICE 'failed' waits for the deadline
-  conn.on('open',()=>{if(done)return;done=true;clearTimeout(t);clearInterval(w);MPS.dialing=null;dgStep('data channel open');mpsClientUp(mpsConnEndpoint(conn));});}
+  if(!MPS.peer||MPS.peer.destroyed){
+    try{await mpsLoadPeer();}catch(e){again('broker');return;}
+    if(!current())return;
+    // Supplying a disposable guest ID avoids PeerJS 1.5.4's uncancellable ID
+    // lookup, which can start a socket even after the peer was destroyed.
+    try{MPS.peer=new Peer(MPS_PREFIX+'guest-'+mpsNewTok(),mpsPeerOpts());}
+    catch(e){mpsFail('nowebrtc');return;}
+    const pk=MPS.peer;
+    pk.on('error',err=>{
+      if(MPS.peer!==pk)return;
+      const t=err?.type||'error';mpsLog('broker error: '+t);
+      if(t==='peer-unavailable')MPS.dialing?.fail('nocode');
+      else if(!pk.open&&/network|server-error|socket-error|socket-closed|ssl-unavailable|invalid-key/.test(t))
+        MPS.dialing?.fail('broker');
+    });
+    pk.on('disconnected',()=>setTimeout(()=>{
+      if(MPS.peer===pk&&pk.disconnected&&!pk.destroyed)try{pk.reconnect();}catch(e){mpsLog('broker reconnect failed');}
+    },2500));
+    const failure=await new Promise(resolve=>{
+      if(pk.open)return resolve(null);
+      const timer=setTimeout(()=>resolve('broker'),12000);
+      pk.on('open',()=>{clearTimeout(timer);resolve(null);});
+      pk.on('error',err=>{
+        if(!pk.open){clearTimeout(timer);resolve(err?.type==='browser-incompatible'?'nowebrtc':'broker');}
+      });
+    });
+    if(!current()||MPS.peer!==pk)return;
+    if(failure){mpsDestroyPeer(pk);again(failure);return;}
+  }else if(MPS.peer.disconnected){
+    try{MPS.peer.reconnect();}catch(e){again('broker');return;}
+  }
+  const peer=MPS.peer;
+  MPS.state=retry?'reconnecting':'connecting';
+  await mpsLanPrime();
+  if(!current()||MPS.peer!==peer)return;
+  dgReset('join');
+  if(MPS.lan)dgStep('local Wi-Fi mode '+(MPS.lanOk?'on':'on, but no mic permission'));
+  dgStep('room server reached, asking host '+MPS.room);
+  const tJ=performance.now();
+  let conn;
+  try{conn=peer.connect(MPS_PREFIX+MPS.room,{reliable:true,serialization:'raw'});}
+  catch(e){again('broker');return;}
+  if(!conn){again('broker');return;}
+  dgAttach(()=>conn.peerConnection,'peer connection made',0,()=>tJ+MPS_JOIN_MS-500);
+  const done=()=>{
+    clearTimeout(t);clearInterval(w);
+    if(MPS.dialing!==D)return false;
+    MPS.dialing=null;
+    return current()&&MPS.peer===peer;
+  };
+  const D=MPS.dialing={fail:why=>{
+    if(!done())return;
+    MPS_DG.fail=why;dgErr(why==='ice'?dgFailMsg():why);
+    MPS_DG.closeTag='game (join deadline)';
+    try{conn.close();}catch(e){mpsLog('failed to close pending connection');}
+    again(why==='nocode'&&retry?'ice':why);
+  }};
+  const t=setTimeout(()=>D.fail('ice'),MPS_JOIN_MS);
+  const w=setInterval(()=>{
+    if(MPS.dialing!==D){done();return;}
+    if(conn.dataChannel)MPS_DG.ch=conn.dataChannel;
+    if(conn.peerConnection?.signalingState==='closed')D.fail('ice');
+  },500);
+  conn.on('open',()=>{
+    if(!done())return;
+    dgStep('data channel open');mpsClientUp(mpsConnEndpoint(conn));
+  });
+}
 function mpsClientUp(ep){MPS.state='joining';mpsLog('link up ('+ep.kind+'), saying hello');ep.onclose(()=>mpsClientLost(ep));
   if(!NETC.on){if(state==='title'||state==='over'){try{MPL.open=false;}catch(e){}startGame(false);}netClientStart(ep);}else netClientSetEp(ep);}
 NET.onWelcome=()=>{if(MPS.noRetry||MPS.state==='error')return;MPS.state='connected';mpsLanRelease();dgStep('host said welcome: in the game');MPS.reconnect.on=false;MPS.wT=performance.now();if(MPS.ui&&/connecting|reconnecting|manual-join/.test(MPS.ui.screen))mpsHide();
   mpsLog('welcome: P'+(NETC.slot+1)+' eid '+NETC.eid);try{msg('JOINED ROOM '+MPS.room+' AS P'+(NETC.slot+1)+((NETC.mode&1)?'  (PVP)':'  (CO-OP)'),'#8f8',3);}catch(e){}};
 NET.onReject=why=>{if(why===2){if(typeof BV!=='undefined')BV.guest={mine:bvMine(),host:bvLabel(null)};   // older host, no version info: never reuse an earlier attempt's host version
 MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('version mismatch');mpsFail('version');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===5){MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('host started a new game');mpsFail(MPS.transport==='manual'?'newgamem':'newgame');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}if(why===4){try{if(typeof HB!=='undefined')HB.lost=false;}catch(e){}MPS.noRetry=true;MPS.reconnect.on=false;mpsLog('replaced by another tab');mpsFail('replaced');try{NETC.ep&&NETC.ep.close();}catch(e){}return;}MPS.noRetry=true;mpsLog('rejected: '+why);mpsFail('reject',NET_REJ[why]||'Refused by the host.');};
-function mpsClientLost(ep){if(typeof HB!=='undefined'&&HB.lost&&MPS.state==='losthb')return;if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLog('link lost');MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
+function mpsClientLost(ep){if(typeof HB!=='undefined'&&HB.lost&&MPS.state==='losthb')return;if(NETC.ep!==ep||MPS.noRetry||MPS.state==='error')return;mpsLanRelease();mpsLog('link lost');MPS.state='reconnecting';if(!MPS.reconnect.on)MPS.reconnect={on:true,until:performance.now()+60000,tries:0};
   if(MPS.transport==='manual'){mpsFail('lost');return;}mpsShow('reconnecting');setTimeout(mpsRetry,1500);}
 function mpsRetry(){if(!MPS.reconnect.on||MPS.state==='connected')return;if(performance.now()>MPS.reconnect.until){MPS.reconnect.on=false;mpsFail('lost');return;}MPS.reconnect.tries++;if(MPS.ui&&MPS.ui.screen==='reconnecting')mpsShow('reconnecting');mpsDial(true);}
 async function mpsManualJoinOffer(txt){try{bvClearGuest();}catch(e){}   // a new offer attempt: drop a stale DIFFERENT GAME VERSIONS banner (a fresh mismatch shows it again)
   try{const o=await mpsUnpack(txt);if(o.t!=='o')throw new Error("Paste the HOST's code (it starts with PTA1).");if(!bvCodeOk(o)){bvGuestBadOffer({ver:o.v,gv:o.gv||'',bid:o.b||''});return;}
-    try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.err=null;MPS.noRetry=false;MPS.state='connecting';dgReset('copy-paste join');dgStep('host code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');
+    MPS.attempt=null;MPS.noRetry=true;MPS.reconnect.on=false;mpsDestroyPeer();MPS.err=null;MPS.noRetry=false;MPS.state='connecting';dgReset('copy-paste join');dgStep('host code pasted ('+dgSdpCount(o.sdp)+' addresses in it)');
     MPS.role='client';NET.role='client';MPS.transport='manual';NETC.token=mpsToken('');mpsNetBtn(true);await mpsLanPrime();const ep=mpsManualEndpoint();MPS.manualEp=ep;dgWatch(ep.pc,'peer connection made');
     await ep.pc.setRemoteDescription({type:'offer',sdp:o.sdp});await ep.pc.setLocalDescription(await ep.pc.createAnswer());await mpsGather(ep.pc,15000);
     const sdp=ep.pc.localDescription.sdp,n=dgSdpCount(sdp);const code=await mpsPack({t:'a',v:NET.ver,b:BUILD_ID,gv:GAME_VERSION,sdp});dgStep('reply code ready ('+n+' addresses, '+code.length+' characters)');mpsShow('manual-join',{reply:code,n});ep.onopen(()=>{dgStep('data channel open');mpsClientUp(ep);});
     // The guest can't see when the host pastes the reply, so it waits MPS_MANUAL_WAIT for the host (about the host's own 20 s ICE limit) and shows a countdown;
     // touching the reply screen (COPY REPLY, selecting the text) restarts it so a person relaying the code by chat isn't cut off. ICE failure ends it at once.
     MPS.manualDeadline=performance.now()+MPS_MANUAL_WAIT;let hidAt=0;const vis=()=>{if(document.hidden)hidAt=performance.now();else{if(hidAt)MPS.manualDeadline+=performance.now()-hidAt;hidAt=0;MPS.manualDeadline=Math.max(MPS.manualDeadline,performance.now()+15000);}};document.addEventListener('visibilitychange',vis);
-    const w=setInterval(()=>{if(document.hidden)return;if(ep.open||MPS.state==='connected'){clearInterval(w);return;}const left=MPS.manualDeadline-performance.now(),c=document.getElementById('mpsCount');
+    const w=setInterval(()=>{if(ep.open||ep.closed||MPS.state==='connected'){clearInterval(w);document.removeEventListener('visibilitychange',vis);return;}if(document.hidden)return;const left=MPS.manualDeadline-performance.now(),c=document.getElementById('mpsCount');
       if(c)c.textContent='Giving up in '+Math.max(0,Math.ceil(left/1000))+' s (touch COPY REPLY to wait longer)';
       if(left<=0){clearInterval(w);document.removeEventListener('visibilitychange',vis);MPS_DG.fail=MPS_DG.iceFailAt?'ice failed':'timeout';dgErr(dgFailMsg());MPS_DG.closeTag='game (copy-paste deadline)';try{ep.pc.close();}catch(e){}mpsFail('ice');}},500);}
-  catch(e){// bad offer: stay on JOIN BY COPY-PASTE (paste field starts empty) with a specific warning
+  catch(e){mpsLanRelease();// bad offer: stay on JOIN BY COPY-PASTE (paste field starts empty) with a specific warning
     const k=await mpsCodeKind(txt);let warn;
     if(k==='empty')warn='NOTHING WAS PASTED - PASTE THE CODE THE HOST SENT YOU';
     else if(k==='a')warn='THAT\u2019S A REPLY CODE - PASTE THE CODE THE HOST SENT YOU';
     else if(k==='o')warn='THAT HOST CODE COULD NOT BE USED - ASK THE HOST TO COPY IT AGAIN IN FULL';
     else warn='CODE NOT RECOGNISED - CHECK IT WAS COPIED IN FULL';
     mpsShow('manual-join',{warn});}}
-function mpsLeave(){try{if(MPS.peer)MPS.peer.destroy();}catch(e){}try{for(const e of MPS_BR.values())e.close();}catch(e){}location.href=location.href.split('?')[0].split('#')[0];}
+function mpsLeave(){
+  MPS.attempt=null;MPS.noRetry=true;MPS.reconnect.on=false;
+  mpsLanRelease();
+  mpsDestroyPeer();
+  for(const ep of [...MPS_BR.values()])ep.close();
+  NETC.ep?.close();
+  for(const peer of [...NETH.peers.values()])peer.ep.close();
+  MPS.manualEp?.close();
+  location.href=location.href.split('?')[0].split('#')[0];
+}
 // ---------------------------------------------------------------- errors
 const MPS_ERR={
   broker:['CAN\u2019T REACH THE ROOM SERVER','The free PeerJS room server did not answer (no internet, or the server is down). You can still connect with COPY-PASTE: one player sends a code to the other by text or chat.'],
@@ -14204,7 +14565,7 @@ const MPS_ERR={
   manual:['COPY-PASTE FAILED',''],nobridge:['TEST BRIDGE MISSING','transport=bridge needs an automation harness.']};
 const MPS_HINT_KINDS=new Set(['ice','lost','broker','nocode']);
 const MPS_ANDROID_HINT='  ANDROID: ALLOW CHROME\u2019S \u201cNEARBY DEVICES\u201d PERMISSION (SETTINGS > APPS > CHROME > PERMISSIONS), THEN TRY AGAIN.';
-function mpsFail(kind,extra){const e=MPS_ERR[kind]||['ERROR',''];try{if(MPS_DG.on&&!MPS_DG.err)dgErr(e[0]+(extra?': '+extra:''));}catch(x){}MPS.state='error';MPS.err={kind,title:e[0]+(kind==='nocode'?': '+MPS.room:''),text:(extra&&kind!=='broker'?extra:e[1])+(kind==='broker'&&extra?' ('+extra+')':'')+(MPS_HINT_KINDS.has(kind)?MPS_ANDROID_HINT:'')};
+function mpsFail(kind,extra){mpsLanRelease();const e=MPS_ERR[kind]||['ERROR',''];try{if(MPS_DG.on&&!MPS_DG.err)dgErr(e[0]+(extra?': '+extra:''));}catch(x){}MPS.state='error';MPS.err={kind,title:e[0]+(kind==='nocode'?': '+MPS.room:''),text:(extra&&kind!=='broker'?extra:e[1])+(kind==='broker'&&extra?' ('+extra+')':'')+(MPS_HINT_KINDS.has(kind)?MPS_ANDROID_HINT:'')};
   MPS.lastErr=kind;mpsLog('ERROR '+kind+(extra?': '+extra:''));if(MPS.dialing){const D=MPS.dialing;MPS.dialing=null;}mpsShow('error');}
 // ---------------------------------------------------------------- LOCAL WI-FI MODE
 // Without camera/mic permission, browsers only offer the default-route network and hide private addresses behind random .local names (RFC 8828 mode 2).
@@ -14212,15 +14573,51 @@ function mpsFail(kind,extra){const e=MPS_ERR[kind]||['ERROR',''];try{if(MPS_DG.o
 // With mic permission granted, Chrome and Safari offer every interface with its real address. We ask for the mic once and switch it off right away:
 // nothing is recorded or sent. &lanhold=1 (test hook) keeps the mic open until the link is up, in case a browser only unlocks addresses while capturing.
 MPS.lan=(()=>{try{return (RTCQ&&RTCQ.get('lan')==='1')||localStorage.getItem('pta_mp_lan')==='1';}catch(e){return false;}})();MPS.lanOk=null;MPS.lanStream=null;
-async function mpsLanPrime(){if(!MPS.lan)return;if(MPS.lanOk&&!(RTCQ&&RTCQ.get('lanhold')==='1'))return;
-  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){MPS.lanOk=false;dgStep('local Wi-Fi mode: this browser has no mic access (getUserMedia missing)');return;}
-  try{const st=await Promise.race([navigator.mediaDevices.getUserMedia({audio:true,video:false}),new Promise((_,rej)=>setTimeout(()=>rej({name:'no answer to the mic prompt in 20 s'}),20000))]);MPS.lanOk=true;
-    if(RTCQ&&RTCQ.get('lanhold')==='1'){if(MPS.lanStream)for(const t of MPS.lanStream.getTracks())t.stop();MPS.lanStream=st;dgStep('local Wi-Fi mode: mic allowed (held open until connected)');}
-    else{for(const t of st.getTracks())t.stop();dgStep('local Wi-Fi mode: mic allowed and switched off');}}
-  catch(e){MPS.lanOk=false;dgStep('local Wi-Fi mode: mic refused ('+(e&&e.name||e)+')');}}
-function mpsLanRelease(){if(MPS.lanStream){for(const t of MPS.lanStream.getTracks())t.stop();MPS.lanStream=null;}}
+// The browser permission dialog cannot be cancelled. Retire the waiting attempt
+// immediately, then stop any stream that arrives after timeout, retry or leave.
+function mpsStopTracks(stream){
+  for(const track of stream.getTracks())try{track.stop();}catch(e){mpsLog('mic track stop failed');}
+}
+function mpsLanRelease(){
+  if(MPS.lanPending)MPS.lanPending.cancel();
+  if(MPS.lanStream){mpsStopTracks(MPS.lanStream);MPS.lanStream=null;}
+}
+async function mpsLanPrime(){
+  const hold=RTCQ&&RTCQ.get('lanhold')==='1';
+  if(!MPS.lan||MPS.lanOk&&!hold)return;
+  mpsLanRelease();
+  if(!navigator.mediaDevices?.getUserMedia){
+    MPS.lanOk=false;dgStep('local Wi-Fi mode: this browser has no mic access (getUserMedia missing)');return;
+  }
+  const pending=MPS.lanPending={};
+  const expiry=new Promise(resolve=>{
+    pending.cancel=()=>{if(MPS.lanPending===pending)MPS.lanPending=null;resolve(null);};
+  });
+  const timer=setTimeout(()=>{
+    if(MPS.lanPending!==pending)return;
+    MPS.lanOk=false;
+    dgStep('local Wi-Fi mode: no answer to the mic prompt in 20 s');
+    pending.cancel();
+  },20000);
+  try{
+    const request=navigator.mediaDevices.getUserMedia({audio:true,video:false}).then(stream=>{
+      if(MPS.lanPending!==pending||!MPS.lan){mpsStopTracks(stream);return;}
+      MPS.lanOk=true;
+      if(hold){MPS.lanStream=stream;dgStep('local Wi-Fi mode: mic allowed (held open until connected)');}
+      else{mpsStopTracks(stream);dgStep('local Wi-Fi mode: mic allowed and switched off');}
+    });
+    await Promise.race([request,expiry]);
+  }catch(e){
+    if(MPS.lanPending===pending){MPS.lanOk=false;dgStep('local Wi-Fi mode: mic refused ('+(e&&e.name||e)+')');}
+  }finally{
+    clearTimeout(timer);
+    if(MPS.lanPending===pending)MPS.lanPending=null;
+  }
+}
+addEventListener('pagehide',mpsLanRelease);
 function mpsLanSet(on,back){MPS.lan=!!on;try{localStorage.setItem('pta_mp_lan',on?'1':'0');}catch(e){}if(!on){MPS.lanOk=null;mpsLanRelease();mpsShow(back.screen,back.d);return;}
-  mpsLanPrime().then(()=>mpsShow(back.screen,Object.assign({},back.d,{note:MPS.lanOk?'LOCAL WI-FI MODE IS ON. Turn it on on the other device too.':'The microphone permission was refused, so LOCAL WI-FI MODE cannot help. Allow the mic in the browser settings and try again.'})));}
+  const ui=MPS.ui,request=MPS.lanRequest={};
+  mpsLanPrime().then(()=>{if(MPS.lanRequest===request&&MPS.lan&&MPS.ui===ui)mpsShow(back.screen,Object.assign({},back.d,{note:MPS.lanOk?'LOCAL WI-FI MODE IS ON. Turn it on on the other device too.':'The microphone permission was refused, so LOCAL WI-FI MODE cannot help. Allow the mic in the browser settings and try again.'}));});}
 function mpsLanBtn(screen,d){return mpsBtn('LOCAL WI-FI MODE: '+(MPS.lan?'ON':'OFF'),()=>{if(MPS.lan)mpsLanSet(false,{screen,d});else mpsShow('lan',{back:{screen,d}});},MPS.lan?'on':'','mpsLan');}
 // ---------------------------------------------------------------- big-text overlay UI (DOM; created only when online play is used)
 function mpsCSS(){if(document.getElementById('ptaMPcss'))return;const st=document.createElement('style');st.id='ptaMPcss';st.textContent=
@@ -14244,7 +14641,7 @@ function mpsEl(tag,attrs,kids){const e=document.createElement(tag);for(const k i
 function mpsBtn(label,fn,cls,id){return mpsEl('button',{class:cls||'',id:id||'',on:{click:ev=>{ev.preventDefault();ev.stopPropagation();fn();}}},[label]);}
 function mpsStop(e){e.stopPropagation();}
 function mpsRoot(){mpsCSS();let r=document.getElementById('ptaMP');if(!r){r=mpsEl('div',{id:'ptaMP'});for(const ev of['mousedown','mouseup','touchstart','touchend','touchmove','pointerdown','wheel','contextmenu'])r.addEventListener(ev,mpsStop);document.body.appendChild(r);}return r;}
-function mpsHide(){const r=document.getElementById('ptaMP');if(r)r.remove();MPS.ui=null;NET.uiOpen=false;}
+function mpsHide(){if(!MPS.role||MPS.ui?.screen==='lan'||MPS.ui?.screen?.startsWith('manual-'))mpsLanRelease();const r=document.getElementById('ptaMP');if(r)r.remove();MPS.ui=null;NET.uiOpen=false;}
 function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={screen,d};NET.uiOpen=true;try{releaseAllInput&&releaseAllInput();}catch(e){}const A=(...k)=>{for(const c of k)if(c)r.appendChild(c);};
   const txt=(t,cls)=>mpsEl('p',{class:cls||''},[t]),row=(...b)=>mpsEl('div',{class:'row'},b);
   if(screen==='host'){const o=MPS.hostOpt||(MPS.hostOpt={mode:'coop',ff:false,nohost:false});
@@ -14258,7 +14655,7 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
     A(mpsEl('h1',{},['LOCAL WI-FI MODE']),txt('For two devices on the same Wi-Fi or on a phone\u2019s hotspot.'),
       txt('Your browser will now ASK TO USE THE MICROPHONE. Please allow it. The game switches the microphone off straight away: nothing is recorded or sent.'),
       txt('Why: without that permission the browser hides this device\u2019s Wi-Fi address, and the two devices can\u2019t find each other. Turn this on on BOTH devices.','small'),
-      row(mpsBtn('TURN ON (ASKS FOR MIC)',()=>mpsLanSet(true,b),'go','mpsLanOn'),mpsBtn('NO THANKS',()=>mpsShow(b.screen,b.d),'bk','mpsLanNo')));}
+      row(mpsBtn('TURN ON (ASKS FOR MIC)',()=>mpsLanSet(true,b),'go','mpsLanOn'),mpsBtn('NO THANKS',()=>{mpsLanRelease();mpsShow(b.screen,b.d);},'bk','mpsLanNo')));}
   else if(screen==='room'){A(mpsEl('h1',{},['YOUR ROOM CODE']),mpsEl('div',{class:'code',id:'mpsRoomCode'},[MPS.state==='hosting'?MPS.room:'\u2026']),
       txt(MPS.state==='hosting'?'Friends: tap JOIN GAME on the title screen and type this code.':'Opening the room\u2026'),txt('The code also stays on your screen. Press F2 or NET for details.','small'),row(mpsBtn('PLAY',mpsHide,'go','mpsPlay'),mpsLanBtn('room',{})),d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='join'){const slots=mpsEl('div',{class:'slots'});for(let i=0;i<MPS_LEN;i++)slots.appendChild(mpsEl('div',{class:'slot'},[MPS.typed[i]||'']));
@@ -14273,7 +14670,7 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
     A(mpsEl('h1',{class:'err',id:'mpsErrTitle'},[E.title]),txt(E.text),
       row(E.kind==='broker'||E.kind==='ice'?mpsBtn('COPY-PASTE INSTEAD',()=>{if(host){mpsManualHost();}else{mpsShow('manual-join',{});}},'go','mpsErrManual'):null,
         E.kind==='version'?mpsBtn('RELOAD PAGE',()=>{location.href=location.href.split('?')[0];},'go','mpsReload'):null,
-        !host&&E.kind!=='reject'&&E.kind!=='version'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
+        !host&&E.kind!=='reject'&&E.kind!=='version'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;MPS.attempt=null;mpsDestroyPeer();MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
           if(NETC.on){location.href=location.href.split('?')[0]+(tr==='manual'?'?join=manual&transport=manual':'?join='+c);return;}mpsJoin(c,{transport:tr});},'','mpsRetry'):null,
         host&&state==='play'?mpsBtn('KEEP PLAYING (OFFLINE)',mpsHide,'','mpsKeep'):null,mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsTitle')),E.kind==='ice'?row(mpsLanBtn('error',{})):null,d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='manual-host'){let cpy;const ta=mpsEl('textarea',{readonly:'',id:'mpsOffer'});ta.value=d.offer||'';const ra=mpsEl('textarea',{id:'mpsAnswerIn',placeholder:'Paste the reply code here'});
@@ -14299,21 +14696,24 @@ addEventListener('keydown',e=>{const c=e.code;
 // ---------------------------------------------------------------- status panel + JSON for agents
 function dgJSON(){const D=MPS_DG,pc=D.pc;if(!D.on)return null;return{role:D.role,step:D.steps.length?D.steps[D.steps.length-1].replace(/^[\d.]+s /,''):null,steps:D.steps.slice(),signaling:pc?pc.signalingState:null,gathering:pc?pc.iceGatheringState:null,ice:pc?pc.iceConnectionState:null,
   connection:pc?(pc.connectionState||null):null,channel:D.ch?D.ch.readyState:null,local:Object.assign({},D.loc),remote:Object.assign({},D.rem),pair:D.pair||null,pairsTried:D.pairs|0,pairs:(D.pairsT||[]).slice(),addrs:{local:D.list.loc.slice(),remote:D.list.rem.slice()},remoteAdded:D.added,addErrors:D.addErr.slice(),closedBy:D.closedBy||null,iceFailedAtS:D.iceFailAt?+((D.iceFailAt-D.t0)/1000).toFixed(1):null,lanMode:!!MPS.lan,lanPermission:MPS.lanOk==null?null:!!MPS.lanOk,hint:dgHint()||null,failure:D.fail||null,lastError:D.err||null,joinTimeoutMs:MPS_JOIN_MS,iceServers:MPS_ICE.iceServers.map(s=>[].concat(s.urls)).flat()};}
-function mpsKB(tx){return typeof netKBps==='function'?+netKBps(tx).toFixed(2):0;}
+function mpsKB(tx){
+  const cutoff=performance.now()-2000;
+  while(tx.length&&tx[0][0]<cutoff)tx.shift();
+  return typeof netKBps==='function'?+netKBps(tx).toFixed(2):0;}
 function mpsStatus(){const host=MPS.role==='host',S={v:NET.ver,build:'p3f',role:MPS.role,state:MPS.state,transport:MPS.transport,room:MPS.room||null,mode:host?MPS.mode:(NETC.mode&1?'pvp':'coop'),ff:host?MPS.ff:!!(NETC.mode&2),
   hostHasPlayer:host?!MPS.nohost:!(NETC.mode&4),bot:!!BOT.on,error:MPS.err?{kind:MPS.err.kind,title:MPS.err.title,text:MPS.err.text}:null,failedJoins:MPS.failedJoins,seed:typeof _simSeed!=='undefined'?_simSeed>>>0:null,log:MPS.log.slice(-8),diag:dgJSON()};
   const me=MPS.role?(host?(localPlayer?{slot:0,name:'P1',eid:player.eid}:{slot:null,name:'HOST (NO PLAYER)',eid:null}):{slot:NETC.slot,name:'P'+(NETC.slot+1),eid:NETC.eid}):null;
   if(me&&(!host||localPlayer)){const b=player.inCar||player;Object.assign(me,{x:Math.round(b.x),y:Math.round(b.y),inCar:!!player.inCar,stars:stars,money:player.money|0,hp:Math.round(player.hp||0)});}S.me=me;
   if(host){S.players=players.length;S.peers=[...NETH.peers.values()].map(P=>({id:String(P.id),name:P.q?P.q.mpName:'?',slot:P.q?P.q.mpSlot:null,eid:P.q?P.q.eid:null,kind:P.meta&&P.meta.kind||'',pingMs:Math.round(P.rtt),
       kbpsUp:mpsKB(P.tx),kbpsDown:mpsKB(P.rx),snapPerSec:+(P.tx.length/2).toFixed(1),inputLossPct:P.gotIn+P.lostIn?+(100*P.lostIn/(P.gotIn+P.lostIn)).toFixed(1):0,lastSnapBytes:P.lastSize|0,entities:P.lastN|0,
-      ready:!!P.ready,secs:Math.round((performance.now()-P.t0)/1000),unreliable:P.ep.unrel?P.ep.unrel():true}));
+      ready:!!P.ready,ackTick:P.ack,traffic:{...P.ep.stats},secs:Math.round((performance.now()-P.t0)/1000),unreliable:P.ep.unrel?P.ep.unrel():true}));
     S.kbpsUp=+S.peers.reduce((a,p)=>a+p.kbpsUp,0).toFixed(2);S.kbpsDown=+S.peers.reduce((a,p)=>a+p.kbpsDown,0).toFixed(2);S.snapPerSec=S.peers.length?+(S.peers.reduce((a,p)=>a+p.snapPerSec,0)/S.peers.length).toFixed(1):0;
     S.lossPct=S.peers.length?+(S.peers.reduce((a,p)=>a+p.inputLossPct,0)/S.peers.length).toFixed(1):0;S.pingMs=S.peers.length?Math.round(S.peers.reduce((a,p)=>a+p.pingMs,0)/S.peers.length):0;
     S.consistency={ok:true,note:'host is authoritative; each client checks every snapshot'};S.rejoins=NETH.stats.rejoins;S.rejoinPending=[...NETH.left.values()].map(v=>({name:v.q.mpName,slot:v.q.mpSlot,secsLeft:Math.max(0,Math.round((NET_REJOIN_MS-(performance.now()-v.t))/1000))}));S.drops=NETH.stats.drops;}
   else if(MPS.role==='client'){const others=[...NETC.others.entries()].map(([eid,g])=>({eid,name:g.mpName,stars:g.mpStars|0,inside:!!g.mpInside}));S.players=others.length+1;S.others=others;
-    S.peers=[{id:'host',name:'HOST',pingMs:Math.round(NETC.rtt),connected:MPS.state==='connected',unreliable:NETC.ep&&NETC.ep.unrel?NETC.ep.unrel():true}];S.pingMs=Math.round(NETC.rtt);
+    S.peers=[{id:'host',name:'HOST',pingMs:Math.round(NETC.rtt),connected:MPS.state==='connected',traffic:{...NETC.ep?.stats},unreliable:NETC.ep&&NETC.ep.unrel?NETC.ep.unrel():true}];S.pingMs=Math.round(NETC.rtt);
     S.kbpsUp=mpsKB(NETC.tx);S.kbpsDown=mpsKB(NETC.rx);S.snapPerSec=+(NETC.snapT.length/2).toFixed(1);S.lossPct=NETC.got+NETC.lost?+(100*NETC.lost/(NETC.got+NETC.lost)).toFixed(1):0;
-    S.consistency={ok:!(NETC.states.get(NETC.last)&&NETC.states.get(NETC.last).hashOk===false),checked:NETC.hashOk+NETC.desync,mismatches:NETC.desync,lastTick:NETC.last};S.welcomed=NETC.welcomed;}
+    S.consistency={ok:!NETC.bad,recovering:!!NETC.bad,invalid:NETC.stats.err,checked:NETC.hashOk+NETC.desync,mismatches:NETC.desync,lastTick:NETC.last};S.welcomed=NETC.welcomed;}
   return S;}
 window.PTA_MP={status:mpsStatus,host:o=>mpsHost(o||{}),join:(c,o)=>mpsJoin(c,o||{}),leave:mpsLeave,kick:mpsKick,showStatus:v=>{if(!!v!==MPS.statOpen)mpsStatToggle();},
   openHost:()=>mpsShow('host'),openJoin:()=>{MPS.typed='';mpsShow('join');},manualHost:()=>mpsManualHost(),manualHostAnswer:t=>mpsManualHostAnswer(t),manualJoin:t=>mpsManualJoinOffer(t),ui:()=>MPS.ui&&MPS.ui.screen,alphabet:MPS_ALPHA};
@@ -14326,7 +14726,7 @@ function mpsStatDraw(){const p=document.getElementById('ptaMPstat');if(!p)return
   L.push('ONLINE  '+(S.role||'-').toUpperCase()+'   ROOM '+(S.room||'-')+'   '+(S.state||'').toUpperCase());
   L.push('ME: '+(S.me?S.me.name+(S.me.eid?' (id '+S.me.eid+')':''):'-')+'   '+(S.mode||'').toUpperCase()+(S.ff?' + FRIENDLY FIRE':'')+'   PLAYERS '+(S.players||0)+'/4');
   L.push('PING '+(S.pingMs|0)+' ms   UP '+(S.kbpsUp||0).toFixed(1)+' KB/s   DOWN '+(S.kbpsDown||0).toFixed(1)+' KB/s');
-  L.push('SNAPSHOTS '+(S.snapPerSec||0)+'/s   LOSS '+(S.lossPct||0)+'%   '+(S.role==='client'?'SYNC '+(S.consistency&&S.consistency.mismatches?'MISMATCH x'+S.consistency.mismatches:'OK')+' ('+((S.consistency&&S.consistency.checked)|0)+' checked)':'SYNC: HOST'));
+  L.push('SNAPSHOTS '+(S.snapPerSec||0)+'/s   LOSS '+(S.lossPct||0)+'%   '+(S.role==='client'?'SYNC '+(S.consistency?.recovering?'RESYNCING':'OK')+' ('+((S.consistency&&S.consistency.checked)|0)+' checked)':'SYNC: HOST'));
   if(S.role==='host'){for(const q of S.peers||[])L.push('  '+q.name+': ping '+q.pingMs+' ms, up '+q.kbpsUp.toFixed(1)+' / down '+q.kbpsDown.toFixed(1)+' KB/s, loss '+q.inputLossPct+'%, '+q.entities+' things');if(!(S.peers||[]).length)L.push('  WAITING FOR PLAYERS \u2026 CODE: '+(S.room||''));if(S.failedJoins)L.push('  FAILED JOIN ATTEMPTS: '+S.failedJoins);}
   if(S.error)L.push('ERROR: '+S.error.title);if(S.bot)L.push('TEST BOT DRIVING');if(MPS_DG.on){L.push('--- LAST CONNECTION ('+MPS_DG.role+') ---');L.push(dgText(true));}
   p.textContent=L.join('\n');const r=mpsEl('div');if(MPS_DG.on){let cb;cb=mpsBtn('COPY DIAGNOSTICS',()=>mpsCopyText(dgReport(),cb,'COPY DIAGNOSTICS'),'','mpsStatDiag');r.appendChild(cb);}if(S.role==='host')for(const q of S.peers||[])r.appendChild(mpsBtn('KICK '+q.name,()=>mpsKick(q.id),'','mpsKick'+q.slot));
@@ -14417,8 +14817,8 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='27ccd6d0';
-const GAME_VERSION='0.3.1-gl';
+const BUILD_ID='84dd3f29';
+const GAME_VERSION='0.4.0-qa';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
 function bvLabel(v){if(!v)return 'UNKNOWN (OLDER BUILD)';if(v.gv)return v.gv+'  (BUILD '+(v.bid||'?')+')';return 'PROTOCOL '+(v.ver!=null?v.ver:'?')+'  (OLDER BUILD, NO BUILD ID)';}
@@ -14491,7 +14891,15 @@ function hbHostDrop(P,why){const name=P.q?P.q.mpName:'A PLAYER';HB.drops++;try{m
   hbToast(name+' DISCONNECTED');try{if(MPS.statOpen)mpsStatDraw();}catch(e){}}
 function hbHostCheck(){const now=performance.now();
   for(const P of [...NETH.peers.values()]){if(P.dropped||P.rej)continue;
-    if(!P.q&&!P.ready)continue;   // still in the handshake
+    if(!P.q&&!P.ready){
+      // An open channel is not a seat. Only a valid hello ends this deadline.
+      if(now-P.t0>HB.timeout){
+        MPS.failedJoins++;
+        netHostDrop(P);
+        P.ep.close();
+      }
+      continue;
+    }
     const lastRx=P.lastAny||P.t0;
     if(hbLinkDown(P.ep)){if(!P.hbDownAt)P.hbDownAt=now;if(now-P.hbDownAt>HB.down){hbHostDrop(P,'link down');continue;}}else P.hbDownAt=0;
     if(now-Math.max(lastRx,P.hbBorn||0)>HB.timeout)hbHostDrop(P,'silent for '+Math.round((now-lastRx)/1000)+' s');}}
@@ -14506,6 +14914,11 @@ function hbShowLost(){try{mpsCSS();let r=document.getElementById('ptaMP');if(!r)
   row.appendChild(mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsLostTitleBtn'));r.appendChild(row);}catch(e){}}
 function hbRejoin(){HB.lost=false;try{mpsHide();}catch(e){}MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};mpsShow('reconnecting');mpsDial(true);}
 function hbGuestCheck(){if(HB.lost&&MPS.ui&&MPS.ui.screen==='losthb'&&MPS.state!=='losthb'){HB.lost=false;}   // another outcome (e.g. replaced by another tab) took over the screen
+  if(!NETC.welcomed&&MPS.state==='joining'&&NETC.ep&&performance.now()-NETC.helloAt>HB.timeout){
+    mpsLog('no welcome from host');
+    NETC.ep.close();
+    return;
+  }
   if(HB.lost||!NETC.on||!NETC.ep||!NETC.welcomed||MPS.noRetry||MPS.state!=='connected')return;
   const now=performance.now(),lastRx=NETC.lastAny||0,base=Math.max(lastRx,NETC.wT||0);
   if(hbLinkDown(NETC.ep)){if(!NETC.hbDownAt)NETC.hbDownAt=now;if(now-NETC.hbDownAt>HB.down){hbGuestLost();return;}}else NETC.hbDownAt=0;

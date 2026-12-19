@@ -19,7 +19,15 @@ function hbHostDrop(P,why){const name=P.q?P.q.mpName:'A PLAYER';HB.drops++;try{m
   hbToast(name+' DISCONNECTED');try{if(MPS.statOpen)mpsStatDraw();}catch(e){}}
 function hbHostCheck(){const now=performance.now();
   for(const P of [...NETH.peers.values()]){if(P.dropped||P.rej)continue;
-    if(!P.q&&!P.ready)continue;   // still in the handshake
+    if(!P.q&&!P.ready){
+      // An open channel is not a seat. Only a valid hello ends this deadline.
+      if(now-P.t0>HB.timeout){
+        MPS.failedJoins++;
+        netHostDrop(P);
+        P.ep.close();
+      }
+      continue;
+    }
     const lastRx=P.lastAny||P.t0;
     if(hbLinkDown(P.ep)){if(!P.hbDownAt)P.hbDownAt=now;if(now-P.hbDownAt>HB.down){hbHostDrop(P,'link down');continue;}}else P.hbDownAt=0;
     if(now-Math.max(lastRx,P.hbBorn||0)>HB.timeout)hbHostDrop(P,'silent for '+Math.round((now-lastRx)/1000)+' s');}}
@@ -34,6 +42,11 @@ function hbShowLost(){try{mpsCSS();let r=document.getElementById('ptaMP');if(!r)
   row.appendChild(mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsLostTitleBtn'));r.appendChild(row);}catch(e){}}
 function hbRejoin(){HB.lost=false;try{mpsHide();}catch(e){}MPS.state='reconnecting';MPS.reconnect={on:true,until:performance.now()+60000,tries:0};mpsShow('reconnecting');mpsDial(true);}
 function hbGuestCheck(){if(HB.lost&&MPS.ui&&MPS.ui.screen==='losthb'&&MPS.state!=='losthb'){HB.lost=false;}   // another outcome (e.g. replaced by another tab) took over the screen
+  if(!NETC.welcomed&&MPS.state==='joining'&&NETC.ep&&performance.now()-NETC.helloAt>HB.timeout){
+    mpsLog('no welcome from host');
+    NETC.ep.close();
+    return;
+  }
   if(HB.lost||!NETC.on||!NETC.ep||!NETC.welcomed||MPS.noRetry||MPS.state!=='connected')return;
   const now=performance.now(),lastRx=NETC.lastAny||0,base=Math.max(lastRx,NETC.wT||0);
   if(hbLinkDown(NETC.ep)){if(!NETC.hbDownAt)NETC.hbDownAt=now;if(now-NETC.hbDownAt>HB.down){hbGuestLost();return;}}else NETC.hbDownAt=0;

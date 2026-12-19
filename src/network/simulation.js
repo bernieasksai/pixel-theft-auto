@@ -28,9 +28,19 @@ hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||st
   if(state==='pause'&&(code==='KeyP'||code==='Escape'))return o.apply(this,arguments);}));   // a joiner paused by the screen locking / tab hiding must be able to resume (PLAY / tap / P)
 // client: draw the other players on foot, and labels / net banner (big text)
 hookWrap('drawWorldOverlays','v9net.drawWorldOverlays',(o=>function(){const r=o.apply(this,arguments);if(NET.role!=='client'||interior)return r;
-  for(const g of NETC.others.values())if(g.active&&!g.inCar){try{drawPed(g);g_ring(g);}catch(e){}}return r;}));
+  // Garage drawing skips elevated actors in the ground pass. Online players
+  // live outside the pedestrian list, so project them at their own elevation.
+  for(const actor of NETC.others.values())if(actor.active&&!actor.inCar){
+    const drawing=GAR.drawing;
+    g.save();
+    try{
+      setWorld(actor._gz||0);GAR.drawing=!!actor._gz;
+      drawPed(actor);g_ring(actor);
+    }finally{GAR.drawing=drawing;g.restore();}
+  }
+  return r;}));
 function g_ring(o){if(o.swim){swimArt.mark(o,o.mpCol);return;}g.strokeStyle=o.mpCol;g.lineWidth=1.5;g.beginPath();g.arc(o.x,o.y,11,0,TAU);g.stroke();}
-function netLabel(o,txt,col){const b=o.inCar||o,s=w2s(b.x,b.y-(o.inCar?22:o.swim?24:14)),f=Math.round(20*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
+function netLabel(o,txt,col){const b=o.inCar||o,s=Pj(b.x,b.y-(o.inCar?22:o.swim?24:14),b._gz||0).map(v=>v*PIX),f=Math.round(20*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineJoin='round';
   ctx.lineWidth=Math.max(3,f*.22);ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(txt,s[0],s[1]);ctx.fillStyle=col;ctx.fillText(txt,s[0],s[1]);}
 function netBanner(t,col,y){const f=Math.round(22*U);ctx.font='bold '+f+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,f*.22);
   ctx.strokeStyle='rgba(0,0,0,.9)';ctx.strokeText(t,W/2,y);ctx.fillStyle=col;ctx.fillText(t,W/2,y);}

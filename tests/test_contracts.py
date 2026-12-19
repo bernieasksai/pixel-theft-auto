@@ -38,15 +38,17 @@ class ContractTests(BrowserCase):
         }""")
         self.assertTrue(same)
 
-    def test_protocol_6_entity_records(self):
+    def test_protocol_7_entity_records(self):
         # Pair known bytes with decoding checks. A matching change to both sides
         # must not silently make the next build incompatible with earlier clients.
         page = self.open_game()
-        self.assertEqual(page.evaluate("NET.ver"), 6)
+        self.assertEqual(page.evaluate("NET.ver"), 7)
         samples = [
             (1, dict(type="sport", color="#7192fc", x=49, y=70.25, a=3.141592653589793,
-                     driver="player", hp=70, maxHp=100, braking=True),
-             "01 71 92 fc c4 00 19 01 00 80 b3 1c", dict(type="sport", drv=3, braking=True)),
+                     driver="player", hp=70, maxHp=100, braking=True,
+                     vx=200, vy=-37, th=1, lvl=2),
+             "01 71 92 fc c4 00 19 01 00 80 b3 dc 02 c8 d8 7e",
+             dict(type="sport", drv=3, braking=True, vx=200, vy=-37, th=1, lvl=2, gz=.26)),
             (2, dict(kind="civilian", x=17.25, y=20, a=0, swim=True, walk=0.75, skin="#473123",
                      shirt="#23ff70", pants="#010203", hair="#121109"),
              "08 63 69 76 69 6c 69 61 6e 47 31 23 23 ff 70 01 02 03 12 11 09 45 00 50 00 00 10 06",

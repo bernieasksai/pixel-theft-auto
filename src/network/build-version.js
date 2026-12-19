@@ -2,7 +2,7 @@
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
 const BUILD_ID='@BUILD_ID@';
-const GAME_VERSION='0.3.1-gl';
+const GAME_VERSION='0.4.0-qa';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
 function bvLabel(v){if(!v)return 'UNKNOWN (OLDER BUILD)';if(v.gv)return v.gv+'  (BUILD '+(v.bid||'?')+')';return 'PROTOCOL '+(v.ver!=null?v.ver:'?')+'  (OLDER BUILD, NO BUILD ID)';}

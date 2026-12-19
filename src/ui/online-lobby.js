@@ -20,7 +20,7 @@ function mpsEl(tag,attrs,kids){const e=document.createElement(tag);for(const k i
 function mpsBtn(label,fn,cls,id){return mpsEl('button',{class:cls||'',id:id||'',on:{click:ev=>{ev.preventDefault();ev.stopPropagation();fn();}}},[label]);}
 function mpsStop(e){e.stopPropagation();}
 function mpsRoot(){mpsCSS();let r=document.getElementById('ptaMP');if(!r){r=mpsEl('div',{id:'ptaMP'});for(const ev of['mousedown','mouseup','touchstart','touchend','touchmove','pointerdown','wheel','contextmenu'])r.addEventListener(ev,mpsStop);document.body.appendChild(r);}return r;}
-function mpsHide(){const r=document.getElementById('ptaMP');if(r)r.remove();MPS.ui=null;NET.uiOpen=false;}
+function mpsHide(){if(!MPS.role||MPS.ui?.screen==='lan'||MPS.ui?.screen?.startsWith('manual-'))mpsLanRelease();const r=document.getElementById('ptaMP');if(r)r.remove();MPS.ui=null;NET.uiOpen=false;}
 function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={screen,d};NET.uiOpen=true;try{releaseAllInput&&releaseAllInput();}catch(e){}const A=(...k)=>{for(const c of k)if(c)r.appendChild(c);};
   const txt=(t,cls)=>mpsEl('p',{class:cls||''},[t]),row=(...b)=>mpsEl('div',{class:'row'},b);
   if(screen==='host'){const o=MPS.hostOpt||(MPS.hostOpt={mode:'coop',ff:false,nohost:false});
@@ -34,7 +34,7 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
     A(mpsEl('h1',{},['LOCAL WI-FI MODE']),txt('For two devices on the same Wi-Fi or on a phone\u2019s hotspot.'),
       txt('Your browser will now ASK TO USE THE MICROPHONE. Please allow it. The game switches the microphone off straight away: nothing is recorded or sent.'),
       txt('Why: without that permission the browser hides this device\u2019s Wi-Fi address, and the two devices can\u2019t find each other. Turn this on on BOTH devices.','small'),
-      row(mpsBtn('TURN ON (ASKS FOR MIC)',()=>mpsLanSet(true,b),'go','mpsLanOn'),mpsBtn('NO THANKS',()=>mpsShow(b.screen,b.d),'bk','mpsLanNo')));}
+      row(mpsBtn('TURN ON (ASKS FOR MIC)',()=>mpsLanSet(true,b),'go','mpsLanOn'),mpsBtn('NO THANKS',()=>{mpsLanRelease();mpsShow(b.screen,b.d);},'bk','mpsLanNo')));}
   else if(screen==='room'){A(mpsEl('h1',{},['YOUR ROOM CODE']),mpsEl('div',{class:'code',id:'mpsRoomCode'},[MPS.state==='hosting'?MPS.room:'\u2026']),
       txt(MPS.state==='hosting'?'Friends: tap JOIN GAME on the title screen and type this code.':'Opening the room\u2026'),txt('The code also stays on your screen. Press F2 or NET for details.','small'),row(mpsBtn('PLAY',mpsHide,'go','mpsPlay'),mpsLanBtn('room',{})),d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='join'){const slots=mpsEl('div',{class:'slots'});for(let i=0;i<MPS_LEN;i++)slots.appendChild(mpsEl('div',{class:'slot'},[MPS.typed[i]||'']));
@@ -49,7 +49,7 @@ function mpsShow(screen,d){d=d||{};const r=mpsRoot();r.innerHTML='';MPS.ui={scre
     A(mpsEl('h1',{class:'err',id:'mpsErrTitle'},[E.title]),txt(E.text),
       row(E.kind==='broker'||E.kind==='ice'?mpsBtn('COPY-PASTE INSTEAD',()=>{if(host){mpsManualHost();}else{mpsShow('manual-join',{});}},'go','mpsErrManual'):null,
         E.kind==='version'?mpsBtn('RELOAD PAGE',()=>{location.href=location.href.split('?')[0];},'go','mpsReload'):null,
-        !host&&E.kind!=='reject'&&E.kind!=='version'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;try{if(MPS.peer)MPS.peer.destroy();}catch(e){}MPS.peer=null;MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
+        !host&&E.kind!=='reject'&&E.kind!=='version'?mpsBtn(MPS.transport==='manual'?'NEW CODE EXCHANGE':'TRY AGAIN',()=>{const c=MPS.room,tr=MPS.transport;MPS.attempt=null;mpsDestroyPeer();MPS.role=null;NET.role=null;MPS.state='idle';mpsHide();
           if(NETC.on){location.href=location.href.split('?')[0]+(tr==='manual'?'?join=manual&transport=manual':'?join='+c);return;}mpsJoin(c,{transport:tr});},'','mpsRetry'):null,
         host&&state==='play'?mpsBtn('KEEP PLAYING (OFFLINE)',mpsHide,'','mpsKeep'):null,mpsBtn('BACK TO TITLE',mpsLeave,'bk','mpsTitle')),E.kind==='ice'?row(mpsLanBtn('error',{})):null,d.note?txt(d.note,'small'):null,MPS_DG.on?dgBox():null);}
   else if(screen==='manual-host'){let cpy;const ta=mpsEl('textarea',{readonly:'',id:'mpsOffer'});ta.value=d.offer||'';const ra=mpsEl('textarea',{id:'mpsAnswerIn',placeholder:'Paste the reply code here'});
