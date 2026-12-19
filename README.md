@@ -4,6 +4,19 @@ A single-file GTA2-style top-down action game you can play in the browser.
 
 **[Play Pixel Theft Auto](https://bernieasksai.github.io/pixel-theft-auto/)**
 
+## Working on the game
+
+The Pages link above follows `main`. To play a different checkout offline, open its `index.html`. The whole game still ships in that one file.
+
+Edit [src/](src/) and use [the source guide](ARCHITECTURE.md) to find the right file. The build needs only Python 3.9 or newer. Run these commands from the repository root.
+
+```sh
+python tools/assemble.py
+python tools/assemble.py --check
+```
+
+Commit source changes together with the rebuilt `index.html`. The [regression suite](ARCHITECTURE.md#running-the-tests) checks a fresh build in disposable browser profiles.
+
 ## Getting started
 
 Choose a menu item with a click or tap, or use the arrow keys and **Enter**. Select **Controls** or press **C** to see the guide. Press **H** to host an online game, **J** to join, or **L** for two players on one keyboard.
