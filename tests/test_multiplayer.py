@@ -132,6 +132,54 @@ class MultiplayerTests(BrowserCase):
         }""", hello)
         self.assertEqual(restored, [status["me"]["slot"], 329, None, 1 if screen_only else 2, 1])
 
+    def test_full_room_with_playing_host(self):
+        self.check_full_room(screen_only=False)
+
+    def test_full_room_with_screen_only_host(self):
+        self.check_full_room(screen_only=True)
+
+    def check_full_room(self, screen_only):
+        # Each guest needs its own storage and rejoin token. Route host frames by
+        # destination so a snapshot can never be delivered to the wrong player.
+        host = self.open_game()
+        slots = range(0 if screen_only else 1, 4)
+        guests = {f"guest{slot}": self.bridge_page() for slot in slots}
+        host.evaluate("""nohost => {
+            window.outbox = [];
+            window.PTA_BRIDGE_OUT = (peer, channel, data) => outbox.push([peer, channel, data]);
+            PTA_MP.host({transport: 'bridge', room: 'ACDEF', nohost});
+            __game.tick(1);
+        }""", screen_only)
+        for peer, guest in guests.items():
+            guest.evaluate("PTA_MP.join('ACDEF', {transport: 'bridge'})")
+            self.assertEqual(guest.evaluate("outbox.splice(0)"), [[-1, "ACDEF"]])
+            host.evaluate("id => PTA_BRIDGE.open(id)", peer)
+            guest.evaluate("PTA_BRIDGE.open('host')")
+
+        for step in range(24):
+            for peer, guest in guests.items():
+                if step == 3:
+                    guest.keyboard.down("d")
+                if step == 15:
+                    guest.keyboard.up("d")
+                relay(guest, host, peer, 3)
+            frames = host.evaluate("() => { __game.tick(3); return outbox.splice(0); }")
+            for peer, channel, data in frames:
+                self.assertIn(channel, (0, 1))
+                guests[peer].evaluate(
+                    "([ch, data]) => PTA_BRIDGE.recv('host', ch, data)", [channel, data]
+                )
+
+        self.assertEqual(host.evaluate("[players.length, MP.err, NET.err]"), [4, "", ""])
+        for slot, guest in zip(slots, guests.values()):
+            with self.subTest(slot=slot):
+                status = guest.evaluate("PTA_MP.status()")
+                self.assertEqual(status["state"], "connected")
+                self.assertEqual(status["me"]["slot"], slot)
+                self.assertGreaterEqual(status["consistency"]["checked"], 20)
+                self.assertEqual(status["consistency"]["mismatches"], 0)
+                self.assertEqual(guest.evaluate("[MP.err, NET.err]"), ["", ""])
+
     def test_mixed_build_and_protocol_refused_before_seating(self):
         page = self.bridge_page()
         page.evaluate("PTA_MP.host({transport: 'bridge', room: 'ACDEF'})")

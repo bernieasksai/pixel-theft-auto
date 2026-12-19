@@ -66,7 +66,7 @@ Set `PTA_CHROMIUM` to use an existing compatible Chromium executable. The full c
 | [Assembly](tests/test_assembly.py) | Release bytes, build stamp, script boundaries, source locations, invalid inputs and line endings |
 | [Contracts](tests/test_contracts.py) | Hook order, fixed simulation steps, lazy PeerJS loading and sample protocol 6 records |
 | [Gameplay](tests/test_gameplay.py) | Movement, shooting, inventory, missions, driving, banking, autosave, Continue and v3 migration |
-| [Multiplayer](tests/test_multiplayer.py) | Shared keyboard, seats, guest driving, snapshots, both host modes, reconnects and mixed-build rejection |
+| [Multiplayer](tests/test_multiplayer.py) | Shared keyboard, seats, guest driving, snapshots, four-player rooms in both host modes, reconnects and mixed-build rejection |
 | [Rendering](tests/test_rendering.py) | Title controls, portrait touch, interiors, animation, swimming, night driving and graphics fallback |
 | [Offline](tests/test_offline.py) | File startup and live solo simulation |
 
