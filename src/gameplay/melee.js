@@ -62,7 +62,6 @@ hookWrap('shopItems','v9m.shopItems',(o=>function(q){const it=o.apply(this,argum
 hookWrap('phoneView','v9m.phoneView',(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i=v.items.findIndex(it=>it.label==='Rain effects');
   v.items.splice(i<0?v.items.length:i+1,0,{label:'Gore',sub:['No blood at all','Cartoon blood (default)','Big splats + spray'][V9.gore],right:GORE_NAMES[V9.gore].toUpperCase(),adj:d=>goreSet(V9.gore+d),act:()=>goreSet(V9.gore+1)});}return v;}));
 window.PTA=window.PTA||{};PTA.melee={V9,swing:swSwing9,goreSet,WI:{katana:WI_KATANA,machete:WI_MACHETE,saw:WI_SAW}};
-hookWrap('loadGame','v9m.loadGame.1',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.ammo&&s.ammo.length>7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);}catch(e){}while(player.ammo.length<WEAPONS.length)player.ammo.push(0);return r;}));
 
 // v9 finish: integer fuel, bust/wasted rules, 10-slot ammo always, limb drops (Gore=Full, sword kills)
 V9.limbs=[];
@@ -76,7 +75,7 @@ function pad9(){const a=player.ammo;if(!a)return;while(a.length<WEAPONS.length)a
 // Busted: game confiscates ammo weapons (guns) but keeps melee (bat/knife). Swords = melee -> kept. Chainsaw = fuel-fed -> confiscated (fuel too).
 hookWrap('busted','v9m.busted',(o=>function(){if(state!=='play')return o.apply(this,arguments);const k=player.ammo.slice();const r=o.apply(this,arguments);
   if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=WEAPONS[i].melee?k[i]||0:0;}pad9();
-  if(player.ammo[WI_SAW]<=0&&player.owned)player.owned[WI_SAW]=false;V9.saw.rev=false;try{saveGame();}catch(e){}return r;}));
+  if(player.ammo[WI_SAW]<=0&&player.owned)player.owned[WI_SAW]=false;V9.saw.rev=false;return r;}));
 // Wasted: game keeps all weapons; just make sure slots survive.
 hookWrap('wasted','v9m.wasted',(o=>function(){const k=player.ammo.slice();const r=o.apply(this,arguments);if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=k[i]||0;}pad9();V9.saw.rev=false;return r;}));
 hookWrap('respawn','v9m.respawn',(o=>function(){const r=o.apply(this,arguments);pad9();return r;}));

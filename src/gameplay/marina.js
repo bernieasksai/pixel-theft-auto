@@ -93,7 +93,7 @@ function v5Room(o){const t=o.type,k=SHOP5[t],col=POI_DEF[t].col;const r={poi:o,t
     r.deco.push({kind:'neon',x:120,c:col,text:'SUDS'});}
   else if(k==='hotel'){r.w=360;r.h=230;r.floor=['#e8d8c8','#dccab8'];r.wall='#c86a9a';P_(120,36,120,16,'counter','#e0c080');r.npcs.push(npc(180,24,'clerk',{shirt:'#802050'}));P_(30,120,60,20,'sofa','#40a0a0');P_(270,120,60,20,'sofa','#40a0a0');
     P_(20,60,16,16,'plant','#3a7');P_(324,60,16,16,'plant','#3a7');
-    r.spots.push({x:180,y:72,r:28,key:'E',label:'Rent a room ($90): sleep, full health, save',act:buy(90,()=>startFade('ZZZ...',()=>{player.hp=Math.max(player.hp,hpMax());buffs.regen=Math.max(buffs.regen,30);saveGame();msg('WELL RESTED  (GAME SAVED)','#8f8',2.4);},1.4))});
+    r.spots.push({x:180,y:72,r:28,key:'E',label:'Rent a room ($90): sleep, full health, save',act:buy(90,()=>startFade('ZZZ...',()=>{player.hp=Math.max(player.hp,hpMax());buffs.regen=Math.max(buffs.regen,30);const ok=saveGame();msg(ok?'WELL RESTED  (GAME SAVED)':'WELL RESTED  (SAVE FAILED)',ok?'#8f8':'#f88',2.4);},1.4))});
     r.deco.push({kind:'neon',x:110,c:col,text:o.name.replace('THE ','')},{kind:'clock',x:260});}
   else if(k==='club'){r.w=380;r.h=250;r.floor=['#1a0a2a','#24103a'];r.wall='#300850';P_(150,70,90,70,'stage','#6020a0');P_(30,50,20,150,'bar','#4a2040');r.npcs.push(npc(14,120,'bartender',{shirt:'#111',a:0}));
     r.bouncer=npc(222,236,'bouncer',{shirt:'#111',hp:90,a:-PI/2});r.npcs.push(r.bouncer);

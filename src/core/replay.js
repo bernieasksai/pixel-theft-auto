@@ -8,8 +8,14 @@ hookWrap('sfx','v9r.fxScope9',fxScope9);resize=hookify('resize',resize);
 hookWrap('resize','v9r.fxScope9',fxScope9);
 if(typeof tokChime==='function')tokChime=hookify('tokChime',tokChime);
 if(typeof tokChime==='function')hookWrap('tokChime','v9r.fxScope9',fxScope9);
-hookWrap('saveGame','v9r.saveGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.rng={s:_simS>>>0,seed:_simSeed>>>0};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;}));
-hookWrap('loadGame','v9r.loadGame',(o=>function(){const r=o.apply(this,arguments);if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.rng&&Number.isFinite(s.rng.s)){_simS=s.rng.s>>>0;if(Number.isFinite(s.rng.seed))_simSeed=s.rng.seed>>>0;}}catch(e){}return r;}));
+hookWrap('loadGame','v9r.loadGame',(o=>function(s){
+  const loaded=o.call(this,s);
+  if(loaded&&s.rng&&Number.isFinite(s.rng.s)){
+    _simS=s.rng.s>>>0;
+    if(Number.isFinite(s.rng.seed))_simSeed=s.rng.seed>>>0;
+  }
+  return loaded;
+}));
 window.PTA=window.PTA||{};
 PTA.rng={state:()=>_simS>>>0,seed:n=>{_simS=_simSeed=(n>>>0);_simN=0;return _simS;},set:s=>{_simS=s>>>0;},calls:()=>_simN,startSeed:()=>_simSeed,fxDepth:()=>_rngFx};
 // a new game restarts the gameplay sequence from this session's seed (random per page load, or ?seed=N), so one seed = one game

@@ -11,10 +11,25 @@ function imp9Active(h){if(!h||!h.imp)return false;if(h.ref==='bb9')return !!(typ
 function imp9Pinned(h){return !!(h&&h.imp&&(!h.read||imp9Active(h)));}
 function imp9Mark(h,read){if(!h||!h.imp||h.read===read)return;h.read=read;if(read)V9I.stats.read++;imp9Store();}
 // keep the saved copy of the important messages (and their read state) up to date without a full save
-function imp9Pack(){const N=noteInit(),now=rtNow();return N.hist.filter(h=>h.imp).slice(0,20).map(h=>({text0:h.text0,text:h.text,cat:h.cat,n:h.n,read:!!h.read,ref:h.ref||null,ago:Math.max(0,now-h.t0),date:+h.date}));}
-function imp9Store(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.msg9=imp9Pack();localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}
+function imp9Pack(){
+  const N=noteInit(),now=rtNow();
+  return N.hist.filter(h=>h.imp).slice(0,20).map(h=>({
+    text0:h.text0,text:h.text,cat:h.cat,n:h.n,read:!!h.read,ref:h.ref||null,
+    ago:Math.max(0,now-h.t0),day:h.date.day,minute:h.date.getHours()*60+h.date.getMinutes()
+  }));
+}
+function imp9Date(m){
+  if(Number.isInteger(m.minute)&&m.minute>=0&&m.minute<1440)return dnDate(m.minute,m.day);
+  // Older releases saved epoch milliseconds, or null if the clock had no numeric value.
+  if(Number.isFinite(m.date)){
+    const date=new Date(m.date);
+    if(Number.isFinite(date.getTime()))return dnDate(date.getHours()*60+date.getMinutes());
+  }
+  return dnDate();
+}
+function imp9Store(){return svWrite(true);}
 function imp9Restore(list){const N=noteInit(),now=rtNow();N.hist=N.hist.filter(h=>!h.imp);if(!Array.isArray(list))return;
-  for(const m of list){if(!m||typeof m.text0!=='string')continue;const it={id:++N.seq,key:m.text0,text0:m.text0,text:m.text||m.text0,cat:NCAT[m.cat]?m.cat:'info',pri:2,n:m.n||1,sum:null,t0:now-(+m.ago||0),date:new Date(+m.date||Date.now()),imp:true,read:!!m.read,ref:m.ref||null,done:true};N.hist.push(it);}
+  for(const m of list){if(!m||typeof m.text0!=='string')continue;const it={id:++N.seq,key:m.text0,text0:m.text0,text:m.text||m.text0,cat:NCAT[m.cat]?m.cat:'info',pri:2,n:m.n||1,sum:null,t0:now-(+m.ago||0),date:imp9Date(m),imp:true,read:!!m.read,ref:m.ref||null,done:true};N.hist.push(it);}
   N.hist.sort((a,b)=>b.t0-a.t0);if(N.hist.length>50)N.hist.length=50;}
 notify=hookify('notify',notify);
 hookWrap('notify','v9i.notify',(o=>function(text,cat,pri,opt){opt=opt||{};const imp=!!opt.imp||IMP9_RE.test(String(text).toUpperCase());if(imp&&(pri==null||pri<2))pri=2;
@@ -44,7 +59,11 @@ hookWrap('drawTouch','v9i.drawTouch',(o=>function(){const r=o.apply(this,argumen
 openHub=hookify('openHub',openHub);
 hookWrap('openHub','v9i.openHub',(o=>function(){if(noteImpUnread()>0){openPhone('msgs');return;}return o.apply(this,arguments);}));
 // save / load / new game
-hookWrap('saveGame','v9i.saveGame',(o=>function(){const r=o.apply(this,arguments);imp9Store();return r;}));
-hookWrap('loadGame','v9i.loadGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');imp9Restore(r&&s?s.msg9:null);}catch(e){}V9I.view=null;return r;}));
+hookWrap('loadGame','v9i.loadGame',(o=>function(s){
+  const loaded=o.call(this,s);
+  imp9Restore(loaded?s.msg9:null);
+  V9I.view=null;
+  return loaded;
+}));
 hookWrap('startGame','v9i.startGame',(o=>function(fresh){if(fresh){try{const N=noteInit();N.hist=N.hist.filter(h=>!h.imp);}catch(e){}}return o.apply(this,arguments);}));
 window.PTA=window.PTA||{};PTA.imp={RE:IMP9_RE,unread:noteImpUnread,pinned:imp9Pinned,active:imp9Active,order:imp9Order,mark:imp9Mark,pack:imp9Pack,restore:imp9Restore,V9I};

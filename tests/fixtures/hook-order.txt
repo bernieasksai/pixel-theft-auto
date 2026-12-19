@@ -11,7 +11,7 @@ bankTx around:v9ps.bankTx
 bbBuy9 around:v9ps.bbBuy9
 buildRoom around:v5m.buildRoom
 buildRoom3 around:v6d.buildRoom3 around:v6x.buildRoom3
-busted around:v5f.v6Keep around:v6r.busted around:v6p.busted around:v6y.busted around:v9m.busted around:v9q.busted around:v9mp.busted
+busted around:v5f.v6Keep around:v6r.busted around:v6p.busted around:v6y.busted around:v9m.busted around:v9q.busted around:v9mp.busted around:save.busted
 buy around:v9ps.buy
 cameraCheck around:v6x.stNoCtx
 carCar around:v4e.carCar around:v4w.carCar around:v5m.carCar around:v6h.carCar around:v9mp.carCar
@@ -59,7 +59,7 @@ killPed around:v4e.killPed around:v6r.killPed around:v9m.killPed around:v9hc.kil
 laneAhead around:v6p.laneAhead
 layoutTouch around:v4w.layoutTouch around:v5f.layoutTouch around:v6x.layoutTouch around:v9in.packTouchMid
 leaveHouse around:v6x.leaveHouse
-loadGame around:v6d.loadGame around:v6p.loadGame around:v7w.loadGame around:v8i.loadGame around:v9m.loadGame.1 around:v9m.loadGame.2 around:v9p.loadGame around:v9b.loadGame around:v9i.loadGame around:v9r.loadGame around:v9sv.loadGame around:v9id.loadGame
+loadGame around:v6d.loadGame around:v6p.loadGame around:v7w.loadGame around:v8i.loadGame around:v9m.loadGame.2 around:v9p.loadGame around:v9b.loadGame around:v9i.loadGame around:v9r.loadGame around:v9sv.loadGame around:v9id.loadGame
 los around:v6c.los
 makeBoat around:v9id.makeBoat
 makeCar around:v9id.makeCar
@@ -100,7 +100,7 @@ respawn around:v5m.respawn around:v6t.respawn around:v6y.respawn around:v6z.resp
 ringTile around:v6z.ringTile
 rows8 around:v9q.rows8
 rsClear around:v9cp.rsClear
-saveGame around:v6d.saveGame around:v7w.saveGame around:v9b.saveGame around:v9i.saveGame around:v9r.saveGame around:v9sv.saveGame around:v9mp.saveGame around:v9net.saveGame
+saveGame around:v9mp.saveGame around:v9net.saveGame
 selectWeapPick around:v9rtc.selectWeapPick
 sellSpare8 around:v9ps.sellSpare8
 setPaused around:v9in.setPaused
@@ -120,7 +120,7 @@ stStartTask around:v9c.stStartTask
 stTickCalls around:v9cr.stTickCalls
 stVis around:v7w.stVis
 startFade around:v6p.startFade around:v9mp.startFade
-startGame around:v4d.startGame around:v4e.startGame around:v6r.startGame around:v6t.startGame around:v6h.startGame around:v6d.startGame around:v6x.startGame around:v6z.startGame around:v7w.startGame around:v9p.startGame around:v9b.startGame around:v9i.startGame around:v9r.startGame around:v9id.startGame around:v9id.bulReset around:v9cr.startGame around:v9pk.startGame around:v9hc.startGame around:v9mp.startGame around:v9rtc.newGame
+startGame around:v4d.startGame around:v4e.startGame around:v6r.startGame around:v6t.startGame around:v6h.startGame around:v6d.startGame around:v6x.startGame around:v6z.startGame around:v7w.startGame around:v9p.startGame around:v9b.startGame around:v9i.startGame around:v9r.startGame around:v9id.startGame around:v9id.bulReset around:v9cr.startGame around:v9pk.startGame around:v9hc.startGame around:v9mp.startGame around:v9rtc.newGame around:save.session
 startPick around:v6x.startPick around:v9c.startPick
 startRobbery around:v5m.startRobbery
 stepBullet around:v9mp.stepBullet
@@ -145,4 +145,4 @@ w4PedToCar around:v4al.w4PedToCar
 w9Dispatch around:v9cp.w9Dispatch around:v9mp.w9Dispatch
 w9Tick around:v9cp.w9Tick
 wall around:v6d.wall
-wasted around:v5f.v6Keep around:v6p.wasted around:v6y.wasted around:v9m.wasted around:v9q.wasted around:v9b.wasted around:v9mp.wasted
+wasted around:v5f.v6Keep around:v6p.wasted around:v6y.wasted around:v9m.wasted around:v9q.wasted around:v9b.wasted around:v9mp.wasted around:save.wasted

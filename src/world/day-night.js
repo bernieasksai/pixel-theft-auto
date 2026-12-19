@@ -19,7 +19,7 @@ function dnPhaseAt(m){const h=dnHourF(m);return h>=5&&h<7?'dawn':h>=7&&h<18.5?'d
 function dnDarkAt(m){const h=dnHourF(m);return h<4.6?1:h<7?1-dnSmooth(4.6,7,h):h<18?0:h<21?dnSmooth(18,21,h):1;}
 function dnWarmAt(m){const h=dnHourF(m),b=(c,w)=>Math.max(0,1-Math.abs(h-c)/w);return Math.min(1,Math.max(b(6.1,1.35),b(19.3,1.6)));}
 function dnIsDawn(m){return dnHourF(m)<12;}
-function dnDate(){const m=Math.floor(DN.min)%1440;return{h:Math.floor(m/60),m:m%60,getHours(){return this.h;},getMinutes(){return this.m;}};}
+function dnDate(min=DN.min,day=DN.day){const m=Math.floor(min)%1440;return{day,h:Math.floor(m/60),m:m%60,getHours(){return this.h;},getMinutes(){return this.m;}};}
 function dnClockStr(m){const t=Math.floor(m==null?DN.min:m)%1440;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');}
 // crowd curves by hour (0..24): busy evening, sparse 2-4 AM, rising toward dawn; South Beach keeps nightlife
 const DN_PED_CURVE=[.5,.35,.18,.16,.18,.3,.55,.85,1,1,1,1,1,1,1,1,1,1,1,1,.95,.85,.75,.62,.5];
@@ -43,12 +43,16 @@ function dnWaitUntil(h,why){
   if(fade||state!=='play')return false;
   const tgt=h*60;phone.open=false;
   startFade(h<12?'WAITING UNTIL MORNING...':'WAITING UNTIL NIGHT...',()=>{let m=DN.min;if(m>=tgt)DN.day++;DN.min=tgt;dnRefresh();
-    player.hp=Math.max(player.hp,Math.min(hpMax?hpMax():100,player.hp+40));if(why==='home'){try{saveGame();}catch(e){}}
-    msg('DAY '+DN.day+'  '+dnClockStr()+(why==='home'?'  -  GAME SAVED':''),'#ffd23a',2.4);},.7);
+    player.hp=Math.max(player.hp,Math.min(hpMax?hpMax():100,player.hp+40));const home=why==='home',ok=!home||saveGame();
+    msg('DAY '+DN.day+'  '+dnClockStr()+(home?(ok?'  -  GAME SAVED':'  -  SAVE FAILED'):''),ok?'#ffd23a':'#f88',2.4);},.7);
   return true;}
 // ---- saves carry the clock
-hookWrap('saveGame','v6d.saveGame',(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.tod=Math.round(DN.min*10)/10;s.tday=DN.day;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}));
-hookWrap('loadGame','v6d.loadGame',(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.tod!=null){DN.min=clamp(+s.tod||0,0,1439.9);DN.day=s.tday|0||1;}}catch(e){}}dnRefresh();return r;}));
+hookWrap('loadGame','v6d.loadGame',(o=>function(s){
+  const loaded=o.call(this,s);
+  if(loaded&&s.tod!=null){DN.min=clamp(+s.tod||0,0,1439.9);DN.day=s.tday|0||1;}
+  dnRefresh();
+  return loaded;
+}));
 hookWrap('startGame','v6d.startGame',(o=>function(fresh){DN.min=DN_START_MIN;DN.day=1;DN.flashes=[];dnRefresh();return o(fresh);}));
 // ---- safehouse: wait spots next to the bed
 buildRoom3=hookify('buildRoom3',buildRoom3);

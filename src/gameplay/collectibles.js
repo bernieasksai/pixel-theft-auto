@@ -98,7 +98,11 @@ function tokFinale(){addMoney(50000);player.armor=100;player.hp=hpMax();gwAdd(25
 // ---------------------------------------------------------------- perks
 hpMax=hookify('hpMax',hpMax);
 hookWrap('hpMax','v6t.hpMax',(o=>function(){const R=career&&career.tok;let b=0;if(R&&R.ms){if(R.ms[15])b+=15;if(R.ms[56])b+=25;}return o()+b;}));
-hookWrap('respawn','v6t.respawn',(o=>function(){const r=o.apply(this,arguments);const R=TKR();if(R.ms[56])player.armor=100;else if(R.ms[25])player.armor=Math.max(player.armor||0,50);return r;}));
+function respawnArmor(){
+  const perks=TKR().ms;
+  return perks[56]?100:perks[25]?Math.max(player.armor||0,50):player.armor;
+}
+hookWrap('respawn','v6t.respawn',(o=>function(){const r=o.apply(this,arguments);player.armor=respawnArmor();return r;}));
 function tokHome(){try{return nearestPOI('home',player.x,player.y);}catch(e){return null;}}
 function tokStashPos(){const h=tokHome();if(!h)return null;if(TK8.stash&&TK8.stash.h===h)return TK8.stash;const s=h.spot;let b=null,bd=1e9;
   for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const tx=Math.floor(s.x/T)+dx,ty=Math.floor(s.y/T)+dy,t=tileAt(tx,ty);if(t!==SIDE&&t!==GRASS&&t!==LOT&&t!==ALLEY)continue;

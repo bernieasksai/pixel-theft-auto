@@ -128,8 +128,18 @@ function wxAudio(dt){if(typeof AC==='undefined'||!AC)return;try{
   const v=(muted||(typeof isSimPaused==='function'&&isSimPaused()))?0:(.07*WX.rain+.07*WX.rain*WX.rain)*(interior?.35:1)*(player.inCar?.7:1);WX.au.gn.gain.setTargetAtTime(v,AC.currentTime,.4);
   if(player.inCar&&!player.inCar.boat&&WX.rain>.15){WX.wiperT-=dt;if(WX.wiperT<=0){WX.wiperT=WX.rain>.6?.8:1.4;sTone(560,380,.09,.03,'triangle');}}else WX.wiperT=0;}catch(e){}}
 // ---------------------------------------------------------------- saves / new game
-hookWrap('saveGame','v7w.saveGame',(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.wx={st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}));
-hookWrap('loadGame','v7w.loadGame',(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');const w=s&&s.wx;if(w&&WX_ST[w.st]){WX.st=w.st;WX.left=+w.left||60;WX.cloud=clamp(+w.cloud||0,0,1);WX.rain=clamp(+w.rain||0,0,1);WX.wet=clamp(+w.wet||0,0,1);WX.pud=clamp(+w.pud||0,0,1);WX.held=false;WX.light=WX_ST[w.st].l*clamp((WX.rain-.55)/.3,0,1);}}catch(e){}}return r;}));
+hookWrap('loadGame','v7w.loadGame',(o=>function(s){
+  const loaded=o.call(this,s),w=s.wx;
+  if(loaded&&w&&WX_ST[w.st]){
+    WX.st=w.st;WX.left=Number.isFinite(w.left)?w.left:60;
+    if(Number.isFinite(w.seed))WX.seed=w.seed>>>0;
+    if(Number.isFinite(w.nextBolt))WX.nextBolt=w.nextBolt;
+    WX.cloud=clamp(+w.cloud||0,0,1);WX.rain=clamp(+w.rain||0,0,1);
+    WX.wet=clamp(+w.wet||0,0,1);WX.pud=clamp(+w.pud||0,0,1);
+    WX.held=false;WX.light=Number.isFinite(w.light)?clamp(w.light,0,1):WX_ST[w.st].l*clamp((WX.rain-.55)/.3,0,1);
+  }
+  return loaded;
+}));
 hookWrap('startGame','v7w.startGame',(o=>function(){WX.st='clear';WX.left=wxRR(50,140);WX.cloud=WX.rain=WX.light=WX.wet=WX.pud=WX.flash=WX.mask=0;WX.flashT=9;WX.thunder=[];WX.held=false;return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- phone: CLOCK readout + Rain effects setting
 function wxSetFx(v){WX.fx=clamp(v|0,0,3);try{localStorage.setItem('pta_rainfx',String(WX.fx));}catch(e){}}

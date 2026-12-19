@@ -18,7 +18,7 @@ const V9B={stats:{fenced:0,bought:0,sold:0}};
 hookWrap('wasted','v9b.wasted',(o=>function(){if(state!=='play')return o.apply(this,arguments);
   const stolen=player.inv.filter(x=>bagStolen9(x)),at=interior&&interior.ret?{x:interior.ret.x,y:interior.ret.y}:player.inCar?{x:player.inCar.x,y:player.inCar.y}:{x:player.x,y:player.y};
   const r=o.apply(this,arguments);
-  if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{if(bbFence9(gone,at.x,at.y))saveGame();}catch(e){if(!V9.err)V9.err='bb:'+e;}}
+  if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{bbFence9(gone,at.x,at.y);}catch(e){if(!V9.err)V9.err='bb:'+e;}}
   return r;}));
 // time runs out -> the shop sells it
 hookWrap('update','v9b.buyback',(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
@@ -45,10 +45,11 @@ hookWrap('drawMiniFish6','v9b.drawMiniFish6',(o=>function(M,u,mx0,my0,mw,mh){o.a
     x=clamp(x,mx0+7*u,mx0+mw-7*u);y=clamp(y,my0+7*u,my0+mh-7*u);const k=.5+.5*Math.sin(rtNow()*5);ctx.strokeStyle='rgba(255,210,58,'+(.55+.45*k)+')';ctx.lineWidth=2*u;ctx.beginPath();ctx.arc(x,y,(edge?5:7+2*k)*u,0,TAU);ctx.stroke();
     ctx.fillStyle='#ffd23a';ctx.font='bold '+Math.round(9*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('$',x,y+.5*u);}catch(e){}}));
 // save / load
-hookWrap('saveGame','v9b.saveGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.bb9=BB9&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;}));
-hookWrap('loadGame','v9b.loadGame',(o=>function(){const r=o.apply(this,arguments);BB9=null;if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'),b=s&&s.bb9;if(b&&Array.isArray(b.items)&&b.items.length){
+hookWrap('loadGame','v9b.loadGame',(o=>function(s){const r=o.call(this,s);BB9=null;
+  const b=s.bb9;
+  if(r&&b&&Array.isArray(b.items)&&b.items.length){
     let shop=null,bd=1e18;for(const q of pois){if(q.type!=='pawn')continue;const d=Math.hypot(q.spot.x-b.sx,q.spot.y-b.sy)+(q.name===b.shop?0:1e6);if(d<bd){bd=d;shop=q;}}
-    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}}catch(e){}return r;}));
+    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}return r;}));
 hookWrap('startGame','v9b.startGame',(o=>function(fresh){if(fresh)BB9=null;return o.apply(this,arguments);}));
 window.PTA=window.PTA||{};PTA.bb={get:()=>BB9,set:v=>{BB9=v;},fence:bbFence9,price:bbPrice9,left:bbLeft9,now:bbNow9,decorate:bbDecorate9,V9B,DAYS:BB9_DAYS,RATE:BB9_RATE};
 

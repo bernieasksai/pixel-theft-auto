@@ -11,11 +11,11 @@ const bagSpare9=x=>x.k==='gun'&&WEAPONS[x.wi];
 const bagStolen9=x=>!bagLegal9(x)&&!bagSpare9(x);
 hookWrap('wasted','v9q.wasted',(o=>function(){if(state!=='play')return o.apply(this,arguments);const inv=player.inv.slice(),keep=inv.filter(x=>!bagStolen9(x));
   player.inv=inv.filter(bagStolen9);const r=o.apply(this,arguments);
-  if(state!=='play'){player.inv=keep.concat(player.inv);if(keep.length)msg('YOUR BAG IS SAFE ('+keep.length+' ITEM'+(keep.length>1?'S':'')+')','#9cf',3);try{saveGame();}catch(e){}}else player.inv=inv;return r;}));
+  if(state!=='play'){player.inv=keep.concat(player.inv);if(keep.length)msg('YOUR BAG IS SAFE ('+keep.length+' ITEM'+(keep.length>1?'S':'')+')','#9cf',3);}else player.inv=inv;return r;}));
 hookWrap('busted','v9q.busted',(o=>function(){if(state!=='play')return o.apply(this,arguments);const inv=player.inv.slice(),tier=(typeof gwTier==='function'?gwTier():0);
   const keep=inv.filter(x=>bagLegal9(x)||bagSpare9(x)&&(WEAPONS[x.wi].melee||tier>=3)),gone=inv.filter(x=>bagSpare9(x)&&!keep.includes(x));
   player.inv=inv.filter(bagStolen9);const r=o.apply(this,arguments);
-  if(state!=='play'){player.inv=keep.concat(player.inv);if(gone.length)msg('SPARE WEAPONS CONFISCATED ('+gone.length+')','#f88',3.5);try{saveGame();}catch(e){}}else player.inv=inv;return r;}));
+  if(state!=='play'){player.inv=keep.concat(player.inv);if(gone.length)msg('SPARE WEAPONS CONFISCATED ('+gone.length+')','#f88',3.5);}else player.inv=inv;return r;}));
 window.PTA=window.PTA||{};PTA.p0b={bagLegal:bagLegal9,bagSpare:bagSpare9,bagStolen:bagStolen9};
 // ---- the old phone BAG app is gone; anything that still asks for it opens the INVENTORY instead
 openPhone=hookify('openPhone',openPhone);

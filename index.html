@@ -2844,8 +2844,8 @@ function phoneView(){const a=phone.app,v={title:(APPS.find(x=>x.id===a)||{}).nam
     v.foot.push('Kills '+career.kills+'  Cops '+career.cops+'  Cars '+career.cars,'Robberies '+career.robs+'  Muggings '+career.mugs+'  Jobs '+career.missions,'Unlocks: LV2 uzi, armor, nitro','LV3 shotgun, ram  LV4 heavy armor','LV5 rifle');}
   else if(a==='contacts'){const c=CONTACTS[phone.sel];if(c)v.lines.push(c.bio);for(const c of CONTACTS)v.items.push({label:c.name,right:'',sub:c.role,act:()=>{phone.app='missions';phone.sel=CONTACTS.indexOf(c);}});}
   else if(a==='display')displayView(v);
-  else if(a==='system'){video.settings(v);v.items.push({label:'Save game',act:()=>{saveGame();msg('GAME SAVED','#8f8',1.5);}},{label:muted?'Sound: OFF':'Sound: ON',act:()=>{muted=!muted;}},
-    {label:'Delete save + new game',act:()=>{try{localStorage.removeItem(SAVE_KEY);}catch(e){}startGame(true);}},{label:'Pixels: '+(HIRES?'HI-RES':'RETRO'),act:()=>{HIRES=!HIRES;try{localStorage.setItem('pta_lores',HIRES?'0':'1');}catch(e){}resize();}},{label:'Display & text size  \u203a',right:'',act:()=>{phone.app='display';phone.sel=0;}},...touchSysItems(),{label:'Close phone',act:()=>{phone.open=false;}});v.foot.push('Autosaves every 30s and after big events.');}
+  else if(a==='system'){video.settings(v);v.items.push({label:'Save game',act:()=>{if(saveGame())msg('GAME SAVED','#8f8',1.5);else msg('SAVE FAILED - CHECK STORAGE','#f88',4);}},{label:muted?'Sound: OFF':'Sound: ON',act:()=>{muted=!muted;}},
+    {label:'New game',act:()=>startGame(true)},{label:'Pixels: '+(HIRES?'HI-RES':'RETRO'),act:()=>{HIRES=!HIRES;try{localStorage.setItem('pta_lores',HIRES?'0':'1');}catch(e){}resize();}},{label:'Display & text size  \u203a',right:'',act:()=>{phone.app='display';phone.sel=0;}},...touchSysItems(),{label:'Close phone',act:()=>{phone.open=false;}});v.foot.push('Autosaves every 30s and after big events.');}
   return v;}
 phoneView=hookify('phoneView',phoneView);
 function phoneKey(code){const up=code==='ArrowUp'||code==='KeyW',dn=code==='ArrowDown'||code==='KeyS',lf=code==='ArrowLeft'||code==='KeyA',rt=code==='ArrowRight'||code==='KeyD',ok=code==='Enter'||code==='KeyE'||code==='Space',back=code==='Escape'||code==='Backspace';
@@ -2858,20 +2858,19 @@ function phoneKey(code){const up=code==='ArrowUp'||code==='KeyW',dn=code==='Arro
 phoneKey=hookify('phoneKey',phoneKey);
 function openPhone(app){phone.open=true;phone.app=app||'home';phone.sel=0;sfx('phone');}
 
-// ---------- save ----------
-// (saveGame lives in a later module; the old copy here was never used)
-// (loadGame lives in a later module; the old copy here was never used)
-function hasSave(){try{return!!localStorage.getItem(SAVE_KEY);}catch(e){return false;}}
+// The title only needs to know whether Continue is available. Loading and
+// validating the profile happens once, when the player chooses to start.
+function hasSave(){try{return localStorage.getItem(SAVE_KEY)!==null;}catch(e){return false;}}
 
 // ---------- death / respawn / flow ----------
 function wasted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='WASTED';
   if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   if(player.active&&!interior){const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0,outfit:JSON.parse(JSON.stringify(player.outfit))});peds.push(c);killPed(c,false);}
   const lost=player.money;player.money=0;if(player.inv.length){msg('YOU DROPPED YOUR STOLEN GOODS','#f88',4);player.inv=[];}player.pick=null;if(lost>0)msg('YOU LOST $'+lost+' FROM YOUR WALLET','#f66',4);career.deaths++;
-  player.active=false;menu=null;phone.open=false;if(mission)failMission('YOU DIED');sfx('hurt');saveGame();}
+  player.active=false;menu=null;phone.open=false;if(mission)failMission('YOU DIED');sfx('hurt');}
 function busted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='BUSTED';if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;const inv0=player.inv.length;msg('BUSTED: WEAPONS'+(inv0?' + STOLEN GOODS':'')+' CONFISCATED'+(fine>0?'  FINE -$'+fine:''),'#f88',3.5);
-  career.busts++;if(inv0)player.inv=[];player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');saveGame();}
+  career.busts++;if(inv0)player.inv=[];player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');}
 // respawn point: outside the door of the hospital nearest to where the player died / was busted (all deaths, drowning included).
 // The spot must be dry land you can stand on (not water, sea or a building); otherwise the nearest such tile around the hospital, then the old nearby-sidewalk pick.
 function respawnSafeTile(x,y){const tx=Math.floor(x/T),ty=Math.floor(y/T);if(tx<1||ty<1||tx>=N-1||ty>=N-1)return false;const t=map[ty*N+tx];
@@ -2892,7 +2891,7 @@ function startGame(fresh){titleScreen.clear();initAudio();cars=[];peds=[];bullet
   bank=0;xp=0;skillPts=0;banklog=[];for(const k in stats)stats[k]=0;for(const k in career)career[k]=0;for(const s of hookSpots){s.ped=null;s.cool=0;s.first=true;}for(const o of pois)o.empty=0;
   const tx=5*P-1,ty=4*P+6;Object.assign(player,{x:(tx+.5)*T,y:(ty+.5)*T,a:-PI/2,inCar:null,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],money:150,armor:0,active:true,shootT:0,hurtT:0,swingT:0,
     shirt:'#e2c22a',pants:'#3a2a1a',hat:null});
-  initV3();let loaded=false;if(fresh){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}else loaded=loadGame();
+  initV3();const loaded=!fresh&&loadGame(SV.text);
   player.hp=hpMax();player.stam=stamMax();
   focus.x=player.x;focus.y=player.y;cam.x=player.x;cam.y=player.y;S=baseS();state='play';saveT=30;
   const c=makeCar('sport',(5*P+1.5)*T,(ty+.5)*T,-PI/2);c.color='#d02020';c.roof=shade('#d02020',1.15);c.dark=shade('#d02020',.7);cars.push(c);
@@ -2922,12 +2921,12 @@ function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.p
   if(isSimPaused())return;
   if(state==='title'){titleT+=dt;focus.x=((titleT*70+500)%(WORLD-1000))+500;focus.y=(5*P+1)*T+16;updateWorld(dt);updateCams(dt);updateCamera(dt);return;}
   if(menu)return;
-  if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}return;}
+  if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}svTick(dt);return;}
   if(state==='play')updatePlayer(dt);
   if(state==='dead'){deadT-=dt;if(deadT<=0)respawn();}
   const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
   updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
-  if(state==='play'){saveT-=dt;if(saveT<=0){saveT=30;saveGame();}}}
+  svTick(dt);}
 update=hookify('update',update);
 
 
@@ -4376,7 +4375,7 @@ focus.x=500;for(let i=0;i<40;i++)spawnPed(0,600);for(let i=0;i<14;i++)spawnTraff
 window.__game={gfx:video,get state(){return state;},player,get cars(){return cars;},get peds(){return peds;},startGame,get fps(){return fps;},get stars(){return stars;},addHeat:v=>addHeat(v),
   get pois(){return pois;},get atms(){return atms;},get interior(){return interior;},get menu(){return menu;},get phone(){return phone;},get mission(){return mission;},get offers(){return offers;},
   get bank(){return bank;},get xp(){return xp;},get stats(){return stats;},get buffs(){return buffs;},get prompts(){return prompts;},get hookSpots(){return hookSpots;},press:c=>onPress(c),
-  dbg:{explode:c=>explode(c),damageCar,killPed,busted,wasted,get heat(){return heat;},gainXP,addMoney,openPhone,phoneKey,menuKey,startMission,saveGame,loadGame,refreshMenu,
+  dbg:{explode:c=>explode(c),damageCar,killPed,busted:()=>busted(),wasted:()=>wasted(),get heat(){return heat;},gainXP,addMoney,openPhone,phoneKey,menuKey,startMission,saveGame:()=>saveGame(),loadGame:()=>loadGame(),refreshMenu,
     tp:(x,y)=>{const t=player.inCar||player;t.x=x;t.y=y;if(player.inCar){t.vx=0;t.vy=0;}focus.x=x;focus.y=y;cam.x=x;cam.y=y;},
     enterPOI:o=>{interior=buildRoom(o);interior.ret={x:o.spot.x,y:o.spot.y};player.x=interior.door.x;player.y=interior.door.y-22;},
     exitPOI:()=>{if(interior){if(interior.rob)finishRobbery(interior,true);player.x=interior.ret.x;player.y=interior.ret.y;interior=null;}},
@@ -4755,7 +4754,7 @@ function buildRoom3(o){const t=o.type;const r={poi:o,type:t,w:340,h:230,props:[]
     P_(r.w-40,30,26,64,'wardrobe','#5a3a1a');P_(r.w-110,14,50,22,'stash','#6a5a3a');P_(150,14,20,30,'fridge3','#e8e8e8');
     P_(40,r.h-32,80,16,'sofa',big?'#202020':'#7a5a3a');P_(56,108,48,8,'stand','#3a3a3a');P_(60,104,40,6,'tvon','#111',false);
     if(big){P_(200,140,70,34,'dtable','#222');P_(r.w-30,r.h-40,16,16,'plant','#3a7');P_(170,r.h-40,16,16,'plant','#3a7');r.deco.push({kind:'skyline',x:200,w:180});}
-    spot(44,90,'Sleep (save, heal, lie low)',()=>startFade('ZZZ...',()=>{player.hp=hpCap();heat=0;stars=0;lastSeen=99;saveGame();msg('GAME SAVED. WANTED LEVEL CLEARED','#8f8',2.5);},1.2));
+    spot(44,90,'Sleep (save, heal, lie low)',()=>startFade('ZZZ...',()=>{player.hp=hpCap();heat=0;stars=0;lastSeen=99;const ok=saveGame();msg((ok?'GAME SAVED':'SAVE FAILED')+'. WANTED LEVEL CLEARED',ok?'#8f8':'#f88',2.5);},1.2));
     spot(r.w-50,62,'Change outfit (wardrobe)',()=>openClothing(o,true));
     spot(r.w-85,48,'Open your stash',()=>openStash(o));
     let fT=0;spot(160,56,'Eat from the fridge (+30 HP)',()=>{if(gtime<fT){msg('NOTHING LEFT. TRY LATER','#aaa',1.2);return;}fT=gtime+60;heal(30);msg('+30 HEALTH','#8f8',1.2);});
@@ -5184,17 +5183,48 @@ function updateV3(dt){for(const x of player.inv)if(x.hotT>0)x.hotT-=dt;for(const
   if(interior){if(interior.type==='house'&&state==='play')updateHouse(interior,dt);}else if(state==='play')updatePick(dt);}
 function initV3(){player.outfit=DEFAULT_OUTFIT();player.inv=[];player.pick=null;stash={cash:0,items:[],ammo:WEAPONS.map(()=>0)};garages={};tools={lockpick:false,bag:false};wardrobe=new Set();addOutfitToWardrobe();
   for(const o of pois){if(o.type==='apt')o.owned=!!o.starter;if(o.type==='house'){o.unlockT=0;o.empty=0;o.visits=0;}if(o.type==='pawn')o.stock=null;}}
-function saveGame(){try{const o=player.outfit;localStorage.setItem(SAVE_KEY,JSON.stringify({v:3,money:player.money,bank,xp,skillPts,stats,career,ammo:player.ammo.map(a=>a===Infinity?-1:a),owned:player.owned||[],armor:Math.round(player.armor),
-  outfit:{shirt:o.top.c,pants:o.pants.c,hat:o.hat?o.hat.c:null},outfit3:o,banklog,wardrobe:[...wardrobe],inv:player.inv,stash:{cash:stash.cash,items:stash.items,ammo:stash.ammo.map(a=>a===Infinity?-1:a)},
-  garages,tools,apts:pois.filter(q=>q.type==='apt'&&q.owned).map(q=>q.name)}));}catch(e){}}
+// The outer loader parses and validates the slot once. Each legacy consumer gets
+// the same flat snapshot, even when browser storage is read-only.
+function saveGame(){return svWrite();}
 saveGame=hookify('saveGame',saveGame);
-function loadGame(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(!s)return false;player.money=s.money|0;bank=s.bank|0;xp=s.xp|0;skillPts=s.skillPts|0;Object.assign(stats,s.stats||{});Object.assign(career,s.career||{});
-  if(s.ammo&&s.ammo.length===7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);player.owned=s.owned||[];player.armor=s.armor||0;banklog=s.banklog||[];
-  if(s.outfit3&&s.outfit3.top)player.outfit=s.outfit3;else if(s.outfit){const o=DEFAULT_OUTFIT();if(s.outfit.shirt)o.top.c=s.outfit.shirt;if(s.outfit.pants)o.pants.c=s.outfit.pants;if(s.outfit.hat)o.hat={t:'cap',c:s.outfit.hat};player.outfit=o;}
-  wardrobe=new Set(s.wardrobe||[]);addOutfitToWardrobe();player.inv=Array.isArray(s.inv)?s.inv:[];
-  if(s.stash)stash={cash:s.stash.cash|0,items:s.stash.items||[],ammo:Array.from({length:Math.max(WEAPONS.length,(s.stash.ammo||[]).length)},(_,i)=>{const a=(s.stash.ammo||[])[i];return a==null?0:a<0?Infinity:a;})};
-  garages=s.garages||{};tools=Object.assign({lockpick:false,bag:false},s.tools||{});if(s.apts)for(const o of pois)if(o.type==='apt'&&s.apts.includes(o.name))o.owned=true;
-  return true;}catch(e){return false;}}
+function loadGame(s){
+  player.money=s.money;
+  bank=s.bank??0;
+  xp=s.xp??0;
+  skillPts=s.skillPts??0;
+  Object.assign(stats,s.stats||{});
+  Object.assign(career,s.career||{});
+  if(s.ammo)player.ammo=s.ammo.map(a=>a<0?Infinity:a);
+  player.owned=s.owned||[];
+  // Older saves omitted ownership for the starter pistol and pistol pickups.
+  // Infer it only when ammunition proves the player still had the weapon.
+  if(player.ammo[3]>0)player.owned[3]=true;
+  player.armor=s.armor||0;
+  banklog=s.banklog||[];
+  if(s.outfit3)player.outfit=s.outfit3;
+  else if(s.outfit){
+    const o=DEFAULT_OUTFIT();
+    if(s.outfit.shirt)o.top.c=s.outfit.shirt;
+    if(s.outfit.pants)o.pants.c=s.outfit.pants;
+    if(s.outfit.hat)o.hat={t:'cap',c:s.outfit.hat};
+    player.outfit=o;
+  }
+  wardrobe=new Set(s.wardrobe||[]);
+  addOutfitToWardrobe();
+  player.inv=s.inv||[];
+  if(s.stash){
+    const ammo=s.stash.ammo||[];
+    stash={
+      cash:s.stash.cash??0,items:s.stash.items||[],
+      ammo:Array.from({length:Math.max(WEAPONS.length,ammo.length)},
+        (_,i)=>ammo[i]<0?Infinity:(ammo[i]??0))
+    };
+  }
+  garages=s.garages||{};
+  tools=Object.assign({lockpick:false,bag:false},s.tools||{});
+  if(s.apts)for(const o of pois)if(o.type==='apt'&&s.apts.includes(o.name))o.owned=true;
+  return true;
+}
 loadGame=hookify('loadGame',loadGame);
 player.outfit=DEFAULT_OUTFIT();player.inv=[];addOutfitToWardrobe();
 Object.defineProperties(window.__game.dbg,Object.getOwnPropertyDescriptors({get inv(){return player.inv;},get stash(){return stash;},get garages(){return garages;},get tools(){return tools;},get wardrobe(){return wardrobe;},
@@ -8348,7 +8378,7 @@ function v5Room(o){const t=o.type,k=SHOP5[t],col=POI_DEF[t].col;const r={poi:o,t
     r.deco.push({kind:'neon',x:120,c:col,text:'SUDS'});}
   else if(k==='hotel'){r.w=360;r.h=230;r.floor=['#e8d8c8','#dccab8'];r.wall='#c86a9a';P_(120,36,120,16,'counter','#e0c080');r.npcs.push(npc(180,24,'clerk',{shirt:'#802050'}));P_(30,120,60,20,'sofa','#40a0a0');P_(270,120,60,20,'sofa','#40a0a0');
     P_(20,60,16,16,'plant','#3a7');P_(324,60,16,16,'plant','#3a7');
-    r.spots.push({x:180,y:72,r:28,key:'E',label:'Rent a room ($90): sleep, full health, save',act:buy(90,()=>startFade('ZZZ...',()=>{player.hp=Math.max(player.hp,hpMax());buffs.regen=Math.max(buffs.regen,30);saveGame();msg('WELL RESTED  (GAME SAVED)','#8f8',2.4);},1.4))});
+    r.spots.push({x:180,y:72,r:28,key:'E',label:'Rent a room ($90): sleep, full health, save',act:buy(90,()=>startFade('ZZZ...',()=>{player.hp=Math.max(player.hp,hpMax());buffs.regen=Math.max(buffs.regen,30);const ok=saveGame();msg(ok?'WELL RESTED  (GAME SAVED)':'WELL RESTED  (SAVE FAILED)',ok?'#8f8':'#f88',2.4);},1.4))});
     r.deco.push({kind:'neon',x:110,c:col,text:o.name.replace('THE ','')},{kind:'clock',x:260});}
   else if(k==='club'){r.w=380;r.h=250;r.floor=['#1a0a2a','#24103a'];r.wall='#300850';P_(150,70,90,70,'stage','#6020a0');P_(30,50,20,150,'bar','#4a2040');r.npcs.push(npc(14,120,'bartender',{shirt:'#111',a:0}));
     r.bouncer=npc(222,236,'bouncer',{shirt:'#111',hp:90,a:-PI/2});r.npcs.push(r.bouncer);
@@ -9495,7 +9525,11 @@ function tokFinale(){addMoney(50000);player.armor=100;player.hp=hpMax();gwAdd(25
 // ---------------------------------------------------------------- perks
 hpMax=hookify('hpMax',hpMax);
 hookWrap('hpMax','v6t.hpMax',(o=>function(){const R=career&&career.tok;let b=0;if(R&&R.ms){if(R.ms[15])b+=15;if(R.ms[56])b+=25;}return o()+b;}));
-hookWrap('respawn','v6t.respawn',(o=>function(){const r=o.apply(this,arguments);const R=TKR();if(R.ms[56])player.armor=100;else if(R.ms[25])player.armor=Math.max(player.armor||0,50);return r;}));
+function respawnArmor(){
+  const perks=TKR().ms;
+  return perks[56]?100:perks[25]?Math.max(player.armor||0,50):player.armor;
+}
+hookWrap('respawn','v6t.respawn',(o=>function(){const r=o.apply(this,arguments);player.armor=respawnArmor();return r;}));
 function tokHome(){try{return nearestPOI('home',player.x,player.y);}catch(e){return null;}}
 function tokStashPos(){const h=tokHome();if(!h)return null;if(TK8.stash&&TK8.stash.h===h)return TK8.stash;const s=h.spot;let b=null,bd=1e9;
   for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const tx=Math.floor(s.x/T)+dx,ty=Math.floor(s.y/T)+dy,t=tileAt(tx,ty);if(t!==SIDE&&t!==GRASS&&t!==LOT&&t!==ALLEY)continue;
@@ -9768,7 +9802,7 @@ function dnPhaseAt(m){const h=dnHourF(m);return h>=5&&h<7?'dawn':h>=7&&h<18.5?'d
 function dnDarkAt(m){const h=dnHourF(m);return h<4.6?1:h<7?1-dnSmooth(4.6,7,h):h<18?0:h<21?dnSmooth(18,21,h):1;}
 function dnWarmAt(m){const h=dnHourF(m),b=(c,w)=>Math.max(0,1-Math.abs(h-c)/w);return Math.min(1,Math.max(b(6.1,1.35),b(19.3,1.6)));}
 function dnIsDawn(m){return dnHourF(m)<12;}
-function dnDate(){const m=Math.floor(DN.min)%1440;return{h:Math.floor(m/60),m:m%60,getHours(){return this.h;},getMinutes(){return this.m;}};}
+function dnDate(min=DN.min,day=DN.day){const m=Math.floor(min)%1440;return{day,h:Math.floor(m/60),m:m%60,getHours(){return this.h;},getMinutes(){return this.m;}};}
 function dnClockStr(m){const t=Math.floor(m==null?DN.min:m)%1440;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');}
 // crowd curves by hour (0..24): busy evening, sparse 2-4 AM, rising toward dawn; South Beach keeps nightlife
 const DN_PED_CURVE=[.5,.35,.18,.16,.18,.3,.55,.85,1,1,1,1,1,1,1,1,1,1,1,1,.95,.85,.75,.62,.5];
@@ -9792,12 +9826,16 @@ function dnWaitUntil(h,why){
   if(fade||state!=='play')return false;
   const tgt=h*60;phone.open=false;
   startFade(h<12?'WAITING UNTIL MORNING...':'WAITING UNTIL NIGHT...',()=>{let m=DN.min;if(m>=tgt)DN.day++;DN.min=tgt;dnRefresh();
-    player.hp=Math.max(player.hp,Math.min(hpMax?hpMax():100,player.hp+40));if(why==='home'){try{saveGame();}catch(e){}}
-    msg('DAY '+DN.day+'  '+dnClockStr()+(why==='home'?'  -  GAME SAVED':''),'#ffd23a',2.4);},.7);
+    player.hp=Math.max(player.hp,Math.min(hpMax?hpMax():100,player.hp+40));const home=why==='home',ok=!home||saveGame();
+    msg('DAY '+DN.day+'  '+dnClockStr()+(home?(ok?'  -  GAME SAVED':'  -  SAVE FAILED'):''),ok?'#ffd23a':'#f88',2.4);},.7);
   return true;}
 // ---- saves carry the clock
-hookWrap('saveGame','v6d.saveGame',(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.tod=Math.round(DN.min*10)/10;s.tday=DN.day;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}));
-hookWrap('loadGame','v6d.loadGame',(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.tod!=null){DN.min=clamp(+s.tod||0,0,1439.9);DN.day=s.tday|0||1;}}catch(e){}}dnRefresh();return r;}));
+hookWrap('loadGame','v6d.loadGame',(o=>function(s){
+  const loaded=o.call(this,s);
+  if(loaded&&s.tod!=null){DN.min=clamp(+s.tod||0,0,1439.9);DN.day=s.tday|0||1;}
+  dnRefresh();
+  return loaded;
+}));
 hookWrap('startGame','v6d.startGame',(o=>function(fresh){DN.min=DN_START_MIN;DN.day=1;DN.flashes=[];dnRefresh();return o(fresh);}));
 // ---- safehouse: wait spots next to the bed
 buildRoom3=hookify('buildRoom3',buildRoom3);
@@ -10734,8 +10772,18 @@ function wxAudio(dt){if(typeof AC==='undefined'||!AC)return;try{
   const v=(muted||(typeof isSimPaused==='function'&&isSimPaused()))?0:(.07*WX.rain+.07*WX.rain*WX.rain)*(interior?.35:1)*(player.inCar?.7:1);WX.au.gn.gain.setTargetAtTime(v,AC.currentTime,.4);
   if(player.inCar&&!player.inCar.boat&&WX.rain>.15){WX.wiperT-=dt;if(WX.wiperT<=0){WX.wiperT=WX.rain>.6?.8:1.4;sTone(560,380,.09,.03,'triangle');}}else WX.wiperT=0;}catch(e){}}
 // ---------------------------------------------------------------- saves / new game
-hookWrap('saveGame','v7w.saveGame',(o=>function(){o();try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.wx={st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}));
-hookWrap('loadGame','v7w.loadGame',(o=>function(){const r=o();if(r){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');const w=s&&s.wx;if(w&&WX_ST[w.st]){WX.st=w.st;WX.left=+w.left||60;WX.cloud=clamp(+w.cloud||0,0,1);WX.rain=clamp(+w.rain||0,0,1);WX.wet=clamp(+w.wet||0,0,1);WX.pud=clamp(+w.pud||0,0,1);WX.held=false;WX.light=WX_ST[w.st].l*clamp((WX.rain-.55)/.3,0,1);}}catch(e){}}return r;}));
+hookWrap('loadGame','v7w.loadGame',(o=>function(s){
+  const loaded=o.call(this,s),w=s.wx;
+  if(loaded&&w&&WX_ST[w.st]){
+    WX.st=w.st;WX.left=Number.isFinite(w.left)?w.left:60;
+    if(Number.isFinite(w.seed))WX.seed=w.seed>>>0;
+    if(Number.isFinite(w.nextBolt))WX.nextBolt=w.nextBolt;
+    WX.cloud=clamp(+w.cloud||0,0,1);WX.rain=clamp(+w.rain||0,0,1);
+    WX.wet=clamp(+w.wet||0,0,1);WX.pud=clamp(+w.pud||0,0,1);
+    WX.held=false;WX.light=Number.isFinite(w.light)?clamp(w.light,0,1):WX_ST[w.st].l*clamp((WX.rain-.55)/.3,0,1);
+  }
+  return loaded;
+}));
 hookWrap('startGame','v7w.startGame',(o=>function(){WX.st='clear';WX.left=wxRR(50,140);WX.cloud=WX.rain=WX.light=WX.wet=WX.pud=WX.flash=WX.mask=0;WX.flashT=9;WX.thunder=[];WX.held=false;return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- phone: CLOCK readout + Rain effects setting
 function wxSetFx(v){WX.fx=clamp(v|0,0,3);try{localStorage.setItem('pta_rainfx',String(WX.fx));}catch(e){}}
@@ -11132,7 +11180,6 @@ hookWrap('shopItems','v9m.shopItems',(o=>function(q){const it=o.apply(this,argum
 hookWrap('phoneView','v9m.phoneView',(o=>function(){const v=o();if(phone.app==='clock'&&v&&v.items){const i=v.items.findIndex(it=>it.label==='Rain effects');
   v.items.splice(i<0?v.items.length:i+1,0,{label:'Gore',sub:['No blood at all','Cartoon blood (default)','Big splats + spray'][V9.gore],right:GORE_NAMES[V9.gore].toUpperCase(),adj:d=>goreSet(V9.gore+d),act:()=>goreSet(V9.gore+1)});}return v;}));
 window.PTA=window.PTA||{};PTA.melee={V9,swing:swSwing9,goreSet,WI:{katana:WI_KATANA,machete:WI_MACHETE,saw:WI_SAW}};
-hookWrap('loadGame','v9m.loadGame.1',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.ammo&&s.ammo.length>7)player.ammo=s.ammo.map(a=>a<0?Infinity:a);}catch(e){}while(player.ammo.length<WEAPONS.length)player.ammo.push(0);return r;}));
 
 // v9 finish: integer fuel, bust/wasted rules, 10-slot ammo always, limb drops (Gore=Full, sword kills)
 V9.limbs=[];
@@ -11146,7 +11193,7 @@ function pad9(){const a=player.ammo;if(!a)return;while(a.length<WEAPONS.length)a
 // Busted: game confiscates ammo weapons (guns) but keeps melee (bat/knife). Swords = melee -> kept. Chainsaw = fuel-fed -> confiscated (fuel too).
 hookWrap('busted','v9m.busted',(o=>function(){if(state!=='play')return o.apply(this,arguments);const k=player.ammo.slice();const r=o.apply(this,arguments);
   if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=WEAPONS[i].melee?k[i]||0:0;}pad9();
-  if(player.ammo[WI_SAW]<=0&&player.owned)player.owned[WI_SAW]=false;V9.saw.rev=false;try{saveGame();}catch(e){}return r;}));
+  if(player.ammo[WI_SAW]<=0&&player.owned)player.owned[WI_SAW]=false;V9.saw.rev=false;return r;}));
 // Wasted: game keeps all weapons; just make sure slots survive.
 hookWrap('wasted','v9m.wasted',(o=>function(){const k=player.ammo.slice();const r=o.apply(this,arguments);if(player.ammo.length<WEAPONS.length){for(let i=player.ammo.length;i<WEAPONS.length;i++)player.ammo[i]=k[i]||0;}pad9();V9.saw.rev=false;return r;}));
 hookWrap('respawn','v9m.respawn',(o=>function(){const r=o.apply(this,arguments);pad9();return r;}));
@@ -11299,11 +11346,11 @@ const bagSpare9=x=>x.k==='gun'&&WEAPONS[x.wi];
 const bagStolen9=x=>!bagLegal9(x)&&!bagSpare9(x);
 hookWrap('wasted','v9q.wasted',(o=>function(){if(state!=='play')return o.apply(this,arguments);const inv=player.inv.slice(),keep=inv.filter(x=>!bagStolen9(x));
   player.inv=inv.filter(bagStolen9);const r=o.apply(this,arguments);
-  if(state!=='play'){player.inv=keep.concat(player.inv);if(keep.length)msg('YOUR BAG IS SAFE ('+keep.length+' ITEM'+(keep.length>1?'S':'')+')','#9cf',3);try{saveGame();}catch(e){}}else player.inv=inv;return r;}));
+  if(state!=='play'){player.inv=keep.concat(player.inv);if(keep.length)msg('YOUR BAG IS SAFE ('+keep.length+' ITEM'+(keep.length>1?'S':'')+')','#9cf',3);}else player.inv=inv;return r;}));
 hookWrap('busted','v9q.busted',(o=>function(){if(state!=='play')return o.apply(this,arguments);const inv=player.inv.slice(),tier=(typeof gwTier==='function'?gwTier():0);
   const keep=inv.filter(x=>bagLegal9(x)||bagSpare9(x)&&(WEAPONS[x.wi].melee||tier>=3)),gone=inv.filter(x=>bagSpare9(x)&&!keep.includes(x));
   player.inv=inv.filter(bagStolen9);const r=o.apply(this,arguments);
-  if(state!=='play'){player.inv=keep.concat(player.inv);if(gone.length)msg('SPARE WEAPONS CONFISCATED ('+gone.length+')','#f88',3.5);try{saveGame();}catch(e){}}else player.inv=inv;return r;}));
+  if(state!=='play'){player.inv=keep.concat(player.inv);if(gone.length)msg('SPARE WEAPONS CONFISCATED ('+gone.length+')','#f88',3.5);}else player.inv=inv;return r;}));
 window.PTA=window.PTA||{};PTA.p0b={bagLegal:bagLegal9,bagSpare:bagSpare9,bagStolen:bagStolen9};
 // ---- the old phone BAG app is gone; anything that still asks for it opens the INVENTORY instead
 openPhone=hookify('openPhone',openPhone);
@@ -11337,7 +11384,7 @@ const V9B={stats:{fenced:0,bought:0,sold:0}};
 hookWrap('wasted','v9b.wasted',(o=>function(){if(state!=='play')return o.apply(this,arguments);
   const stolen=player.inv.filter(x=>bagStolen9(x)),at=interior&&interior.ret?{x:interior.ret.x,y:interior.ret.y}:player.inCar?{x:player.inCar.x,y:player.inCar.y}:{x:player.x,y:player.y};
   const r=o.apply(this,arguments);
-  if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{if(bbFence9(gone,at.x,at.y))saveGame();}catch(e){if(!V9.err)V9.err='bb:'+e;}}
+  if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{bbFence9(gone,at.x,at.y);}catch(e){if(!V9.err)V9.err='bb:'+e;}}
   return r;}));
 // time runs out -> the shop sells it
 hookWrap('update','v9b.buyback',(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
@@ -11364,10 +11411,11 @@ hookWrap('drawMiniFish6','v9b.drawMiniFish6',(o=>function(M,u,mx0,my0,mw,mh){o.a
     x=clamp(x,mx0+7*u,mx0+mw-7*u);y=clamp(y,my0+7*u,my0+mh-7*u);const k=.5+.5*Math.sin(rtNow()*5);ctx.strokeStyle='rgba(255,210,58,'+(.55+.45*k)+')';ctx.lineWidth=2*u;ctx.beginPath();ctx.arc(x,y,(edge?5:7+2*k)*u,0,TAU);ctx.stroke();
     ctx.fillStyle='#ffd23a';ctx.font='bold '+Math.round(9*u)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('$',x,y+.5*u);}catch(e){}}));
 // save / load
-hookWrap('saveGame','v9b.saveGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.bb9=BB9&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null;localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;}));
-hookWrap('loadGame','v9b.loadGame',(o=>function(){const r=o.apply(this,arguments);BB9=null;if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'),b=s&&s.bb9;if(b&&Array.isArray(b.items)&&b.items.length){
+hookWrap('loadGame','v9b.loadGame',(o=>function(s){const r=o.call(this,s);BB9=null;
+  const b=s.bb9;
+  if(r&&b&&Array.isArray(b.items)&&b.items.length){
     let shop=null,bd=1e18;for(const q of pois){if(q.type!=='pawn')continue;const d=Math.hypot(q.spot.x-b.sx,q.spot.y-b.sy)+(q.name===b.shop?0:1e6);if(d<bd){bd=d;shop=q;}}
-    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}}catch(e){}return r;}));
+    if(shop)BB9={shop,items:b.items.filter(e=>e&&e.x&&Number.isFinite(e.until)).map(e=>({x:e.x,until:e.until}))};if(BB9&&!BB9.items.length)BB9=null;}return r;}));
 hookWrap('startGame','v9b.startGame',(o=>function(fresh){if(fresh)BB9=null;return o.apply(this,arguments);}));
 window.PTA=window.PTA||{};PTA.bb={get:()=>BB9,set:v=>{BB9=v;},fence:bbFence9,price:bbPrice9,left:bbLeft9,now:bbNow9,decorate:bbDecorate9,V9B,DAYS:BB9_DAYS,RATE:BB9_RATE};
 
@@ -11386,10 +11434,25 @@ function imp9Active(h){if(!h||!h.imp)return false;if(h.ref==='bb9')return !!(typ
 function imp9Pinned(h){return !!(h&&h.imp&&(!h.read||imp9Active(h)));}
 function imp9Mark(h,read){if(!h||!h.imp||h.read===read)return;h.read=read;if(read)V9I.stats.read++;imp9Store();}
 // keep the saved copy of the important messages (and their read state) up to date without a full save
-function imp9Pack(){const N=noteInit(),now=rtNow();return N.hist.filter(h=>h.imp).slice(0,20).map(h=>({text0:h.text0,text:h.text,cat:h.cat,n:h.n,read:!!h.read,ref:h.ref||null,ago:Math.max(0,now-h.t0),date:+h.date}));}
-function imp9Store(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.msg9=imp9Pack();localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}}
+function imp9Pack(){
+  const N=noteInit(),now=rtNow();
+  return N.hist.filter(h=>h.imp).slice(0,20).map(h=>({
+    text0:h.text0,text:h.text,cat:h.cat,n:h.n,read:!!h.read,ref:h.ref||null,
+    ago:Math.max(0,now-h.t0),day:h.date.day,minute:h.date.getHours()*60+h.date.getMinutes()
+  }));
+}
+function imp9Date(m){
+  if(Number.isInteger(m.minute)&&m.minute>=0&&m.minute<1440)return dnDate(m.minute,m.day);
+  // Older releases saved epoch milliseconds, or null if the clock had no numeric value.
+  if(Number.isFinite(m.date)){
+    const date=new Date(m.date);
+    if(Number.isFinite(date.getTime()))return dnDate(date.getHours()*60+date.getMinutes());
+  }
+  return dnDate();
+}
+function imp9Store(){return svWrite(true);}
 function imp9Restore(list){const N=noteInit(),now=rtNow();N.hist=N.hist.filter(h=>!h.imp);if(!Array.isArray(list))return;
-  for(const m of list){if(!m||typeof m.text0!=='string')continue;const it={id:++N.seq,key:m.text0,text0:m.text0,text:m.text||m.text0,cat:NCAT[m.cat]?m.cat:'info',pri:2,n:m.n||1,sum:null,t0:now-(+m.ago||0),date:new Date(+m.date||Date.now()),imp:true,read:!!m.read,ref:m.ref||null,done:true};N.hist.push(it);}
+  for(const m of list){if(!m||typeof m.text0!=='string')continue;const it={id:++N.seq,key:m.text0,text0:m.text0,text:m.text||m.text0,cat:NCAT[m.cat]?m.cat:'info',pri:2,n:m.n||1,sum:null,t0:now-(+m.ago||0),date:imp9Date(m),imp:true,read:!!m.read,ref:m.ref||null,done:true};N.hist.push(it);}
   N.hist.sort((a,b)=>b.t0-a.t0);if(N.hist.length>50)N.hist.length=50;}
 notify=hookify('notify',notify);
 hookWrap('notify','v9i.notify',(o=>function(text,cat,pri,opt){opt=opt||{};const imp=!!opt.imp||IMP9_RE.test(String(text).toUpperCase());if(imp&&(pri==null||pri<2))pri=2;
@@ -11419,8 +11482,12 @@ hookWrap('drawTouch','v9i.drawTouch',(o=>function(){const r=o.apply(this,argumen
 openHub=hookify('openHub',openHub);
 hookWrap('openHub','v9i.openHub',(o=>function(){if(noteImpUnread()>0){openPhone('msgs');return;}return o.apply(this,arguments);}));
 // save / load / new game
-hookWrap('saveGame','v9i.saveGame',(o=>function(){const r=o.apply(this,arguments);imp9Store();return r;}));
-hookWrap('loadGame','v9i.loadGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');imp9Restore(r&&s?s.msg9:null);}catch(e){}V9I.view=null;return r;}));
+hookWrap('loadGame','v9i.loadGame',(o=>function(s){
+  const loaded=o.call(this,s);
+  imp9Restore(loaded?s.msg9:null);
+  V9I.view=null;
+  return loaded;
+}));
 hookWrap('startGame','v9i.startGame',(o=>function(fresh){if(fresh){try{const N=noteInit();N.hist=N.hist.filter(h=>!h.imp);}catch(e){}}return o.apply(this,arguments);}));
 window.PTA=window.PTA||{};PTA.imp={RE:IMP9_RE,unread:noteImpUnread,pinned:imp9Pinned,active:imp9Active,order:imp9Order,mark:imp9Mark,pack:imp9Pack,restore:imp9Restore,V9I};
 
@@ -11434,8 +11501,14 @@ hookWrap('sfx','v9r.fxScope9',fxScope9);resize=hookify('resize',resize);
 hookWrap('resize','v9r.fxScope9',fxScope9);
 if(typeof tokChime==='function')tokChime=hookify('tokChime',tokChime);
 if(typeof tokChime==='function')hookWrap('tokChime','v9r.fxScope9',fxScope9);
-hookWrap('saveGame','v9r.saveGame',(o=>function(){const r=o.apply(this,arguments);try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s){s.rng={s:_simS>>>0,seed:_simSeed>>>0};localStorage.setItem(SAVE_KEY,JSON.stringify(s));}}catch(e){}return r;}));
-hookWrap('loadGame','v9r.loadGame',(o=>function(){const r=o.apply(this,arguments);if(r)try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&s.rng&&Number.isFinite(s.rng.s)){_simS=s.rng.s>>>0;if(Number.isFinite(s.rng.seed))_simSeed=s.rng.seed>>>0;}}catch(e){}return r;}));
+hookWrap('loadGame','v9r.loadGame',(o=>function(s){
+  const loaded=o.call(this,s);
+  if(loaded&&s.rng&&Number.isFinite(s.rng.s)){
+    _simS=s.rng.s>>>0;
+    if(Number.isFinite(s.rng.seed))_simSeed=s.rng.seed>>>0;
+  }
+  return loaded;
+}));
 window.PTA=window.PTA||{};
 PTA.rng={state:()=>_simS>>>0,seed:n=>{_simS=_simSeed=(n>>>0);_simN=0;return _simS;},set:s=>{_simS=s>>>0;},calls:()=>_simN,startSeed:()=>_simSeed,fxDepth:()=>_rngFx};
 // a new game restarts the gameplay sequence from this session's seed (random per page load, or ?seed=N), so one seed = one game
@@ -11579,11 +11652,12 @@ window.__game.cp=CP;Object.assign(window.__game.al,{nearFree:alNearFree,eta:alEt
 //  array, so all 12 weapons and any later ones fit.  Older saves (v3 and the pre-v3 flat keys) are
 //  migrated on load without dropping fields.
 // ======================================================================
-const SV={v:4,stats:{saves:0,loads:0,migrated:0,err:0}};
+const SV={v:4,starting:false,blocked:true,loaded:false,text:null,lastRaw:null,stats:{saves:0,loads:0,migrated:0,err:0}};
 const svWid=i=>(WEAPONS[i]&&WEAPONS[i].name||('w'+i)).toLowerCase().replace(/[^a-z0-9]+/g,'_');
 const svAmmo=a=>a===Infinity?-1:(+a||0);
-function svSettingsSnap(){const o={};try{for(const k of['pta_nightbright','pta_touch','pta_display','pta_gore','pta_rainfx','pta_ticker','pta_lores','pta_kb']){const v=localStorage.getItem(k);if(v!=null)o[k]=v;}}catch(e){}return o;}
-function svSettingsApply(o){if(!o||typeof o!=='object')return;try{for(const k in o)if(k.indexOf('pta_')===0&&typeof o[k]==='string')localStorage.setItem(k,o[k]);}catch(e){}}
+const SV_PREFS=['pta_nightbright','pta_touch','pta_display','pta_gore','pta_rainfx','pta_ticker','pta_lores','pta_kb'];
+function svSettingsSnap(){const o={};try{for(const k of SV_PREFS){const v=localStorage.getItem(k);if(v!=null)o[k]=v;}}catch(e){}return o;}
+function svSettingsApply(o){if(!o||typeof o!=='object')return;try{for(const k of SV_PREFS)if(typeof o[k]==='string'&&localStorage.getItem(k)!==o[k])localStorage.setItem(k,o[k]);}catch(e){}}
 function svWeapList(){const L=[];for(let i=0;i<WEAPONS.length;i++)L.push({id:svWid(i),i,ammo:svAmmo(player.ammo[i]),owned:!!(player.owned&&player.owned[i])});return L;}
 function svWeapApply(list,ammoKey,ownedKey,into){const ammo=into[ammoKey]||[],owned=into[ownedKey]||[];
   const byI=[],byId={};if(Array.isArray(list))for(const w of list){if(!w)continue;if(Number.isFinite(w.i))byI[w.i]=w;if(w.id)byId[w.id]=w;}
@@ -11592,14 +11666,14 @@ function svWeapApply(list,ammoKey,ownedKey,into){const ammo=into[ammoKey]||[],ow
     if(w){A[i]=svAmmo(w.ammo);O[i]=!!w.owned;}else{A[i]=i<ammo.length?svAmmo(ammo[i]===undefined?0:ammo[i]):(i===0?-1:0);O[i]=!!owned[i];}}
   into[ammoKey]=A;into[ownedKey]=O;}
 function svStashList(st){if(!st)return{cash:0,items:[],ammo:[]};const ammo=st.ammo||[];
-  if(Array.isArray(st.ammo)&&st.ammo[0]&&typeof st.ammo[0]==='object')return{cash:st.cash|0,items:st.items||[],ammo:st.ammo};
-  return{cash:st.cash|0,items:st.items||[],ammo:ammo.map((a,i)=>({id:svWid(i),i,ammo:svAmmo(a===Infinity?-1:a)}))};}
+  if(Array.isArray(st.ammo)&&st.ammo[0]&&typeof st.ammo[0]==='object')return{cash:st.cash??0,items:st.items||[],ammo:st.ammo};
+  return{cash:st.cash??0,items:st.items||[],ammo:ammo.map((a,i)=>({id:svWid(i),i,ammo:svAmmo(a===Infinity?-1:a)}))};}
 function svStashApply(st){if(!st)return st;if(Array.isArray(st.ammo)&&st.ammo[0]&&typeof st.ammo[0]==='object'){const A=[];for(let i=0;i<WEAPONS.length;i++)A[i]=0;
     for(const w of st.ammo){const i=Number.isFinite(w.i)?w.i:WEAPONS.findIndex((_,k)=>svWid(k)===w.id);if(i>=0)A[i]=svAmmo(w.ammo);}st=Object.assign({},st,{ammo:A});}
   return st;}
 function svPack(){const o=player.outfit;
-  const profile={money:player.money|0,bank:bank|0,xp:xp|0,skillPts:skillPts|0,stats:stats,career:career,
-    weapons:svWeapList(),wp:player.wp|0,armor:Math.round(player.armor||0),
+  const profile={money:player.money,bank,xp,skillPts,stats,career,
+    weapons:svWeapList(),wp:player.wp|0,armor:Math.round((state==='dead'?respawnArmor():player.armor)||0),
     outfit:{shirt:o&&o.top?o.top.c:null,pants:o&&o.pants?o.pants.c:null,hat:o&&o.hat?o.hat.c:null},outfit3:o,
     banklog:banklog,wardrobe:typeof wardrobe!=='undefined'&&wardrobe?[...wardrobe]:[],inv:player.inv||[],
     stash:svStashList(typeof stash!=='undefined'?stash:null),
@@ -11608,32 +11682,138 @@ function svPack(){const o=player.outfit;
     msgs:typeof imp9Pack==='function'?imp9Pack():null,settings:svSettingsSnap()};
   const world={tod:typeof DN!=='undefined'?Math.round(DN.min*10)/10:null,tday:typeof DN!=='undefined'?DN.day:1,
     seed:typeof _simSeed!=='undefined'?(_simSeed>>>0):null,rng:typeof _simS!=='undefined'?{s:_simS>>>0,seed:_simSeed>>>0}:null,
-    wx:typeof WX!=='undefined'?{st:WX.st,left:Math.round(WX.left),cloud:+WX.cloud.toFixed(3),rain:+WX.rain.toFixed(3),wet:+WX.wet.toFixed(3),pud:+WX.pud.toFixed(3)}:null,
+    wx:typeof WX!=='undefined'?{st:WX.st,left:WX.left,seed:WX.seed,nextBolt:WX.nextBolt,
+      cloud:WX.cloud,rain:WX.rain,light:WX.light,wet:WX.wet,pud:WX.pud}:null,
     bb9:typeof BB9!=='undefined'&&BB9&&BB9.items&&BB9.items.length?{shop:BB9.shop.name,sx:BB9.shop.spot.x,sy:BB9.shop.spot.y,items:BB9.items.map(e=>({x:e.x,until:e.until}))}:null,
-    wanted:{heat:+heat||0,stars:stars|0,lastSeen:+lastSeen||0},
+    // Continue starts alive, even if the player closed the page during the death screen.
+    wanted:state==='dead'?{heat:0,stars:0,lastSeen:99}:{heat:+heat||0,stars:stars|0,lastSeen:+lastSeen||0},
     impounds:typeof W4!=='undefined'&&W4.stats?{n:W4.stats.impound|0}:null};
   return{v:SV.v,profile,world};}
-// flatten v4 (or pass through v3 / unknown) so the existing load wrappers still see the keys they know
-function svToFlat(s){if(!s||typeof s!=='object')return s;
-  if((s.v|0)<4||!s.profile){const f=Object.assign({},s);if(f.ammo&&f.ammo.length<WEAPONS.length){while(f.ammo.length<WEAPONS.length)f.ammo.push(0);}
-    if(f.stash)f.stash=svStashApply(f.stash);SV.stats.migrated++;return f;}
-  const p=s.profile||{},w=s.world||{},f={v:3,money:p.money,bank:p.bank,xp:p.xp,skillPts:p.skillPts,stats:p.stats,career:p.career,
-    ammo:[],owned:[],armor:p.armor,outfit:p.outfit,outfit3:p.outfit3,banklog:p.banklog,wardrobe:p.wardrobe,inv:p.inv,
-    stash:svStashApply(p.stash&&p.stash.ammo&&p.stash.ammo[0]&&typeof p.stash.ammo[0]==='object'?p.stash:{cash:p.stash&&p.stash.cash,items:p.stash&&p.stash.items,ammo:(p.stash&&p.stash.ammo)||[]}),
-    garages:p.garages,tools:p.tools,apts:p.apts,tod:w.tod,tday:w.tday,wx:w.wx,bb9:w.bb9,rng:w.rng,msg9:p.msgs,
-    wp:p.wp,_wanted:w.wanted,_impounds:w.impounds,_settings:p.settings};
-  svWeapApply(p.weapons, 'ammo','owned',f);
-  if(f.stash&&Array.isArray(f.stash.ammo)&&f.stash.ammo[0]&&typeof f.stash.ammo[0]==='object')f.stash=svStashApply(f.stash);
-  SV.stats.migrated++;return f;}
+// Normalize in memory. Never stage a flat v3 copy in the player's real slot.
+function svToFlat(s){
+  if(!svValid(s))return null;
+  if(s.v!==SV.v){
+    const flat={...s};
+    if(Array.isArray(s.ammo)){
+      flat.ammo=s.ammo.slice();
+      while(flat.ammo.length<WEAPONS.length)flat.ammo.push(0);
+    }
+    if(s.stash)flat.stash=svStashApply(s.stash);
+    SV.stats.migrated++;
+    return flat;
+  }
+  const p=s.profile,w=s.world;
+  const flat={
+    v:3,money:p.money,bank:p.bank,xp:p.xp,skillPts:p.skillPts,stats:p.stats,career:p.career,
+    armor:p.armor,outfit:p.outfit,outfit3:p.outfit3,banklog:p.banklog,wardrobe:p.wardrobe,
+    inv:p.inv,stash:svStashApply(p.stash),garages:p.garages,tools:p.tools,apts:p.apts,
+    tod:w.tod,tday:w.tday,wx:w.wx,bb9:w.bb9,rng:w.rng,
+    // Old builds wrote a newer read/clear action to msg9 on a v4 record.
+    msg9:Array.isArray(s.msg9)?s.msg9:p.msgs,
+    wp:p.wp,_wanted:w.wanted,_impounds:w.impounds,_settings:p.settings
+  };
+  svWeapApply(p.weapons,'ammo','owned',flat);
+  return flat;
+}
 function svApplyExtra(flat){if(!flat)return;
   if(Number.isFinite(flat.wp)&&flat.wp>=0&&flat.wp<WEAPONS.length)player.wp=flat.wp;
   if(flat._wanted){if(Number.isFinite(flat._wanted.heat))heat=flat._wanted.heat;if(Number.isFinite(flat._wanted.stars))stars=flat._wanted.stars;if(Number.isFinite(flat._wanted.lastSeen))lastSeen=flat._wanted.lastSeen;}
   if(flat._settings)svSettingsApply(flat._settings);
   if(flat._impounds&&typeof W4!=='undefined'&&W4.stats&&Number.isFinite(flat._impounds.n))W4.stats.impound=flat._impounds.n;}
-function svWrite(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(svPack()));SV.stats.saves++;}catch(e){SV.stats.err++;}}
-hookWrap('saveGame','v9sv.saveGame',(o=>function(){const r=o.apply(this,arguments);svWrite();return r;}));
-hookWrap('loadGame','v9sv.loadGame',(o=>function(){let flat=null;try{const raw=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');SV.lastRaw=raw;flat=svToFlat(raw);if(flat)localStorage.setItem(SAVE_KEY,JSON.stringify(flat));}catch(e){SV.stats.err++;}
-  const r=o.apply(this,arguments);if(r){try{svApplyExtra(flat);svWrite();}catch(e){SV.stats.err++;}SV.stats.loads++;}return r;}));
+
+// Reject incomplete profiles before any subsystem starts assigning default values.
+// Old flat saves are intentionally less strict than the versioned profile format.
+function svValid(s){
+  const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+  const list=x=>x===undefined||Array.isArray(x);
+  const number=x=>x===undefined||Number.isFinite(x);
+  const weapon=w=>obj(w)&&Number.isFinite(w.ammo)&&(
+    w.i==null?typeof w.id==='string':Number.isInteger(w.i)&&w.i>=0&&w.i<WEAPONS.length);
+  const ammo=a=>a===null||Number.isFinite(a);
+  if(!obj(s)||(s.v!==undefined&&(!Number.isInteger(s.v)||s.v<1||s.v>SV.v)))return false;
+  const p=s.v===SV.v?s.profile:s;
+  if(!obj(p)||!Number.isFinite(p.money)||!number(p.bank)||!number(p.xp))return false;
+  if(s.v===SV.v){
+    if(!obj(s.world)||!Number.isFinite(p.bank)||!Number.isFinite(p.xp)||
+       !obj(p.stats)||!obj(p.career)||!obj(p.stash)||!Array.isArray(p.inv)||
+       !Array.isArray(p.weapons)||!p.weapons.length)return false;
+    if(!p.weapons.every(weapon))return false;
+  }
+  if(!list(p.ammo)||!list(p.owned)||!list(p.apts)||!list(p.banklog)||!list(p.wardrobe)||
+     !list(p.inv)||(p.inv&&!p.inv.every(obj))||!number(p.armor)||!number(p.skillPts))return false;
+  if(p.ammo&&!p.ammo.every(ammo))return false;
+  if(p.stash){
+    const st=p.stash;
+    if(!obj(st)||!number(st.cash)||!list(st.ammo)||!list(st.items)||(st.items&&!st.items.every(obj)))return false;
+    if(st.ammo&&!st.ammo.every(obj(st.ammo[0])?weapon:ammo))return false;
+  }
+  if(p.outfit3&&(!obj(p.outfit3.top)||!obj(p.outfit3.pants)))return false;
+  return true;
+}
+
+// No separate writes for time, weather, gear, messages or randomness. A failed
+// serialization or setItem leaves the previously committed slot untouched.
+function svCanSave(){
+  return !SV.starting&&!SV.blocked&&!MP.act&&NET.role!=='client'&&!NET.headless&&
+    !(MPS.role==='host'&&MPS.nohost);
+}
+function svWrite(messagesOnly=false){
+  if(!svCanSave()||(messagesOnly&&!SV.loaded))return false;
+  try{
+    // A second tab may have advanced this profile since Continue.
+    if(localStorage.getItem(SAVE_KEY)!==SV.text){
+      SV.blocked=true;
+      msg('SAVE CHANGED IN ANOTHER TAB - RELOAD TO CONTINUE','#f88',6);
+      return false;
+    }
+    const record=messagesOnly?JSON.parse(SV.text):svPack();
+    if(messagesOnly){
+      if(record.v===SV.v){record.profile.msgs=imp9Pack();delete record.msg9;}
+      else record.msg9=imp9Pack();
+    }
+    if(!svValid(record))throw new Error('Incomplete profile');
+    const text=JSON.stringify(record);
+    localStorage.setItem(SAVE_KEY,text);
+    SV.text=text;
+    SV.loaded=true;
+    if(!messagesOnly){SV.stats.saves++;saveT=30;}
+    return true;
+  }catch(e){
+    SV.stats.err++;
+    return false;
+  }
+}
+function svTick(dt){
+  if(state!=='play'||!svCanSave())return;
+  saveT-=dt;
+  if(saveT<=0){
+    saveT=30;
+    if(!saveGame())msg('AUTOSAVE FAILED - CHECK STORAGE','#f88',4);
+  }
+}
+
+hookWrap('loadGame','v9sv.loadGame',o=>function(text){
+  SV.lastRaw=null;
+  SV.loaded=false;
+  SV.blocked=true;
+  try{
+    SV.text=text===undefined?localStorage.getItem(SAVE_KEY):text;
+    if(SV.text===null){SV.blocked=false;return false;}
+    const raw=JSON.parse(SV.text);
+    const flat=svToFlat(raw);
+    if(!flat)throw new Error('Unsupported or incomplete profile');
+    if(!o.call(this,flat))throw new Error('Could not load profile');
+    svApplyExtra(flat);
+    SV.lastRaw=raw;
+    SV.loaded=true;
+    SV.blocked=false;
+    SV.stats.loads++;
+    return true;
+  }catch(e){
+    SV.stats.err++;
+    return false;
+  }
+});
 window.PTA=window.PTA||{};PTA.save={v:SV.v,pack:svPack,migrate:svToFlat};
 
 // ======================================================================
@@ -13349,7 +13529,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='3b19806a';
+const BUILD_ID='e6b45423';
 const GAME_VERSION='0.3.1-gl';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
@@ -13447,6 +13627,46 @@ hookWrap('update','v9hb.update',(o=>function(dt){const r=o.apply(this,arguments)
 // a successful (re)join clears the lost screen state
 hookWrap('update','v9hb.welcome',(o=>function(dt){if(HB.lost&&NETC.welcomed&&MPS.state==='connected'){HB.lost=false;try{if(MPS.ui&&MPS.ui.screen==='losthb')mpsHide();}catch(e){}}return o.apply(this,arguments);}));
 PTA.hb={cfg:()=>({timeout:HB.timeout,down:HB.down}),drops:()=>HB.drops,lost:()=>HB.lost};
+
+// This guard runs before any startup hook, including the one that disconnects
+// guests. Cancellation must leave the active game and the current slot alone.
+hookWrap('startGame','save.session',o=>function(fresh){
+  let text,readable=true;
+  try{text=localStorage.getItem(SAVE_KEY);}catch(e){readable=false;}
+  if(fresh&&!artTour&&!video.testing&&(state!=='title'||text!=null)&&
+     !window.confirm('Start a new game? Your current progress will be replaced when the new game saves.'))return false;
+
+  // Enter, a direct start and the title button use the same seed and reset
+  // path for an empty slot. An inaccessible slot only allows unsaved play.
+  SV.starting=true;
+  SV.blocked=!readable;
+  SV.text=text;
+  SV.lastRaw=null;
+  SV.loaded=false;
+  // No slot is removed up front. Even a startup failure after state becomes
+  // "play" must not let a later autosave write a half-initialized profile.
+  let result;
+  try{result=o.call(this,!!fresh||text==null);}
+  catch(e){SV.blocked=true;throw e;}
+  finally{SV.starting=false;}
+  if(SV.blocked)msg('SAVE UNAVAILABLE - SAVING DISABLED. RELOAD TO TRY AGAIN.','#f88',8);
+  else if(SV.loaded&&SV.lastRaw.v!==SV.v&&svCanSave()&&!saveGame())
+    msg('SAVE UPGRADE FAILED - OLD SAVE KEPT','#f88',5);
+  return result;
+});
+
+// Register once outside every penalty, inventory restoration and buyback hook.
+// Remote actors have their own death path and never checkpoint the host slot.
+function svAfterPenalty(o){
+  return function(){
+    const playing=state==='play';
+    const result=o.apply(this,arguments);
+    if(playing&&state==='dead'&&svCanSave()&&!saveGame())msg('SAVE FAILED - CHECK STORAGE','#f88',4);
+    return result;
+  };
+}
+hookWrap('wasted','save.wasted',svAfterPenalty);
+hookWrap('busted','save.busted',svAfterPenalty);
 
 // URL shortcuts for reviewing the actual game scenes, with their ordinary interactions.
 if(!video.testing&&state==='title'&&artTour==='headlights'){

@@ -3,10 +3,10 @@ function wasted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='WASTE
   if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   if(player.active&&!interior){const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0,outfit:JSON.parse(JSON.stringify(player.outfit))});peds.push(c);killPed(c,false);}
   const lost=player.money;player.money=0;if(player.inv.length){msg('YOU DROPPED YOUR STOLEN GOODS','#f88',4);player.inv=[];}player.pick=null;if(lost>0)msg('YOU LOST $'+lost+' FROM YOUR WALLET','#f66',4);career.deaths++;
-  player.active=false;menu=null;phone.open=false;if(mission)failMission('YOU DIED');sfx('hurt');saveGame();}
+  player.active=false;menu=null;phone.open=false;if(mission)failMission('YOU DIED');sfx('hurt');}
 function busted(){if(state!=='play')return;state='dead';deadT=3.5;deadMsg='BUSTED';if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;const inv0=player.inv.length;msg('BUSTED: WEAPONS'+(inv0?' + STOLEN GOODS':'')+' CONFISCATED'+(fine>0?'  FINE -$'+fine:''),'#f88',3.5);
-  career.busts++;if(inv0)player.inv=[];player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');saveGame();}
+  career.busts++;if(inv0)player.inv=[];player.pick=null;player.active=false;menu=null;phone.open=false;if(mission)failMission('BUSTED');}
 // respawn point: outside the door of the hospital nearest to where the player died / was busted (all deaths, drowning included).
 // The spot must be dry land you can stand on (not water, sea or a building); otherwise the nearest such tile around the hospital, then the old nearby-sidewalk pick.
 function respawnSafeTile(x,y){const tx=Math.floor(x/T),ty=Math.floor(y/T);if(tx<1||ty<1||tx>=N-1||ty>=N-1)return false;const t=map[ty*N+tx];
@@ -27,7 +27,7 @@ function startGame(fresh){titleScreen.clear();initAudio();cars=[];peds=[];bullet
   bank=0;xp=0;skillPts=0;banklog=[];for(const k in stats)stats[k]=0;for(const k in career)career[k]=0;for(const s of hookSpots){s.ped=null;s.cool=0;s.first=true;}for(const o of pois)o.empty=0;
   const tx=5*P-1,ty=4*P+6;Object.assign(player,{x:(tx+.5)*T,y:(ty+.5)*T,a:-PI/2,inCar:null,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],money:150,armor:0,active:true,shootT:0,hurtT:0,swingT:0,
     shirt:'#e2c22a',pants:'#3a2a1a',hat:null});
-  initV3();let loaded=false;if(fresh){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}else loaded=loadGame();
+  initV3();const loaded=!fresh&&loadGame(SV.text);
   player.hp=hpMax();player.stam=stamMax();
   focus.x=player.x;focus.y=player.y;cam.x=player.x;cam.y=player.y;S=baseS();state='play';saveT=30;
   const c=makeCar('sport',(5*P+1.5)*T,(ty+.5)*T,-PI/2);c.color='#d02020';c.roof=shade('#d02020',1.15);c.dark=shade('#d02020',.7);cars.push(c);
@@ -57,10 +57,10 @@ function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.p
   if(isSimPaused())return;
   if(state==='title'){titleT+=dt;focus.x=((titleT*70+500)%(WORLD-1000))+500;focus.y=(5*P+1)*T+16;updateWorld(dt);updateCams(dt);updateCamera(dt);return;}
   if(menu)return;
-  if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}return;}
+  if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}svTick(dt);return;}
   if(state==='play')updatePlayer(dt);
   if(state==='dead'){deadT-=dt;if(deadT<=0)respawn();}
   const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
   updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
-  if(state==='play'){saveT-=dt;if(saveT<=0){saveT=30;saveGame();}}}
+  svTick(dt);}
 update=hookify('update',update);

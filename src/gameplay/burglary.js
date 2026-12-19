@@ -48,7 +48,7 @@ function buildRoom3(o){const t=o.type;const r={poi:o,type:t,w:340,h:230,props:[]
     P_(r.w-40,30,26,64,'wardrobe','#5a3a1a');P_(r.w-110,14,50,22,'stash','#6a5a3a');P_(150,14,20,30,'fridge3','#e8e8e8');
     P_(40,r.h-32,80,16,'sofa',big?'#202020':'#7a5a3a');P_(56,108,48,8,'stand','#3a3a3a');P_(60,104,40,6,'tvon','#111',false);
     if(big){P_(200,140,70,34,'dtable','#222');P_(r.w-30,r.h-40,16,16,'plant','#3a7');P_(170,r.h-40,16,16,'plant','#3a7');r.deco.push({kind:'skyline',x:200,w:180});}
-    spot(44,90,'Sleep (save, heal, lie low)',()=>startFade('ZZZ...',()=>{player.hp=hpCap();heat=0;stars=0;lastSeen=99;saveGame();msg('GAME SAVED. WANTED LEVEL CLEARED','#8f8',2.5);},1.2));
+    spot(44,90,'Sleep (save, heal, lie low)',()=>startFade('ZZZ...',()=>{player.hp=hpCap();heat=0;stars=0;lastSeen=99;const ok=saveGame();msg((ok?'GAME SAVED':'SAVE FAILED')+'. WANTED LEVEL CLEARED',ok?'#8f8':'#f88',2.5);},1.2));
     spot(r.w-50,62,'Change outfit (wardrobe)',()=>openClothing(o,true));
     spot(r.w-85,48,'Open your stash',()=>openStash(o));
     let fT=0;spot(160,56,'Eat from the fridge (+30 HP)',()=>{if(gtime<fT){msg('NOTHING LEFT. TRY LATER','#aaa',1.2);return;}fT=gtime+60;heal(30);msg('+30 HEALTH','#8f8',1.2);});
