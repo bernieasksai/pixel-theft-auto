@@ -21,7 +21,7 @@ function buildRoom3(o){const t=o.type;const r={poi:o,type:t,w:340,h:230,props:[]
     P_(232,118,54,32,'dtable','#6a4a2a');P_(40,206,72,16,'sofa','#5a4a6a');
     const cleaned=o.empty>gtime;const items=[];
     const loot=(k,x,y,px,py,pw,ph,kind)=>{const q=P_(px,py,pw,ph,kind||k,'#222',true);if(cleaned){q.gone=true;return;}const it={k,taken:false,q};items.push(it);
-      spot(x,y,()=>'Steal the '+LOOT[k].name+' ('+LOOT[k].w+' kg)',()=>{if(addLoot(k)){it.taken=true;q.gone=true;r.noise+=LOOT[k].noise;r.took++;}},()=>!it.taken);};
+      spot(x,y,()=>'Steal the '+LOOT[k].name+' ('+LOOT[k].w+' kg)',()=>{if(!it.taken&&addLoot(k)){it.taken=true;q.gone=true;r.noise+=LOOT[k].noise;r.took++;}},()=>!it.taken);};
     if(rnd()<.8)loot('tv',72,116,52,104,40,8);else P_(52,104,40,8,'stand','#4a3a2a');
     if(rnd()<.5)loot('console',112,124,98,110,14,8);
     if(rnd()<.4)loot('stereo',30,158,8,140,14,26);
@@ -31,7 +31,7 @@ function buildRoom3(o){const t=o.type;const r={poi:o,type:t,w:340,h:230,props:[]
     if(rnd()<.35)loot('painting',130,212,118,226,26,4,'painting');
     if(rnd()<.3)loot('camera',258,108,248,92,14,10,'shelfbox');
     if(rnd()<.2)loot('guitar',320,140,328,120,10,36,'guitar');
-    if(!cleaned&&rnd()<.6){let done=false;spot(250,44,'Search the kitchen drawers',()=>{done=true;r.noise+=6;const v=ri(20,180);addMoney(v);msg('FOUND $'+v+' IN A DRAWER','#7f7');},()=>!done);}
+    if(!cleaned&&rnd()<.6){let done=false;spot(250,44,'Search the kitchen drawers',()=>{if(done)return;done=true;r.noise+=6;const v=ri(20,180);addMoney(v);msg('FOUND $'+v+' IN A DRAWER','#7f7');},()=>!done);}
     if(!cleaned&&rnd()<.22){const q=P_(112,60,18,18,'safe','#555');let done=false;spot(122,90,'Crack the safe (5s)',()=>{r.task={t:0,dur:tools.lockpick?3.5:5,x:122,y:90,label:'CRACKING SAFE...',fn:()=>{done=true;q.open=true;r.noise+=10;
       if(R()<.3){const sg=R()<.5;player.ammo[sg?5:3]+=sg?10:24;msg(sg?'SHOTGUN IN THE SAFE!':'PISTOL IN THE SAFE!','#ff8');player.owned=player.owned||[];player.owned[sg?5:3]=true;}const v=ri(250,900);addMoney(v);msg('SAFE CRACKED  +$'+v,'#7f7',2);gainXP(15);}};},()=>!done&&!r.task);}
     r.items=items;
@@ -88,11 +88,61 @@ function updatePick(dt){const k=player.pick;if(!k)return;const o=k.o;if(player.i
   if(k.t>=k.dur){player.pick=null;o.unlockT=gtime+120;sfx('door');msg('CLICK. YOU\'RE IN','#8f8',1);enterInterior(o);}}
 function kickDoor(o){o.unlockT=gtime+120;sfx('crash');shakeA=Math.max(shakeA,4);if(R()<.4){addHeat(45);msg('*CRASH* THE NEIGHBORS HEARD THAT','#f66',2);}else msg('*CRASH*','#ff8',1);o.kicked=true;enterInterior(o);}
 // ---------------- apartment garage ----------------
-function storeCar(o){const c=player.inCar,prev=garages[o.id];exitCarAt(o);player.x=o.spot.x+o.n[0]*6;player.y=o.spot.y+o.n[1]*6;const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);
-  garages[o.id]={type:c.type,color:c.color,roof:c.roof,dark:c.dark,up:c.up,hp:c.hp,maxHp:c.maxHp,nos:c.nos};msg(CAR_TYPES[c.type].name+' STORED IN YOUR GARAGE','#8cf',2);sfx('door');saveT=1;
-  if(prev)takeCar(o,prev);}
-function takeCar(o,data){data=data||garages[o.id];if(!data)return;delete garages[o.id];const x=o.spot.x+o.n[0]*26,y=o.spot.y+o.n[1]*26,a=Math.atan2(o.n[1],o.n[0])+PI/2;
-  const c=makeCar(data.type,x,y,a);Object.assign(c,{color:data.color,roof:data.roof,dark:data.dark,up:Object.assign(c.up,data.up||{}),nos:data.nos||1,everPlayer:true,stolen:false});applyUpgrades(c);c.hp=Math.min(c.maxHp,data.hp||c.maxHp);c.keep=true;
-  cars=cars.filter(k=>k===player.inCar||Math.hypot(k.x-x,k.y-y)>26);cars.push(c);msg('YOUR '+CAR_TYPES[c.type].name+' IS OUT FRONT','#8cf',2);saveT=1;}
-function buyApt(o){const tot=player.money+bank;if(tot<o.price){msg('YOU NEED $'+o.price+' (WALLET + BANK)','#f88',2);sfx('hurt');return;}
+function canStoreCar(o,c){
+  if(!mpIsLocal(player)||!o.owned||o.type!=='apt'||!c||player.inCar!==c||mpSeatTaken(c))return false;
+  if(!carUsable(c)||c._gone||c.boat||c.tow||c.towed||c.missionCar||c===mission?.car||c.lvl||c._fly)return false;
+  return Math.hypot(c.x-o.spot.x,c.y-o.spot.y)<38&&Math.hypot(c.vx,c.vy)<80;
+}
+
+// Plan retrieval before touching the saved slot. During a swap only the
+// incoming car's footprint can be reused, never another player's vehicle.
+function garageVehicle(o,data,incoming){
+  const spec=CAR_TYPES[data.type];
+  if(!spec)return null;
+  const [nx,ny]=o.n,a=Math.atan2(ny,nx)+PI/2;
+  for(const offset of [0,48,-48,96,-96]){
+    const x=o.spot.x+nx*26-ny*offset,y=o.spot.y+ny*26+nx*offset;
+    if(!streetSpawnClear(x,y,a,spec,incoming))continue;
+    const c=makeCar(data.type,x,y,a);
+    Object.assign(c,{color:data.color,roof:data.roof,dark:data.dark,nos:data.nos??1,
+      flat:!!data.flat,everPlayer:true,stolen:false});
+    Object.assign(c.up,data.up);
+    applyUpgrades(c);
+    c.hp=Math.min(c.maxHp,data.hp??c.maxHp);
+    if(c.hp<=0)c.wreck=true; // Older builds could store a zero-health vehicle.
+    return c;
+  }
+  msg('GARAGE EXIT BLOCKED - TRY AGAIN','#fc8',2);
+  return null;
+}
+function storeCar(o,c=player.inCar,expected){
+  const prev=garages[o.id];
+  if(!canStoreCar(o,c)||(arguments.length>=3&&expected!==prev))return;
+  const out=prev&&garageVehicle(o,prev,c);
+  if(prev&&!out)return;
+  exitCarAt(o);
+  player.x=o.spot.x+o.n[0]*6;
+  player.y=o.spot.y+o.n[1]*6;
+  cars.splice(cars.indexOf(c),1);
+  garages[o.id]={type:c.type,color:c.color,roof:c.roof,dark:c.dark,up:{...c.up},hp:c.hp,
+    maxHp:c.maxHp,nos:c.nos,flat:!!c.flat};
+  if(out)cars.push(out);
+  msg(CAR_TYPES[c.type].name+' STORED IN YOUR GARAGE','#8cf',2);
+  sfx('door');
+  saveT=1;
+}
+function takeCar(o,data=garages[o.id]){
+  if(!mpIsLocal(player)||!o.owned||!data||data!==garages[o.id]||player.inCar||player.lvl)return;
+  const c=garageVehicle(o,data,null);
+  if(!c)return;
+  cars.push(c);
+  delete garages[o.id];
+  msg('YOUR '+CAR_TYPES[c.type].name+' IS OUT FRONT','#8cf',2);
+  saveT=1;
+}
+function buyApt(o){
+  // Apartments, garages and the bank belong to the host's saved profile.
+  if(!mpIsLocal(player)){msg('ONLY THE HOST CAN BUY PROPERTY','#fc8');return;}
+  if(o.type!=='apt'||o.owned||!(o.price>0))return;
+  const tot=player.money+bank;if(tot<o.price){msg('YOU NEED $'+o.price+' (WALLET + BANK)','#f88',2);sfx('hurt');return;}
   let need=o.price;const w=Math.min(player.money,need);player.money-=w;need-=w;bank-=need;o.owned=true;sfx('level');msg('YOU BOUGHT '+o.name+'!','#ffe080',3);gainXP(50);saveGame();}

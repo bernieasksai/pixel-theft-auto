@@ -112,12 +112,12 @@ function o_poiNear(x,y,h){for(const o of pois){if(o===h)continue;if(o.spot&&Math
 function tokGold(c){c.color='#d9a514';c.roof='#ffe27a';c.dark='#8a6200';c.tok8Gold=true;}
 function tokCarTick(){const R=TKR();
   if(R.ms[30]&&!cars.some(c=>c.tok8Car&&!c.wreck)){const h=tokHome();if(h&&Math.hypot(h.spot.x-focus.x,h.spot.y-focus.y)<1000&&typeof W4!=='undefined'){let b=null,bd=1e9;
-      for(const st of W4.stalls){if(st.kind!=='curb'||st.res)continue;const oc=st.car;if(oc&&(oc===player.inCar||!oc.rest||oc.everPlayer||nearAnyPlayer(st.x,st.y,40)))continue;
+      for(const st of W4.stalls){if(st.kind!=='curb'||st.res)continue;const oc=st.car;if(oc&&(hasPlayerDriver(oc)||!oc.rest||oc.everPlayer||nearAnyPlayer(st.x,st.y,40)))continue;
         const d=Math.hypot(st.x-h.spot.x,st.y-h.spot.y)+(oc?150:0);if(d<bd&&d<750&&(oc||!carNear(st.x,st.y,24))){bd=d;b=st;}}
       if(b){if(b.car){const oc=b.car,i=cars.indexOf(oc);if(i>=0)cars.splice(i,1);b.car=null;oc.curb=null;b.occ=false;}const c=makeCar('sport',b.x,b.y,b.a);tokGold(c);Object.assign(c.up,{eng:3,brk:2,arm:3,tire:2,bpt:1});applyUpgrades(c);c.hp=c.maxHp;c.keep=true;c.everPlayer=true;c.stolen=false;c.tok8Car=true;cars.push(c);TK8.stats.car++;}}}
   if(R.ms[40]&&!cars.some(c=>c.tok8Boat&&!c.wreck&&!c._gone)&&typeof M5!=='undefined'){const ms=M5.moor.filter(m=>m.zone==='marina'&&m.kind!=='police');
-    const m=ms.find(m=>plDist(m.x,m.y)<1500&&outOfSightAll(m.x,m.y,80)&&!(m.c&&m.c===player.inCar));
-    if(m){if(m.c&&cars.includes(m.c))m.c._gone=true;cars=cars.filter(c=>!c._gone||c===player.inCar);const c=makeBoat('speedboat',m.x,m.y,m.a);tokGold(c);c.everPlayer=true;c.keep=true;c.tok8Boat=true;c.moor=m;m.c=c;m.spawned=true;cars.push(c);TK8.stats.boat++;}}}
+    const m=ms.find(m=>plDist(m.x,m.y)<1500&&outOfSightAll(m.x,m.y,80)&&berthAvailable5(m));
+    if(m){const c=moorBoat5(m,'speedboat');tokGold(c);c.everPlayer=true;c.keep=true;c.tok8Boat=true;TK8.stats.boat++;}}}
 // ---------------------------------------------------------------- per-frame
 function tokTick(dt){const L=tokBuild(),R=TKR(),p=player;if(TK8.banner){TK8.banner.t-=dt;if(TK8.banner.t<=0)TK8.banner=null;}
   for(let i=TK8.fx.length-1;i>=0;i--){const f=TK8.fx[i];f.t+=dt;if(f.t>(f.k==='fireworks'?7:1))TK8.fx.splice(i,1);}

@@ -12,8 +12,16 @@ function refreshOffers(){offers=CONTACTS.map(c=>genOffer(c.type));}
 function startMission(o){if(mission){msg('FINISH YOUR CURRENT JOB FIRST','#f88');return;}phone.open=false;const m=Object.assign({},o,{stage:0,t:0,timer:0,target:null,obj:''});
   if(o.type==='delivery'){m.a=randSidewalk(player.x,player.y,350,800);m.target=m.a;m.obj='Pick up the package';}
   else if(o.type==='steal'){let slot=null;const sl=lotSlots.filter(s=>{const d=Math.hypot(s.x-player.x,s.y-player.y);return d>500&&d<1500;});
-    slot=sl.length?pick(sl):(()=>{const q=randSidewalk(player.x,player.y,600,1200);return{x:q.x,y:q.y,a:0};})();
-    cars=cars.filter(c=>c===player.inCar||Math.hypot(c.x-slot.x,c.y-slot.y)>30);
+    const spec=CAR_TYPES[o.car],first=Math.floor(R()*sl.length);
+    for(let i=0;i<sl.length;i++){
+      const s=sl[(first+i)%sl.length];
+      if(streetSpawnClear(s.x,s.y,s.a,spec)){slot=s;break;}
+    }
+    for(let i=0;!slot&&i<10;i++){
+      const q=randSidewalk(player.x,player.y,600,1200);
+      if(streetSpawnClear(q.x,q.y,0,spec))slot={x:q.x,y:q.y,a:0};
+    }
+    if(!slot){msg('NO FREE PARKING FOR THIS JOB - TRY AGAIN','#fc8');return;}
     const c=makeCar(o.car,slot.x,slot.y,slot.a);c.color=o.col;c.roof=shade(o.col,1.15);c.dark=shade(o.col,.7);c.missionCar=true;cars.push(c);m.car=c;m.obj='Steal the marked car';m.target=c;}
   else if(o.type==='hit'){const q=randSidewalk(player.x,player.y,700,1300);const t=makePed(q.x,q.y,false);Object.assign(t,{kind:'target',shirt:'#f0f0f0',pants:'#e0e0e0',hair:'#222',gun:true,hp:90,keep:true,cash:400,brave:true});
     peds.push(t);m.ped=t;m.thugs=[];for(let i=0;i<2;i++){const th=makePed(q.x+rr(-18,18),q.y+rr(-18,18),false);Object.assign(th,{kind:'thug',shirt:'#1a1a1a',pants:'#101010',hair:'#000',gun:true,hp:60,keep:true,cash:ri(30,80)});peds.push(th);m.thugs.push(th);}

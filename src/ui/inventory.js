@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------- inventory screen
 const INV8={open:false,tab:0,sel:0,scroll:0,rects:[],rowsCache:null,drag:null,from:null,flash:0};
 const TABS8=[['weapons','WEAPONS','GUNS'],['att','ATTACHMENTS','MODS'],['tools','TOOLS','TOOLS'],['cloth','CLOTHING','CLOTHES'],['fish','FISHING','FISHING'],['items','ITEMS / LOOT','LOOT']];
-function openInv8(tab){if(state!=='play'&&state!=='pause')return;if(menu)closeMenu();phone.open=false;attTidy8();INV8.open=true;INV8.from=state;if(tab!=null){INV8.tab=tab;INV8.sel=0;INV8.scroll=0;}V8.stats.opens++;sfx('phone');}
-function closeInv8(){INV8.open=false;sfx('phone');mouse.down=false;saveT=Math.min(saveT,2);}
+function openInv8(tab){if(state!=='play'&&state!=='pause')return;if(menu)closeMenu();phone.open=false;attTidy8();invInvalidate8();INV8.open=true;INV8.from=state;if(tab!=null){INV8.tab=tab;INV8.sel=0;INV8.scroll=0;}V8.stats.opens++;sfx('phone');}
+function closeInv8(){invInvalidate8();INV8.drag=null;INV8.open=false;sfx('phone');mouse.down=false;saveT=Math.min(saveT,2);}
 const wName8=i=>WEAPONS[i].name;
 function clothName8(k,t){const c=CLOTH_CATS.find(c=>c.k===k);const s=c&&c.styles.find(s=>s.t===t);return s?s.name:(t||'none');}
 function wardSlot8(k){const r=[];for(const w of wardrobe){const [kk,t,c]=w.split(':');if(kk===k&&t&&t!=='null')r.push({t,c});}return r;}
@@ -41,7 +41,7 @@ function rows8(){const p=player,tab=TABS8[INV8.tab][0],R_=[];
     R_.push({ic:['fish','lvl'],name:'Angler level '+L.lvl,sub:'Perk points: '+L.pp+'   (Phone > Fishing > Perks)',right:'',acts:[],info:'Gear stacks on top of your perks.'});}
   else{R_.push({ic:['cash'],name:'Cash $'+p.money+'   Bank $'+bank,sub:'Bag '+carryW().toFixed(1)+' / '+carryCap()+' kg',right:'',acts:[],info:'Wallet cash is lost when WASTED. Bank it at ATMs.'});
     const items=p.inv.filter(x=>x.k!=='fish'&&x.k!=='gun');
-    for(const x of items)R_.push({ic:['loot',x.name],name:x.name,sub:x.w+' kg   worth ~$'+x.val+(x.hotT>0?'   HOT (stolen - pawn pays less)':''),right:x.hotT>0?'HOT':'',rcol:'#f66',
+    for(const x of items)R_.push({item:x,ic:['loot',x.name],name:x.name,sub:x.w+' kg   worth ~$'+x.val+(x.hotT>0?'   HOT (stolen - pawn pays less)':''),right:x.hotT>0?'HOT':'',rcol:'#f66',
       acts:[{l:'GPS PAWN SHOP',fn:()=>gps8('pawn','Pawn Shop')},{l:'DROP',fn:()=>{const i=p.inv.indexOf(x);if(i>=0)p.inv.splice(i,1);msg('DROPPED '+x.name.toUpperCase(),'#ccc',1.2);}}],info:'Sell stolen goods at pawn shops. Stash them at your safehouse.'});
     if(!items.length)R_.push({ic:['loot','none'],name:'(no loot)',sub:'Steal from houses, cars and shops',dim:true,acts:[],info:''});}
   return R_;}
@@ -110,15 +110,15 @@ function drawInv8(){const s=sc8(),c=ctx,P=TOUCHUI?10*DPRS:14*s,x0=P,y0=P,w=W-2*P
   const ty=y0+hh+6*s,th=48*s,tw=(w-20*s)/TABS8.length,shortL=tw<150*s;
   TABS8.forEach((t,i)=>{const tx=x0+10*s+i*tw,on=i===INV8.tab;c.fillStyle=on?'rgba(255,210,58,.22)':'rgba(255,255,255,.06)';uiRRect(c,tx+2*s,ty,tw-4*s,th,8*s);c.fill();
     if(on){c.strokeStyle=acc;c.lineWidth=2.5*s;c.stroke();}c.textAlign='center';c.textBaseline='middle';c.font='bold '+Math.round(16*s)+'px '+FONT;const l=shortL?t[2]:t[1];fitText(l,tw-12*s);
-    c.fillStyle=on?acc:'#bbb';c.fillText(l,tx+tw/2,ty+th/2+1);INV8.rects.push({x:tx,y:ty,w:tw,h:th,fn:()=>{INV8.tab=i;INV8.sel=0;INV8.scroll=0;}});});
+    c.fillStyle=on?acc:'#bbb';c.fillText(l,tx+tw/2,ty+th/2+1);INV8.rects.push({x:tx,y:ty,w:tw,h:th,fn:()=>invTab8(i)});});
   // action panel at the bottom
-  const rows=rows8();INV8.rowsCache=rows;if(INV8.sel>=rows.length)INV8.sel=Math.max(0,rows.length-1);const cur=rows[INV8.sel];
+  const rows=rows8();INV8.rowsCache=rows;INV8.waitDraw=false;if(INV8.sel>=rows.length)INV8.sel=Math.max(0,rows.length-1);const cur=rows[INV8.sel];
   const bh=TOUCHUI?52*s:44*s,foot=TOUCHUI?0:22*s,ph=bh+62*s+foot,py=y0+h-ph-8*s;
   c.fillStyle='rgba(255,255,255,.05)';c.fillRect(x0+10*s,py,w-20*s,ph);c.fillStyle=acc;c.fillRect(x0+10*s,py,w-20*s,2*s);
   if(cur){c.textAlign='left';c.textBaseline='top';c.font='bold '+Math.round(17*s)+'px '+FONT;let nm=cur.name;fitText(nm,w-40*s);c.fillStyle='#fff';c.fillText(nm,x0+20*s,py+8*s);
     c.font=Math.round(14*s)+'px '+FONT;fitText(cur.info||cur.sub||'',w-40*s);c.fillStyle='#bcd';c.fillText(cur.info||cur.sub||'',x0+20*s,py+33*s);
     const acts=(cur.acts||[]).slice(0,4);let bx=x0+20*s;const bw=Math.min(240*s,(w-40*s-(acts.length-1)*10*s)/Math.max(1,acts.length));
-    acts.forEach((a,k)=>{btn8(bx,py+58*s,bw,bh,(TOUCHUI?'':(k+1)+'  ')+a.l,'#8cf',()=>{if(typeof isSimPaused==='function'&&isSimPaused())return;a.fn();INV8.flash=.25;},s,k===0);bx+=bw+10*s;});
+    acts.forEach((a,k)=>{btn8(bx,py+58*s,bw,bh,(TOUCHUI?'':(k+1)+'  ')+a.l,'#8cf',()=>invAct8(k),s,k===0);bx+=bw+10*s;});
     if(!acts.length){c.font=Math.round(13*s)+'px '+FONT;c.fillStyle='#888';c.textAlign='left';c.textBaseline='middle';c.fillText('Nothing to do with this one.',x0+20*s,py+58*s+bh/2);}}
   if(foot){c.textAlign='left';c.textBaseline='top';c.font=Math.round(12*s)+'px '+FONT;c.fillStyle='rgba(255,255,255,.55)';const ft=(coopKb()?'A/D tabs    W/S select    ':'\u2190/\u2192 tabs    \u2191/\u2193 select    ')+'ENTER / 1-4: actions    '+KL('bag')+' / ESC: close    mouse: click, wheel scrolls';fitText(ft,w-40*s);c.fillText(ft,x0+20*s,py+ph-18*s);}
   // list
@@ -131,24 +131,52 @@ function drawInv8(){const s=sc8(),c=ctx,P=TOUCHUI?10*DPRS:14*s,x0=P,y0=P,w=W-2*P
     const sb=rows.length>vis?60*s:0,tx=rx+22*s+isz,rw2=r.right?120*s:0;c.textAlign='left';c.textBaseline='top';c.font='bold '+Math.round(18*s)+'px '+FONT;let t1=r.name;fitText(t1,rw-(tx-rx)-rw2-14*s-sb);c.fillStyle=r.dim?'#999':sel?'#fff':'#e6e6e6';c.fillText(t1,tx,ry+6*s);
     c.font=Math.round(14*s)+'px '+FONT;fitText(r.sub||'',rw-(tx-rx)-rw2-14*s-sb);c.fillStyle=r.dim?'#777':'#aab';c.fillText(r.sub||'',tx,ry+(TOUCHUI?32:30)*s);c.globalAlpha=1;
     if(r.right){c.textAlign='right';c.font='bold '+Math.round(15*s)+'px '+FONT;fitText(r.right,rw2);c.fillStyle=r.rcol||'#ccc';c.fillText(r.right,rx+rw-14*s-sb,ry+(rh-4*s)/2-8*s);}
-    INV8.rects.push({x:rx,y:ry,w:rw,h:rh-4*s,fn:()=>{if(INV8.sel===i&&!TOUCHUI&&r.acts&&r.acts[0]){if(!(typeof isSimPaused==='function'&&isSimPaused()))r.acts[0].fn();}INV8.sel=i;},row:1});}
+    INV8.rects.push({x:rx,y:ry,w:rw,h:rh-4*s,fn:()=>{if(INV8.sel===i&&!TOUCHUI)invAct8(0);else invSelect8(i);},row:1});}
   if(rows.length>vis){c.textAlign='right';c.textBaseline='top';c.font='bold '+Math.round(14*s)+'px '+FONT;c.fillStyle='#ffd23a';
-    if(INV8.scroll>0)btn8(x0+w-64*s,ly,48*s,36*s,'\u25b2','#ffd23a',()=>{INV8.sel=Math.max(0,INV8.sel-vis);},s);
-    if(INV8.scroll+vis<rows.length)btn8(x0+w-64*s,ly+lh-40*s,48*s,36*s,'\u25bc','#ffd23a',()=>{INV8.sel=Math.min(rows.length-1,INV8.sel+vis);},s);}
+    if(INV8.scroll>0)btn8(x0+w-64*s,ly,48*s,36*s,'\u25b2','#ffd23a',()=>invSelect8(Math.max(0,INV8.sel-vis)),s);
+    if(INV8.scroll+vis<rows.length)btn8(x0+w-64*s,ly+lh-40*s,48*s,36*s,'\u25bc','#ffd23a',()=>invSelect8(Math.min(rows.length-1,INV8.sel+vis)),s);}
   c.restore();}
 function drawGearChip8(){if(!F6||interior||state!=='play')return;const s=Math.min(sc8(),1.3),on=gearOn8().filter(f=>f.tier>0);if(!on.length)return;
   const t=on.filter(f=>f.slot!=='cooler').map(f=>f.name.toUpperCase()).join('  \u2022  ');ctx.save();ctx.font='bold '+Math.round(13*s)+'px '+FONT;const tw=Math.min(W*.8,ctx.measureText(t).width+28*s),h=28*s,x=W/2-tw/2,y=H-(TOUCHUI?235:140)*s;
   ctx.fillStyle='rgba(0,20,30,.78)';uiRRect(ctx,x,y,tw,h,h/2);ctx.fill();ctx.strokeStyle=rodCol8();ctx.lineWidth=2*s;ctx.stroke();ctx.textAlign='center';ctx.textBaseline='middle';fitText(t,tw-20*s);ctx.fillStyle='#bff';ctx.fillText(t,W/2,y+h/2+1);ctx.restore();}
 function drawPauseInv8(){if(state!=='pause'||INV8.open)return;const s=sc8(),bw=260*s,bh=56*s,x=W/2-bw/2,y=TOUCHUI?Math.min(H-bh-14*s,H*.84):H*.66;ctx.save();INV8.rects=[];btn8(x,y,bw,bh,TOUCHUI?'INVENTORY':'INVENTORY  ['+KL('bag')+']','#ffd23a',()=>openInv8(),s,true);INV8.pauseBtn={x,y,w:bw,h:bh};ctx.restore();}
 // ---- input
-function invKey8(code){const rows=INV8.rowsCache||rows8(),n=rows.length,cur=rows[INV8.sel];
+function invInvalidate8(){
+  INV8.rects=[];
+  INV8.rowsCache=null;
+  INV8.waitDraw=false;
+}
+function invSelect8(i){
+  invInvalidate8();
+  INV8.sel=i;
+}
+function invTab8(i){
+  INV8.tab=i;
+  INV8.scroll=0;
+  invSelect8(0);
+}
+function invAct8(k){
+  if(!INV8.open||INV8.waitDraw||isSimPaused())return;
+  // Resolve actions against live rows. The last draw is only a guard against
+  // a removed item or a shifted action, never the source of a callback.
+  const i=INV8.sel,row=rows8()[i],act=row?.acts?.[k],shown=INV8.rowsCache?.[i];
+  if(!act)return;
+  if(shown&&(shown.item!==row.item||shown.name!==row.name||shown.acts?.[k]?.l!==act.l))return;
+  invInvalidate8();
+  INV8.waitDraw=true;
+  act.fn();
+  INV8.flash=.25;
+}
+function invKey8(code){
   if(code==='Escape'||code==='KeyI'||code==='Backspace'||code==='KeyP'||code==='KeyC'){closeInv8();return;}
-  if(code==='ArrowLeft'||code==='KeyA'||code==='KeyQ'){INV8.tab=(INV8.tab+TABS8.length-1)%TABS8.length;INV8.sel=0;INV8.scroll=0;sfx('phone');return;}
-  if(code==='ArrowRight'||code==='KeyD'||code==='Tab'||code==='KeyE'&&false){INV8.tab=(INV8.tab+1)%TABS8.length;INV8.sel=0;INV8.scroll=0;sfx('phone');return;}
-  if(code==='ArrowUp'||code==='KeyW'){if(n)INV8.sel=(INV8.sel+n-1)%n;return;}
-  if(code==='ArrowDown'||code==='KeyS'){if(n)INV8.sel=(INV8.sel+1)%n;return;}
-  const m=/^Digit([1-6])$/.exec(code);let k=-1;if(m)k=+m[1]-1;else if(code==='Enter'||code==='Space'||code==='KeyE'||code==='NumpadEnter')k=0;
-  if(k>=0&&cur&&cur.acts&&cur.acts[k]){if(typeof isSimPaused==='function'&&isSimPaused())return;cur.acts[k].fn();INV8.flash=.25;}}
+  if(code==='ArrowLeft'||code==='KeyA'||code==='KeyQ'){invTab8((INV8.tab+TABS8.length-1)%TABS8.length);sfx('phone');return;}
+  if(code==='ArrowRight'||code==='KeyD'||code==='Tab'){invTab8((INV8.tab+1)%TABS8.length);sfx('phone');return;}
+  if(code==='ArrowUp'||code==='KeyW'){const n=rows8().length;if(n)invSelect8((INV8.sel+n-1)%n);return;}
+  if(code==='ArrowDown'||code==='KeyS'){const n=rows8().length;if(n)invSelect8((INV8.sel+1)%n);return;}
+  const m=/^Digit([1-6])$/.exec(code);
+  if(m)invAct8(+m[1]-1);
+  else if(code==='Enter'||code==='Space'||code==='KeyE'||code==='NumpadEnter')invAct8(0);
+}
 hookWrap('onPress','v8i.onPress',(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key:'+e;console.error(e);}return;}
   if(code==='KeyI'&&(state==='play'||state==='pause')&&!menu&&!phone.open&&!fade){openInv8();return;}
   return o.apply(this,arguments);}));
@@ -164,9 +192,9 @@ addEventListener('touchstart',e=>{if(!INV8.open&&state!=='pause')return;let used
   if(used){e.stopPropagation();e.preventDefault();TS.lastTouch=performance.now();}},{capture:true,passive:false});
 addEventListener('touchmove',e=>{if(!INV8.open)return;const d=INV8.drag;e.stopPropagation();e.preventDefault();if(!d||!INV8.list)return;
   for(const t of e.changedTouches)if(t.identifier===d.id){const [,y]=tpos(t);const dy=y-d.y0;if(Math.abs(dy)>12*DPRS)d.moved=true;if(d.moved){const ns=clamp(Math.round(d.sc-dy/INV8.list.rh),0,Math.max(0,INV8.list.n-INV8.list.vis));
-      if(ns!==INV8.scroll){INV8.scroll=ns;INV8.sel=clamp(INV8.sel,ns,ns+INV8.list.vis-1);}}}},{capture:true,passive:false});
+      if(ns!==INV8.scroll){INV8.scroll=ns;invSelect8(clamp(INV8.sel,ns,ns+INV8.list.vis-1));}}}},{capture:true,passive:false});
 addEventListener('touchend',e=>{if(!INV8.open||!INV8.drag)return;const d=INV8.drag;for(const t of e.changedTouches)if(t.identifier===d.id){INV8.drag=null;e.stopPropagation();e.preventDefault();if(!d.moved)tap8(d.x,d.y0);}},{capture:true,passive:false});
-addEventListener('wheel',e=>{if(!INV8.open)return;e.preventDefault();const rows=INV8.rowsCache||[];if(!rows.length)return;INV8.sel=clamp(INV8.sel+(e.deltaY>0?1:-1),0,rows.length-1);},{passive:false});
+addEventListener('wheel',e=>{if(!INV8.open)return;e.preventDefault();const rows=rows8();if(!rows.length)return;invSelect8(clamp(INV8.sel+(e.deltaY>0?1:-1),0,rows.length-1));},{passive:false});
 addEventListener('keydown',e=>{if(INV8.open&&e.code==='Tab'){e.preventDefault();}},true);
 // phone app shortcut
 APPS.splice(Math.min(5,APPS.length),0,{id:'inv8',name:'INVENTORY',col:'#ffd23a',g:'\u25a6'});   // where the old BAG app used to sit

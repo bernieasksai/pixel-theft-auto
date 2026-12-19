@@ -20,19 +20,57 @@ hookWrap('wasted','v9b.wasted',(o=>function(){if(state!=='play')return o.apply(t
   const r=o.apply(this,arguments);
   if(state!=='play'&&stolen.length){const gone=stolen.filter(x=>!player.inv.includes(x));try{bbFence9(gone,at.x,at.y);}catch(e){if(!V9.err)V9.err='bb:'+e;}}
   return r;}));
-// time runs out -> the shop sells it
-hookWrap('update','v9b.buyback',(o=>function(dt){const r=o.apply(this,arguments);if(BB9&&state==='play'){const now=bbNow9(),left=[],sold=[];for(const e of BB9.items)(e.until>now?left:sold).push(e);
-    if(sold.length){BB9.items=left;V9B.stats.sold+=sold.length;notify(BB9.shop.name.toUpperCase()+' SOLD '+(sold.length>1?sold.length+' OF YOUR ITEMS':'YOUR '+sold[0].x.name.toUpperCase())+' \u2014 TOO LATE TO BUY BACK','item',2,{col:'#f98',imp:true});}
-    if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}}return r;}));
-// the pawn shop menu: a big YOUR STUFF section on top
-function bbBuy9(e){const p=player,x=e.x,v=bbPrice9(x);if(p.money<v){msg('NOT ENOUGH CASH ($'+v+')','#f88');sfx('hurt');return false;}
-  if(carryW()+x.w>carryCap()){msg('TOO HEAVY - SELL OR STASH SOMETHING FIRST','#f88');sfx('hurt');return false;}
-  p.money-=v;p.inv.push(x);BB9.items.splice(BB9.items.indexOf(e),1);V9B.stats.bought++;sfx('cash');msg('GOT YOUR '+x.name.toUpperCase()+' BACK  -$'+v,'#8f8',1.6);
-  if(!BB9.items.length){if(gps&&gps.type==='bb9')gps=null;BB9=null;}saveT=Math.min(saveT,2);return true;}
+function bbDone9(){
+  if(!BB9.items.length){
+    if(gps?.type==='bb9')gps=null;
+    BB9=null;
+  }
+  saveT=Math.min(saveT,2);
+}
+function bbExpire9(){
+  if(!BB9)return;
+  const now=bbNow9();
+  if(!BB9.items.some(e=>e.until<=now))return;
+  const shop=BB9.shop,sold=BB9.items.filter(e=>e.until<=now);
+  BB9.items=BB9.items.filter(e=>e.until>now);
+  V9B.stats.sold+=sold.length;
+  bbDone9();
+  if(menu?.buybackShop===shop){
+    refreshMenu(false);
+    // Two listings may have the same label. Require a fresh confirmation.
+    if(menu)menu.fresh=1;
+  }
+  notify(shop.name.toUpperCase()+' SOLD '+(sold.length>1?sold.length+' OF YOUR ITEMS':'YOUR '+sold[0].x.name.toUpperCase())+' — TOO LATE TO BUY BACK','item',2,{col:'#f98',imp:true});
+}
+hookWrap('update','v9b.buyback',(o=>function(dt){
+  const r=o.apply(this,arguments);
+  if(BB9&&state==='play')bbExpire9();
+  return r;
+}));
+// Treat Buy All as one purchase of the exact listings and total shown.
+function bbBuy9(view,list){
+  if(menu!==view||!BB9||view.buybackShop!==BB9.shop)return false;
+  bbExpire9();
+  if(menu!==view||!BB9||list.some(e=>!BB9.items.includes(e)))return false;
+  const cost=list.reduce((sum,e)=>sum+bbPrice9(e.x),0);
+  if(player.money<cost){msg('NOT ENOUGH CASH ($'+cost+')','#f88');sfx('hurt');return false;}
+  const weight=list.reduce((sum,e)=>sum+e.x.w,0);
+  if(carryW()+weight>carryCap()){msg('TOO HEAVY - SELL OR STASH SOMETHING FIRST','#f88');sfx('hurt');return false;}
+  player.money-=cost;
+  for(const e of list)player.inv.push(e.x);
+  BB9.items=BB9.items.filter(e=>!list.includes(e));
+  V9B.stats.bought+=list.length;
+  bbDone9();
+  sfx('cash');
+  const name=list.length===1?list[0].x.name.toUpperCase():'STUFF';
+  msg('GOT YOUR '+name+' BACK  -$'+cost,'#8f8',1.6);
+  return true;
+}
 function bbDecorate9(sh){if(!menu||!BB9||BB9.shop!==sh||!BB9.items.length)return;const L=BB9.items.slice(),tot=L.reduce((a,e)=>a+bbPrice9(e.x),0),soon=Math.min(...L.map(e=>e.until));
+  const view=menu;view.buybackShop=sh;view.buybackCount=L.length;
   const add=[{label:'\u2605 YOUR STUFF ('+L.length+')  \u2014  SELLS OFF IN '+bbLeft9(soon),big:true,hl:'#ffd23a',band:'rgba(255,210,58,.16)',dis:true,why:'SOMEONE FENCED IT HERE AFTER YOU GOT WASTED'}];
-  for(const e of L)add.push({label:'Buy back: '+e.x.name,big:true,hl:'#ffe9a0',price:bbPrice9(e.x),right:'$'+bbPrice9(e.x)+'  ('+bbLeft9(e.until)+')',act:()=>{bbBuy9(e);}});
-  if(L.length>1)add.push({label:'Buy back ALL your stuff',big:true,hl:'#ffd23a',price:tot,right:'$'+tot,act:()=>{for(const e of BB9?BB9.items.slice():[])if(!bbBuy9(e))break;}});
+  for(const e of L)add.push({label:'Buy back: '+e.x.name,big:true,hl:'#ffe9a0',price:bbPrice9(e.x),right:'$'+bbPrice9(e.x)+'  ('+bbLeft9(e.until)+')',act:()=>bbBuy9(view,[e])});
+  if(L.length>1)add.push({label:'Buy back ALL your stuff',big:true,hl:'#ffd23a',price:tot,right:'$'+tot,act:()=>bbBuy9(view,L)});
   add.push({label:'\u2014 SHOP \u2014',dis:true,why:'SELL LOOT OR BUY TOOLS BELOW'});
   menu.items=add.concat(menu.items);menu.sel=1;menu.sub=(menu.sub||'')+'   YOUR STUFF: '+L.length;
   const f0=menu.reopen;if(f0)menu.reopen=()=>{f0();bbDecorate9(sh);};}

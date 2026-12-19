@@ -34,7 +34,7 @@ function drawHam9(x,y,a,al,fly){const c=Pj(x,y,.02),s=S*1.7;if(fly){g.save();g.g
 drawV9=hookify('drawV9',drawV9);
 hookWrap('drawV9','v9c.drawV9',(o=>function(){o.apply(this,arguments);if(state==='title'||interior)return;try{for(const k of V9C.pk)drawHam9(k.x,k.y,k.a,k.t>80?Math.max(0,(90-k.t)/10):1);for(const h of V9C.ham)drawHam9(h.x,h.y,h.spin,1,true);}catch(e){if(!V9.err)V9.err='hamdraw:'+e;}}));
 // buying: crowbar + hammers at hardware stores (pawn shops also stock a crowbar)
-function giveCrow9(){const p=player;if(p.ammo[WI_CROW]>0){if(typeof addSpare8==='function')addSpare8(WI_CROW);return;}p.ammo[WI_CROW]=Infinity;msg('CROWBAR ACQUIRED - PRIES CAR + HOUSE LOCKS FASTER','#ff8',2.2);}
+function giveCrow9(){const p=player;if(p.ammo[WI_CROW]>0)return addSpare8(WI_CROW,'shop');p.ammo[WI_CROW]=Infinity;msg('CROWBAR ACQUIRED - PRIES CAR + HOUSE LOCKS FASTER','#ff8',2.2);}
 const CROW9_ITEMS=()=>{const p=player;return [{label:p.ammo[WI_CROW]>0?'Spare crowbar':'Crowbar',price:90,note:'Melee weapon. Carry it to pry car doors + house locks ~45% faster (a bit louder)',act:buy(90,giveCrow9)},
   {label:'Hammers x5',price:45,note:'Throwable: aim + fire. Spins, knocks people down. Pick them back up. Have '+(p.ammo[WI_HAM]|0),act:buy(45,()=>{p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+5;if(p.wp===0)p.wp=WI_HAM;msg('HAMMERS x5  ('+p.ammo[WI_HAM]+')','#ff8',1.4);})},
   {label:'Hammers x12',price:95,note:'Bulk box of throwing hammers',act:buy(95,()=>{p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+12;msg('HAMMERS x12  ('+p.ammo[WI_HAM]+')','#ff8',1.4);})}];};

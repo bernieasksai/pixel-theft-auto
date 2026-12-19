@@ -25,6 +25,6 @@ rows8=hookify('rows8',rows8);
 hookWrap('rows8','v9q.rows8',(o=>function(){const R_=o.apply(this,arguments),p=player,tab=TABS8[INV8.tab][0];
   if(tab==='fish'){for(const x of p.inv.filter(x=>x.k==='fish')){const f=FISH6_BY[x.sp]||FISH6[0],acts=[];
       if(!f.junk&&!f.pkg)acts.push({l:'COOK + EAT',fn:()=>v6Eat(x)});acts.push({l:'DROP',fn:()=>{const i=p.inv.indexOf(x);if(i>=0)p.inv.splice(i,1);msg('DROPPED '+x.name.toUpperCase(),'#ccc',1.2);}});
-      R_.push({ic:['fish','fish'],name:x.name,sub:f.pkg?'Sell at the bait shop, no questions asked':f.junk?'~$'+x.val+' recycled':'~$'+x.val+'   or cook + eat it for health',right:f.pkg?'HOT':f.junk?'JUNK':'FISH',rcol:f.pkg?'#f66':'#7df',acts,info:'Sell fish at seafood places or the bait shop.'});}}
+      R_.push({item:x,ic:['fish','fish'],name:x.name,sub:f.pkg?'Sell at the bait shop, no questions asked':f.junk?'~$'+x.val+' recycled':'~$'+x.val+'   or cook + eat it for health',right:f.pkg?'HOT':f.junk?'JUNK':'FISH',rcol:f.pkg?'#f66':'#7df',acts,info:'Sell fish at seafood places or the bait shop.'});}}
   else if(tab==='items')R_.splice(1,0,{ic:['cash'],name:'Stash:  $'+stash.cash+',  '+stash.items.length+' item'+(stash.items.length===1?'':'s'),sub:'At your safehouse. Safe when you get WASTED or BUSTED.',right:'',acts:[],info:'Stash goods, cash and weapons at your safehouse.'});
   return R_;}));

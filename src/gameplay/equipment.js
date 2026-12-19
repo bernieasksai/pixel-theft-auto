@@ -25,7 +25,7 @@ function attach8(wi,id,quiet){const d=ATT8_BY[id];if(!d||!d.fits.includes(wi))re
 function detach8(wi,id,quiet){const d=ATT8_BY[id];if(!d)return false;const a=attOn8(wi);if(a[d.slot]!==id)return false;a[d.slot]=null;if(!quiet){msg(d.name.toUpperCase()+' REMOVED','#ccc',1.2);sfx('door');}saveT=Math.min(saveT,2);return true;}
 function attTidy8(){const A=I8().att;for(const k in A){const wi=+k;if(!A[k])continue;for(const s of SLOTS8){const id=A[k][s];if(id&&(!ATT8_BY[id]||!ATT8_BY[id].fits.includes(wi)||!own8(wi)))A[k][s]=null;}}
   for(const d of ATT8){const s=I8();while(attMounted8(d.id)>(s.own[d.id]|0)){for(const k in s.att)if(s.att[k]&&s.att[k][d.slot]===d.id){s.att[k][d.slot]=null;break;}}}}
-function attBuy8(id){const d=ATT8_BY[id],s=I8();if((s.own[id]|0)>=ATT8_CAP){msg('YOU HAVE ENOUGH OF THOSE','#f88',1.4);return;}
+function attBuy8(id){const d=ATT8_BY[id],s=I8();if((s.own[id]|0)>=ATT8_CAP){msg('YOU HAVE ENOUGH OF THOSE','#f88',1.4);return false;}
   s.own[id]=(s.own[id]|0)+1;V8.stats.attBuy++;const p=player;const tryW=[p.wp,...d.fits].filter(w=>d.fits.includes(w)&&own8(w));
   let on=null;for(const w of tryW)if(!attOn8(w)[d.slot]){attach8(w,id,true);on=w;break;}
   msg(d.name.toUpperCase()+' BOUGHT'+(on!=null?' - FITTED TO THE '+WEAPONS[on].name:' - IN YOUR INVENTORY ('+KL('bag')+')'),'#8cf',2.2);}
@@ -35,8 +35,16 @@ const SPARE8={10:{w:2,val:70,shop:45},7:{w:1.5,val:330,shop:240},8:{w:1,val:150,
 const PICK8={pistol:3,smg:4,shotgun:5,rifle:6};
 const spares8=wi=>player.inv.filter(x=>x.k==='gun'&&(wi==null||x.wi===wi));
 function addSpare8(wi,src){const S=SPARE8[wi];if(!S)return false;const nm=WEAPONS[wi].name;
-  if(spares8(wi).length>=SPARE8_CAP||spares8().length>=SPARE8_TOT){V8.stats.spareCap++;msg('SPARE '+nm+' LIMIT ('+SPARE8_CAP+') - TOOK THE AMMO','#fc8',1.6);return false;}
-  if(carryW()+S.w>carryCap()){V8.stats.spareCap++;msg('BAG FULL - LEFT THE SPARE '+nm+', TOOK THE AMMO','#fc8',1.8);return false;}
+  let reason='';
+  if(spares8(wi).length>=SPARE8_CAP)reason='SPARE '+nm+' LIMIT ('+SPARE8_CAP+')';
+  else if(spares8().length>=SPARE8_TOT)reason='SPARE WEAPON LIMIT ('+SPARE8_TOT+')';
+  else if(carryW()+S.w>carryCap())reason='BAG FULL';
+  if(reason){
+    V8.stats.spareCap++;
+    const result=src==='shop'?' - NO CHARGE':PICK8[src]!=null?' - TOOK THE AMMO':'';
+    msg(reason+result,'#fc8',1.8);
+    return false;
+  }
   player.inv.push({name:'SPARE '+nm,k:'gun',wi,w:S.w,val:S.val,hotT:0});V8.stats.spares++;msg('SPARE '+nm+' IN YOUR BAG - SELL IT AT A GUN OR PAWN SHOP','#ffd23a',2.2);saveT=Math.min(saveT,2);return true;}
 function sellSpare8(wi){const it=spares8(wi)[0];if(!it)return;player.inv.splice(player.inv.indexOf(it),1);const v=SPARE8[wi].shop;addMoney(v);V8.stats.sold++;msg('SOLD SPARE '+WEAPONS[wi].name+' +$'+v,'#8f8',1.5);sfx('cash');saveT=Math.min(saveT,2);}
 hookWrap('updatePlayer','v8i.updatePlayer',(o=>function(dt){const p=player;let snap=null;

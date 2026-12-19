@@ -78,10 +78,58 @@ function spawnCruiser5(r){const R0=ROUTES5[r],p=focus;const opts=[];for(let i=0;
       if(d>420&&d<1300&&outOfSightAll(x,y,80)&&openWater5(x,y,30))opts.push({x,y,i:(i+1)%R0.length,a:Math.atan2(q2[1]-q[1],q2[0]-q[0])});}}
   if(!opts.length)return null;const o=pick(opts),c=makeBoat(pick(['speedboat','speedboat','fishing','jetski']),o.x,o.y,o.a);c.driver='boatai';c.bai={r,i:o.i,cruise:rr(.45,.7)};cars.push(c);V5.stats.cruisers++;return c;}
 // ---------------------------------------------------------------- moorings
-function v5Moor(){if(!V4READY)return;for(const m of M5.moor){if(m.c&&cars.includes(m.c)){const c=m.c,away=Math.hypot(c.x-m.x,c.y-m.y);
-      if(away>200&&c!==player.inCar&&outOfSightAll(c.x,c.y,80)&&plDist(c.x,c.y)>1500){c._gone=true;m.c=null;}continue;}
+function berthClear5(m,ignore){
+  // Allow for the longest replacement hull. A drifting or returning boat
+  // can physically block a berth even if it has no mooring link.
+  for(const c of cars){
+    if(!c.boat||c===ignore)continue;
+    if((c.x-m.x)**2+(c.y-m.y)**2<((CAR_TYPES.fishing.L+c.L)/2)**2)return false;
+  }
+  return true;
+}
+function releaseBerth5(m){
+  if(m.c?.moor===m)m.c.moor=null;
+  m.c=null;
+}
+function berthAvailable5(m){
+  // An untouched display boat can be exchanged for a rental. Player boats,
+  // including a rental not yet boarded, cannot be replaced.
+  const c=m.c;
+  if(c&&cars.includes(c)&&(c.moor!==m||c.everPlayer||c.wreck||c.driver||c.towed||
+    hasPlayerDriver(c)||Math.hypot(c.x-m.x,c.y-m.y)>8))return false;
+  return berthClear5(m,c);
+}
+function moorBoat5(m,kind){
+  const c=makeBoat(kind,m.x,m.y,m.a);
+  const index=cars.indexOf(m.c);
+  if(index>=0)cars.splice(index,1);
+  releaseBerth5(m);
+  c.moor=m;
+  m.c=c;
+  m.spawned=true;
+  cars.push(c);
+  return c;
+}
+function v5Moor(){
+  if(!V4READY)return;
+  for(const m of M5.moor){
+    if(m.c){
+      const c=m.c;
+      if(cars.includes(c)){
+        const away=Math.hypot(c.x-m.x,c.y-m.y);
+        if(away<(CAR_TYPES.fishing.L+c.L)/2)continue;
+        if(!c.everPlayer&&!c.driver&&!hasPlayerDriver(c)){
+          if(away<=200||nearAnyPlayer(c.x,c.y,80)||plDist(c.x,c.y)<=1500)continue;
+          c._gone=true;
+        }
+      }
+      releaseBerth5(m);
+    }
     if(nearAnyPlayer(m.x,m.y,80)&&state==='play'&&m.spawned)continue;
-    const kind=m.kind==='police'?'policeboat':m.kind||pick(['speedboat','speedboat','fishing','jetski']);const c=makeBoat(kind,m.x,m.y,m.a);c.moor=m;m.c=c;m.spawned=true;cars.push(c);}}
+    if(!berthClear5(m,null))continue;
+    moorBoat5(m,m.kind==='police'?'policeboat':m.kind||pick(['speedboat','speedboat','fishing','jetski']));
+  }
+}
 function v5Tick(dt){
   for(let i=wakes5.length-1;i>=0;i--){wakes5[i].t+=dt;if(wakes5[i].t>1.8)wakes5.splice(i,1);}
   V5.tick=(V5.tick||0)-dt;if(V5.tick>0)return;V5.tick=.5;
@@ -95,8 +143,8 @@ function v5Tick(dt){
   for(let r=0;r<ROUTES5.length;r++){const has=cars.some(c=>c.driver==='boatai'&&c.bai&&c.bai.r===r);if(has)continue;
     const near=ROUTES5[r].some(q=>Math.hypot(q[0]-focus.x,q[1]-focus.y)<1800);if(near&&R()<ch60(.25,dt))spawnCruiser5(r);}
   for(const c of cars){if(c.driver==='boatai'&&plDist(c.x,c.y)>2000&&outOfSightAll(c.x,c.y,80))c._gone=true;
-    if(c.boat&&!c.moor&&!c.driver&&c!==player.inCar&&c.everPlayer&&Math.hypot(c.x-focus.x,c.y-focus.y)>2600)c._gone=true;}
-  if(cars.some(c=>c._gone)){for(const c of cars)if(c._gone&&c.moor&&c.moor.c===c)c.moor.c=null;cars=cars.filter(c=>!c._gone||c===player.inCar);}}
+    if(c.boat&&!c.moor&&!c.driver&&c.everPlayer&&plDist(c.x,c.y)>2600&&!hasPlayerDriver(c))c._gone=true;}
+  if(cars.some(c=>c._gone)){for(const c of cars)if(c._gone&&c.moor&&c.moor.c===c&&!hasPlayerDriver(c))releaseBerth5(c.moor);cars=cars.filter(c=>!c._gone||hasPlayerDriver(c));}}
 hookWrap('update','v5m.v5Tick',(o=>function(dt){o(dt);if(state==='play'||state==='title')v5Tick(dt);}));
 // ---------------------------------------------------------------- car physics hook: boats, sinking cars, water modes
 function v5Bail(c,txt){if(player.inCar!==c)return;player.inCar=null;c.driver=null;c.th=c.st=0;c.hb=false;player.x=c.x;player.y=c.y;player.swim=true;
@@ -116,7 +164,7 @@ hookWrap('tryEnter','v5m.tryEnter',(o=>function(){const p=player;if(!p.inCar){le
     if(best&&p.swim&&!best.boat)return;
     if(best&&best.boat&&(best.driver==='boatai'||best.driver==='copboat')){const cop=best.driver==='copboat';best.driver=null;best.bai=null;best.cb=null;best.siren=false;addHeat(cop?90:22);msg(cop?'POLICE BOAT JACKED!':'BOAT JACKED!','#ff8');}
     else if(best&&best.boat&&best.type==='policeboat'&&!best.everPlayer)addHeat(40);
-    if(best&&best.boat){best.everPlayer=true;best.moor=null;for(const m of M5.moor)if(m.c===best)m.c=null;}}
+    if(best&&best.boat)best.everPlayer=true;}
   return o();}));
 exitCar=hookify('exitCar',exitCar);
 hookWrap('exitCar','v5m.exitCar',(o=>function(){const c=player.inCar;if(!c||!c.boat)return o();

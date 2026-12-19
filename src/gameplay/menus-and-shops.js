@@ -21,9 +21,12 @@ menuKey=hookify('menuKey',menuKey);
 function activateMenuItem(i){const m=menu,it=m.items[i];if(!it)return;if(!menuCarOk(m)){menu=null;msg('THE CAR IS WRECKED','#f88',2.5);return;}if(m.fresh){m.fresh=0;msg('THE LIST CHANGED - PICK AGAIN','#fc8',1.6);return;}m.sel=i;if(it.dis){msg(it.why||'NOT AVAILABLE','#f88',1.4);sfx('hurt');return;}it.act();if(menu===m)refreshMenu(true);}
 activateMenuItem=hookify('activateMenuItem',activateMenuItem);
 function buy(price,fn,req){return()=>{if(req&&level()<req){msg('REQUIRES REP LEVEL '+req,'#f88');sfx('hurt');return;}if(player.money<price){msg('NOT ENOUGH CASH','#f88');sfx('hurt');return;}
-  player.money-=price;fn();sfx('cash');saveT=Math.min(saveT,2);};}
+  // A grant can fail after the menu was drawn (bag full, stock sold, dock full).
+  // Legacy grants return undefined on success. Only an explicit false cancels.
+  if(fn()===false)return;
+  player.money-=price;sfx('cash');saveT=Math.min(saveT,2);};}
 buy=hookify('buy',buy);
-function bankTx(v){if(v>0){v=Math.min(v,player.money);if(v<=0){msg('NO CASH IN WALLET','#f88');return;}player.money-=v;bank+=v;banklog.unshift('DEPOSIT   +$'+v);}
+function bankTx(v){if(!mpIsLocal(player)){msg('ONLY THE HOST CAN USE THIS ACCOUNT','#fc8');return;}if(v>0){v=Math.min(v,player.money);if(v<=0){msg('NO CASH IN WALLET','#f88');return;}player.money-=v;bank+=v;banklog.unshift('DEPOSIT   +$'+v);}
   else{v=Math.min(-v,bank);if(v<=0){msg('ACCOUNT IS EMPTY','#f88');return;}bank-=v;player.money+=v;banklog.unshift('WITHDRAW  -$'+v);}
   banklog=banklog.slice(0,6);sfx('cash');saveT=Math.min(saveT,2);}
 function openBank(title){const f=()=>openMenu({title,sub:'WALLET $'+player.money+'   ACCOUNT $'+bank,note:'Money in the bank is safe when you get WASTED.',reopen:f,items:[

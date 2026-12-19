@@ -47,8 +47,18 @@ function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(state!=='play')return;
   if(code==='KeyC'){openPhone('home');return;}
   if(code==='KeyI'){if(typeof openInv8==='function')openInv8();return;}
-  if(code==='KeyE'||code==='Enter'||code==='KeyF'){if(prompts.E)prompts.E.act();else if(player.inCar&&!interior)exitCar();return;}
-  if(code==='KeyR'){if(prompts.R)prompts.R.act();return;}
+  if(code==='KeyE'||code==='Enter'||code==='KeyF'||code==='KeyR'){
+    // Multiple bindings can arrive between ticks. Consume this prompt before
+    // dispatch, including the fallback exit action after entering a vehicle.
+    const k=code==='KeyR'?'R':'E',pr=prompts[k];
+    if(prompts.used)return;
+    if(pr&&pr.act){
+      prompts.used=true;
+      prompts.E=prompts.R=null;
+      pr.act();
+    }else if(k==='E'&&player.inCar&&!interior)exitCar();
+    return;
+  }
   if(code==='KeyQ'||code==='Tab')cycleWeapon();
   {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&player.ammo[i]>0)player.wp=i;}}
 onPress=hookify('onPress',onPress);

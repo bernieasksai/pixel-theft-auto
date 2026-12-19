@@ -21,7 +21,7 @@ function updatePlayer(dt){const p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT
     else if(k.type==='pistol'){p.ammo[3]+=24;msg('PISTOL AMMO +24','#ff8',1.4);}
     if(took){pickups.splice(i,1);sfx('pick');}}
   computePrompts();if(p.hp<=0)wasted();}
-function computePrompts(){prompts.E=null;prompts.R=null;const p=player;if(!p.active||state!=='play'||fade)return;
+function computePrompts(){prompts.used=false;prompts.E=null;prompts.R=null;const p=player;if(!p.active||state!=='play'||fade)return;
   const cand=(key,d,label,act)=>{if(!prompts[key]||d<prompts[key].d)prompts[key]={d,label,act};};
   if(interior){for(const s of interior.spots){if(s.cond&&!s.cond())continue;const d=Math.hypot(p.x-s.x,p.y-s.y);if(d<s.r)cand(s.key,d,typeof s.label==='function'?s.label():s.label,s.act);}interiorPrompt3(cand);return;}
   if(!p.inCar){let best=null,bd=14;for(const c of cars){if(c.wreck)continue;const d=carDist(c,p.x,p.y);if(d<bd){bd=d;best=c;}}

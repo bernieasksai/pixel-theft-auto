@@ -69,9 +69,16 @@ hookWrap('shopItems','v5m.shopItems',(o=>function(q){const t=q.type;if(!SHOP5[t]
   return it;}));
 startRobbery=hookify('startRobbery',startRobbery);
 hookWrap('startRobbery','v5m.startRobbery',(o=>function(r){o(r);const t=r.poi&&r.poi.type;if(r.rob&&ROB5[t]&&!r.rob._v5){r.rob._v5=1;r.rob.total=ri(ROB5[t][0],ROB5[t][1]);V5.stats.robs=(V5.stats.robs||0)+1;}}));
-function rentBoat5(kind,price){return buy(price,()=>{const ms=M5.moor.filter(m=>m.zone==='marina'&&m.kind!=='police');let m=ms.find(m=>!m.c||!cars.includes(m.c))||ms[0];
-  if(m.c&&cars.includes(m.c))m.c._gone=true;cars=cars.filter(c=>!c._gone);const c=makeBoat(kind,m.x,m.y,m.a);c.everPlayer=true;c.rented=true;cars.push(c);m.c=null;
-  msg('YOUR '+CAR_TYPES[kind].name+' IS AT THE DOCK','#8cf',2.2);});}
+function rentBoat5(kind,price){
+  return buy(price,()=>{
+    const m=M5.moor.find(m=>m.zone==='marina'&&m.kind!=='police'&&berthAvailable5(m));
+    if(!m){msg('MARINA FULL - NO CHARGE','#fc8',2);return false;}
+    const c=moorBoat5(m,kind);
+    c.everPlayer=true;
+    c.rented=true;
+    msg('YOUR '+CAR_TYPES[kind].name+' IS AT THE DOCK','#8cf',2.2);
+  });
+}
 function v5Room(o){const t=o.type,k=SHOP5[t],col=POI_DEF[t].col;const r={poi:o,type:t,w:340,h:220,props:[],npcs:[],spots:[],deco:[],fx:[],tracers:[],floor:['#e6e4da','#dcd9cc'],wall:'#5a6a7a',rob:null,alarmed:false,clerkDead:false};
   const P_=(x,y,w,h,kind,c,solid)=>r.props.push({x,y,w,h,kind,c,solid:solid!==false});
   const store=(lbl,shirt,robbable)=>{P_(110,38,130,16,'counter','#7a5a3a');P_(200,40,14,9,'register','#888',false);r.clerk=npc(175,26,'clerk',{shirt:shirt||'#2a7a3a'});r.npcs.push(r.clerk);

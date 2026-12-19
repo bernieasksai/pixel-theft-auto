@@ -1,7 +1,10 @@
 // ---------------- tow trucks ----------------
 function w4ToTow(c){const t=CAR_TYPES.tow;c.type='tow';c.L=t.L;c.W=t.W;c.max=t.max;c.acc=t.acc;c.hp=c.maxHp=t.hp;c.m=t.m;c.color=pick(TOW_COLS);c.roof=shade(c.color,1.15);c.dark=shade(c.color,.7);return c;}
 function w4Hitch(t){const fx=Math.cos(t.a),fy=Math.sin(t.a);return[t.x-fx*(t.L/2+1),t.y-fy*(t.L/2+1)];}
-function w4Attach(t,c,end){if(c.curb)w4Detach(c);c.rest=false;c.curb=null;c.driver=null;c.ai=null;c.towed=t;c.towEnd=end;t.tow=c;
+function hasPlayerDriver(c){return c.driver==='player'||c===player.inCar||mpSeatTaken(c);}
+function w4Attach(t,c,end){
+  if(hasPlayerDriver(c))return false;
+  if(c.curb)w4Detach(c);c.rest=false;c.curb=null;c.driver=null;c.ai=null;c.towed=t;c.towEnd=end;t.tow=c;
   if(!t._max0)t._max0=t.max;t.max=t._max0*.75;if(t.ai&&t.ai.cruise)t.ai.cruise*=.85;w4TowPos(t,0,true);}
 function w4Release(t,c){c=c||(t&&t.tow);if(t){t.tow=null;if(t._max0){t.max=t._max0;t._max0=0;}}if(c){c.towed=null;c.vx=(t?t.vx:0)*.5;c.vy=(t?t.vy:0)*.5;c.av=0;}}
 // trailer constraint: hooked end sits on the wheel-lift, the free end trails behind
@@ -34,7 +37,7 @@ function w4StartScene(c,opt){opt=opt||{};if(W4.scene||!c||c.towed||c.driver||c.l
   return S;}
 function w4EndScene(S,ok){const t=S.truck,c=S.car,p=S.op;W4.scene=null;
   if(p){p.towOp=null;if(ok){const i=peds.indexOf(p);if(i>=0)peds.splice(i,1);}else if(!p.dead){p.state='wander';p.t=rr(1,3);}}
-  if(cars.includes(t)&&!t.wreck&&t.driver==='ai'&&t.ai){if(ok&&cars.includes(c)&&!c.wreck&&!c.driver){w4Attach(t,c,S.end);W4.stats.hooked++;}else W4.stats.aborted++;
+  if(cars.includes(t)&&!t.wreck&&t.driver==='ai'&&t.ai){if(ok&&cars.includes(c)&&!c.wreck&&!c.driver&&!hasPlayerDriver(c)){w4Attach(t,c,S.end);W4.stats.hooked++;}else W4.stats.aborted++;
     t.ai.mode='traffic';t.ai.pull={wait:0,go:false,t:0};t.ai.init=false;}else W4.stats.aborted++;}
 function w4TickScene(dt){const S=W4.scene;if(!S)return;const t=S.truck,c=S.car,p=S.op;
   const tOk=cars.includes(t)&&!t.wreck&&t.driver==='ai'&&t.ai&&t.ai.mode==='towhook',cOk=cars.includes(c)&&!c.wreck&&!c.driver&&!c.towed,pOk=p&&!p.dead&&peds.includes(p)&&p.towOp===S;
@@ -108,10 +111,19 @@ function w4ParkDone(c,st){c.x=st.x;c.y=st.y;c.a=st.a;c.vx=c.vy=c.av=c.vf=0;c.th=
 hookWrap('aiTraffic','v4w.aiTraffic',(o=>function(c,dt){const ai=c.ai;if(ai&&ai.pull){w4Pull(c,dt);return;}if(ai&&ai.park){w4ParkDrive(c,dt,o);return;}o(c,dt);}));
 // ---------------- player towing ----------------
 function w4HookTarget(t){const h=w4Hitch(t);let best=null,bd=22;
-  for(const c of cars){if(c===t||c===player.inCar||c.towed||c.tow)continue;if(Math.abs(c.x-h[0])>50||Math.abs(c.y-h[1])>50)continue;const fx=Math.cos(c.a),fy=Math.sin(c.a);
+  for(const c of cars){if(c===t||c.towed||c.tow||c.boat||(c.lvl|0)!==(t.lvl|0))continue;if(Math.abs(c.x-h[0])>50||Math.abs(c.y-h[1])>50||hasPlayerDriver(c))continue;const fx=Math.cos(c.a),fy=Math.sin(c.a);
     for(const e of[1,-1]){const d=Math.hypot(c.x+fx*e*c.L/2-h[0],c.y+fy*e*c.L/2-h[1]);if(d<bd){bd=d;best={c,end:e,d};}}}return best;}
-function w4Drop(t){const c=t.tow;if(!c)return;w4Release(t,c);W4.stats.playerDrop++;sfx('door');
-  const ch=nearestPOI('chop',c.x,c.y);if(ch&&!c.wreck&&Math.hypot(ch.spot.x-c.x,ch.spot.y-c.y)<80){const v=Math.round((CAR_VALUE[c.type]||400)*.4);addMoney(v);W4.stats.chop++;
+function w4Drop(t){const c=t.tow;if(!c)return;
+  // A player may have taken the driver's seat after the hook was attached.
+  if(c.towed!==t||hasPlayerDriver(c)||!cars.includes(c)){
+    // Do not impart the truck's velocity to someone else's vehicle.
+    if(c.towed===t)c.towed=null;
+    t.tow=null;
+    w4Release(t);
+    return;
+  }
+  w4Release(t,c);W4.stats.playerDrop++;sfx('door');
+  const ch=nearestPOI('chop',c.x,c.y);if(ch&&!c.wreck&&!c._gone&&!c.lvl&&Math.hypot(ch.spot.x-c.x,ch.spot.y-c.y)<80){const v=Math.round((CAR_VALUE[c.type]||400)*.4);addMoney(v);W4.stats.chop++;
     const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);notify('CHOP SHOP PAID $'+v+' FOR THE TOWED '+CAR_TYPES[c.type].name,'money');sfx('pick');}
   else msg(CAR_TYPES[c.type].name+' DROPPED','#fc6',1.4);}
 function w4TowAction(){const t=player.inCar;if(!t||t.type!=='tow'||interior||state!=='play')return false;

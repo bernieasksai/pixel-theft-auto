@@ -49,7 +49,7 @@ function drawV9(){const p=player;if(state==='title'||interior)return;if(V9.limbs
   g.restore();}
 hookWrap('dnLight','v9m.dnLight',(o=>function(){o.apply(this,arguments);try{drawV9();}catch(e){if(!V9.err)V9.err='draw:'+e;}}));
 // shops: swords at pawn shops (always stocked), chainsaw + fuel at gas stations
-function giveMelee9(wi){const p=player;if(p.ammo[wi]>0){if(typeof addSpare8==='function')addSpare8(wi);return;}p.ammo[wi]=Infinity;msg(WEAPONS[wi].name+' ACQUIRED  (TAP = CUT, HOLD = HEAVY SLASH)','#ff8',2.2);}
+function giveMelee9(wi){const p=player;if(p.ammo[wi]>0)return addSpare8(wi,'shop');p.ammo[wi]=Infinity;msg(WEAPONS[wi].name+' ACQUIRED  (TAP = CUT, HOLD = HEAVY SLASH)','#ff8',2.2);}
 const SW9_STOCK=[{id:'katana9',name:'Katana',price:450,tier:'SWORD',note:'Quiet. Tap = quick cut, hold + release = heavy slash (2 targets)',fn:()=>giveMelee9(WI_KATANA)},
   {id:'machete9',name:'Machete',price:220,tier:'SWORD',note:'Quiet, fast. Tap = cut, hold = heavy slash',fn:()=>giveMelee9(WI_MACHETE)}];
 openPawn=hookify('openPawn',openPawn);
@@ -85,7 +85,7 @@ PTA.melee.limbs=()=>V9.limbs;
 
 // v9hs: hardware store menu (chainsaw, fuel, machete, tools, sell spares). Gas stations keep fuel only (see v9m).
 function hwItems9(q){const p=player,it=[],own=p.ammo[WI_SAW]>0||!!(p.owned&&p.owned[WI_SAW]);
-  it.push({label:own?'Spare chainsaw':'Chainsaw (+100 fuel)',price:900,note:'Hold fire to rev. Shreds anything it touches. VERY loud - cops come fast',act:buy(900,()=>{if(own){if(typeof addSpare8==='function')addSpare8(WI_SAW);return;}p.ammo[WI_SAW]=100;p.owned=p.owned||[];p.owned[WI_SAW]=true;msg('CHAINSAW ACQUIRED - HOLD FIRE TO REV','#ff8',2);})});
+  it.push({label:own?'Spare chainsaw':'Chainsaw (+100 fuel)',price:900,note:'Hold fire to rev. Shreds anything it touches. VERY loud - cops come fast',act:buy(900,()=>{if(p.ammo[WI_SAW]>0||p.owned?.[WI_SAW])return addSpare8(WI_SAW,'shop');p.ammo[WI_SAW]=100;p.owned=p.owned||[];p.owned[WI_SAW]=true;msg('CHAINSAW ACQUIRED - HOLD FIRE TO REV','#ff8',2);})});
   it.push({label:'Chainsaw fuel +100',price:40,dis:!own,why:'NO CHAINSAW YET',note:'Gas stations sell fuel too',act:buy(40,()=>{p.ammo[WI_SAW]=Math.floor(p.ammo[WI_SAW]||0)+100;msg('FUEL +100','#ff8',1.2);})});
   it.push({label:p.ammo[WI_MACHETE]>0?'Spare machete':'Machete',price:220,note:'Quiet, fast. Tap = cut, hold = heavy slash',act:buy(220,()=>giveMelee9(WI_MACHETE))});
   for(const id of['slimjim','lockpick','cutter']){const t=ST_TOOLS.find(x=>x.id===id);if(!t)continue;const ok=!t.ok||t.ok();it.push({label:t.name,price:t.price,note:t.note,dis:!ok,why:tools[id]?'ALREADY OWNED':'ALREADY HAVE A BETTER ONE',act:buy(t.price,()=>{t.fn();msg(t.name.toUpperCase()+' BOUGHT','#ff8',1.4);})});}

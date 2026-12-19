@@ -40,7 +40,10 @@ function openPawn(o){if(!o.stock||gtime>o.stockT){o.stockT=gtime+300;const pool=
       act:()=>{player.inv.splice(i,1);addMoney(v);sfx('cash');gainXP(2);career.fenced=(career.fenced||0)+1;}});});
     if(inv.length>1){const tot=inv.reduce((s,x)=>s+pawnOffer(o,x),0);it.push({label:'Sell everything',right:'+$'+tot,act:()=>{career.fenced=(career.fenced||0)+player.inv.length;gainXP(player.inv.length*2);player.inv=[];addMoney(tot);sfx('cash');}});}
     if(!inv.length)it.push({label:'(nothing to sell)',dis:true,why:'ROB SOME HOUSES FIRST'});
-    for(const e of o.stock){if(e.sold||(e.s.ok&&!e.s.ok()))continue;it.push({label:'Buy: '+e.s.name,price:e.s.price,note:e.s.note||'Used. No refunds.',act:buy(e.s.price,()=>{e.s.fn();e.sold=true;})});}
+    for(const e of o.stock){if(e.sold||(e.s.ok&&!e.s.ok()))continue;it.push({label:'Buy: '+e.s.name,price:e.s.price,note:e.s.note||'Used. No refunds.',act:buy(e.s.price,()=>{
+        if(e.sold||!o.stock.includes(e)||(e.s.ok&&!e.s.ok())||e.s.fn()===false)return false;
+        e.sold=true;
+      })});}
     it.push({label:'Leave',act:closeMenu});
     openMenu({title:o.name,sub:'WALLET $'+player.money+'   CARRYING '+carryW()+'/'+carryCap()+' kg',items:it,reopen:f});};f();}
 function openShop(o){if(o.type==='clothing')return openClothing(o,false);if(o.type==='pawn')return openPawn(o);
@@ -64,11 +67,15 @@ function openStash(o){const f=()=>{const it=[],p=player;
 function poiPrompt3(o,d,cand){
   if(o.type==='house'){if(o.locked&&gtime>o.unlockT){if(player.pick)cand('E',d,'Picking the lock...',()=>{});else cand('E',d,'Pick the lock: '+o.name+(tools.lockpick?'':' (slow)'),()=>startPick(o));cand('R',d,tools.cutter?'Cut the glass (quiet)':'Kick the door in (loud)',()=>kickDoor(o));}
     else cand('E',d,(o.empty>gtime?'(cleaned out) ':'')+'Sneak into '+o.name,()=>enterInterior(o));return true;}
-  if(o.type==='apt'){if(o.owned){cand('E',d,'Enter '+o.name,()=>enterInterior(o));if(garages[o.id])cand('R',d,'Take out your '+CAR_TYPES[garages[o.id].type].name.toLowerCase(),()=>takeCar(o));}
-    else cand('E',d,'Buy '+o.name+' ($'+o.price+')',()=>buyApt(o));return true;}
+  if(o.type==='apt'){if(o.owned){cand('E',d,'Enter '+o.name,()=>enterInterior(o));const parked=garages[o.id];
+      if(parked&&mpIsLocal(player))cand('R',d,'Take out your '+CAR_TYPES[parked.type].name.toLowerCase(),()=>takeCar(o,parked));}
+    else cand('E',d,mpIsLocal(player)?'Buy '+o.name+' ($'+o.price+')':'Buy '+o.name+' (host only)',()=>buyApt(o));return true;}
   return false;}
 function carPrompt3(c,sp,cand){for(const o of pois){if(o.type!=='apt'||!o.owned)continue;const d=Math.hypot(c.x-o.spot.x,c.y-o.spot.y);
-  if(d<38&&sp<80)cand('E',d,garages[o.id]?'Swap with your stored '+CAR_TYPES[garages[o.id].type].name.toLowerCase():'Park it in your garage',()=>storeCar(o));}}
+  if(d<38&&sp<80&&canStoreCar(o,c)){
+    const parked=garages[o.id];
+    cand('E',d,parked?'Swap with your stored '+CAR_TYPES[parked.type].name.toLowerCase():'Park it in your garage',()=>storeCar(o,c,parked));
+  }}}
 function interiorPrompt3(cand){const r=interior;for(const n of r.npcs){if(n.role!=='resident'||n.dead||n.state!=='call')continue;const d=Math.hypot(player.x-n.x,player.y-n.y);if(d<45)cand('R',d,player.wp>0?'Intimidate them (stop the call)':'Grab their phone',()=>intimidate(n));}}
 
 // ---------------- HUD ----------------
