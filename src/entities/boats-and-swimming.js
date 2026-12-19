@@ -18,7 +18,28 @@ function makeBoat(kind,x,y,a){const c=makeCar('sedan',x,y,a),t=CAR_TYPES[kind];
 const waterAt5=(x,y)=>{const tx=Math.floor(x/T),ty=Math.floor(y/T);if(tx<0||ty<0||tx>=N||ty>=N)return false;const k=ty*N+tx,t=map[k];return t===SEA||(t===ROAD&&BRIDGE5[k]===1);};
 const seaAt5=(x,y)=>{const tx=Math.floor(x/T),ty=Math.floor(y/T);if(tx<0||ty<0||tx>=N||ty>=N)return false;return map[ty*N+tx]===SEA;};
 function openWater5(x,y,r){for(const [dx,dy] of[[0,0],[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,-r],[r,-r],[-r,r]])if(!waterAt5(x+dx,y+dy))return false;return true;}
-function playerOnWater5(){const p=player;if(p.inCar)return !!p.inCar.boat;return !!p.swim;}
+function playerOnWater5(p=player){return p.inCar?!!p.inCar.boat&&!p.inCar.wreck:!!p.swim;}
+function waterSuspect5(p){
+  return plAlive(p)&&!plInsideOf(p)&&plStars(p)>=2&&playerOnWater5(p);
+}
+// Keep pursuit and arrest progress on one suspect. A boat must reacquire
+// a real waterborne target when a suspect swims ashore or disconnects.
+function boatTarget5(c){
+  const cb=c.cb;
+  if(!cb||cb.leave)return null;
+  let target=mpByEid(cb.tgtEid);
+  if(waterSuspect5(target))return target;
+  target=null;
+  let best=Infinity;
+  for(const p of players){
+    if(!waterSuspect5(p))continue;
+    const b=plBody(p),d=(b.x-c.x)**2+(b.y-c.y)**2;
+    if(d<best){best=d;target=p;}
+  }
+  cb.tgtEid=target?.eid||0;
+  cb.bust=0;
+  return target;
+}
 // boat vs tiles: like carTiles but soft on sand and no damage for gentle bumps
 function boatTiles5(c){const fx=Math.cos(c.a),fy=Math.sin(c.a),o=c.L/2-c.W/2,r=c.W/2;let hit=false;
   for(const s of[o,-o,0]){const p={x:c.x+fx*s,y:c.y+fy*s};const n=resolveCircleTiles(p,r);if(!n)continue;hit=true;
@@ -60,8 +81,10 @@ function boatAI5(c,dt){const ai=c.bai,R0=ROUTES5[ai.r],q=R0[ai.i];const dx=q[0]-
   for(const o of cars){if(o===c||!o.boat)continue;const ox=o.x-c.x,oy=o.y-c.y,f=ox*Math.cos(c.a)+oy*Math.sin(c.a),l=Math.abs(-ox*Math.sin(c.a)+oy*Math.cos(c.a));if(f>0&&f<90&&l<22)th=Math.min(th,f<45?-.4:.15);}
   if(player.swim&&Math.hypot(player.x-c.x,player.y-c.y)<80)th=Math.min(th,0);
   c.th=Math.abs(diff)>1.4?Math.min(th,.25):th;c.st=clamp(diff*2.4,-1,1);c.hb=false;}
-function copBoatAI5(c,dt){const cb=c.cb,tg=plBody(plChaseTarget(c)),dx=tg.x-c.x,dy=tg.y-c.y,d=Math.hypot(dx,dy);
-  if(stars<2||state!=='play')cb.leave=true;
+function copBoatAI5(c,dt){
+  const cb=c.cb,target=boatTarget5(c),tg=plBody(target||nearestPlayer(c.x,c.y));
+  const dx=tg.x-c.x,dy=tg.y-c.y,d=Math.hypot(dx,dy);
+  if(!target)cb.leave=true;
   if(cb.leave){const a=waterHeading5(c,Math.atan2(-dy,-dx),110);c.st=clamp(angDiff(a,c.a)*2.4,-1,1);c.th=.8;c.siren=false;if(d>900&&outOfSightAll(c.x,c.y,80))c._gone=true;return;}
   c.siren=true;if(d<420&&los(c.x,c.y,tg.x,tg.y))lastSeen=0;
   const a=waterHeading5(c,Math.atan2(dy,dx),Math.min(120,d)),diff=angDiff(a,c.a);c.st=clamp(diff*2.6,-1,1);
@@ -72,8 +95,8 @@ function copBoatAI5(c,dt){const cb=c.cb,tg=plBody(plChaseTarget(c)),dx=tg.x-c.x,
   if(!player.inCar&&player.swim&&d<30){cb.bust+=dt;if(cb.bust>1.2){V5.stats.boatBusts=(V5.stats.boatBusts||0)+1;busted();}}
   else if(player.inCar&&player.inCar.boat&&slow&&carDist(player.inCar,c.x,c.y)<c.L*.6){cb.bust+=dt;if(cb.bust>1.8){V5.stats.boatBusts=(V5.stats.boatBusts||0)+1;busted();}}
   else cb.bust=Math.max(0,cb.bust-dt);}
-function spawnCopBoat5(force){const p=plBody(nearestPlayer(focus.x,focus.y));for(let i=0;i<40;i++){const a=R()*TAU,d=force?rr(260,420):rr(480,720),x=p.x+Math.cos(a)*d,y=p.y+Math.sin(a)*d;
-    if(!openWater5(x,y,40))continue;if(!force&&nearAnyPlayer(x,y,60))continue;const c=makeBoat('policeboat',x,y,a+PI);c.driver='copboat';c.cb={shootT:2,bust:0,leave:false};c.siren=true;c.keep=true;cars.push(c);V5.stats.copBoats++;return c;}return null;}
+function spawnCopBoat5(force,target=nearestPlayer(focus.x,focus.y)){const p=plBody(target);for(let i=0;i<40;i++){const a=R()*TAU,d=force?rr(260,420):rr(480,720),x=p.x+Math.cos(a)*d,y=p.y+Math.sin(a)*d;
+    if(!openWater5(x,y,40))continue;if(!force&&nearAnyPlayer(x,y,60))continue;const c=makeBoat('policeboat',x,y,a+PI);c.driver='copboat';c.cb={shootT:2,bust:0,leave:false,tgtEid:target.eid};c.siren=true;c.keep=true;cars.push(c);V5.stats.copBoats++;return c;}return null;}
 function spawnCruiser5(r){const R0=ROUTES5[r],p=focus;const opts=[];for(let i=0;i<R0.length;i++){const q=R0[i],q2=R0[(i+1)%R0.length];for(let s=0;s<1;s+=.25){const x=q[0]+(q2[0]-q[0])*s,y=q[1]+(q2[1]-q[1])*s,d=Math.hypot(x-p.x,y-p.y);
       if(d>420&&d<1300&&outOfSightAll(x,y,80)&&openWater5(x,y,30))opts.push({x,y,i:(i+1)%R0.length,a:Math.atan2(q2[1]-q[1],q2[0]-q[0])});}}
   if(!opts.length)return null;const o=pick(opts),c=makeBoat(pick(['speedboat','speedboat','fishing','jetski']),o.x,o.y,o.a);c.driver='boatai';c.bai={r,i:o.i,cruise:rr(.45,.7)};cars.push(c);V5.stats.cruisers++;return c;}
@@ -134,18 +157,22 @@ function v5Tick(dt){
   for(let i=wakes5.length-1;i>=0;i--){wakes5[i].t+=dt;if(wakes5[i].t>1.8)wakes5.splice(i,1);}
   V5.tick=(V5.tick||0)-dt;if(V5.tick>0)return;V5.tick=.5;
   v5Moor();
-  const onW=state==='play'&&player.active&&playerOnWater5();
-  if(onW)V5.wetT=gtime;
-  const cops=cars.filter(c=>c.driver==='copboat'&&!c.wreck&&!(c.cb&&c.cb.leave));
-  const want=(state==='play'&&stars>=2&&onW)?(stars>=4?2:1):0;
-  if(cops.length<want&&(V5.copT||0)<gtime){if(spawnCopBoat5(false))V5.copT=gtime+4;}
-  if(state==='play'&&gtime-(V5.wetT||-99)>25)for(const c of cops)c.cb.leave=true;
+  // A single fleet covers all players. Match the highest wanted level
+  // without multiplying the cap by player count.
+  const suspects=state==='title'?[]:players.filter(waterSuspect5).sort((a,b)=>plStars(b)-plStars(a));
+  const want=suspects.length?(plStars(suspects[0])>=4?2:1):0;
+  const cops=cars.filter(c=>c.driver==='copboat'&&!c.wreck&&c.cb&&!c.cb.leave);
+  for(let i=want;i<cops.length;i++)cops[i].cb.leave=true;
+  if(cops.length<want&&(V5.copT||0)<gtime){
+    const target=suspects.find(p=>!cops.some(c=>c.cb.tgtEid===p.eid))||suspects[0];
+    if(spawnCopBoat5(false,target))V5.copT=gtime+4;
+  }
   for(let r=0;r<ROUTES5.length;r++){const has=cars.some(c=>c.driver==='boatai'&&c.bai&&c.bai.r===r);if(has)continue;
     const near=ROUTES5[r].some(q=>Math.hypot(q[0]-focus.x,q[1]-focus.y)<1800);if(near&&R()<ch60(.25,dt))spawnCruiser5(r);}
   for(const c of cars){if(c.driver==='boatai'&&plDist(c.x,c.y)>2000&&outOfSightAll(c.x,c.y,80))c._gone=true;
     if(c.boat&&!c.moor&&!c.driver&&c.everPlayer&&plDist(c.x,c.y)>2600&&!hasPlayerDriver(c))c._gone=true;}
   if(cars.some(c=>c._gone)){for(const c of cars)if(c._gone&&c.moor&&c.moor.c===c&&!hasPlayerDriver(c))releaseBerth5(c.moor);cars=cars.filter(c=>!c._gone||hasPlayerDriver(c));}}
-hookWrap('update','v5m.v5Tick',(o=>function(dt){o(dt);if(state==='play'||state==='title')v5Tick(dt);}));
+hookWrap('update','v5m.v5Tick',(o=>function(dt){o(dt);if(state==='play'||state==='title'||(MP.on&&state==='dead'))v5Tick(dt);}));
 // ---------------------------------------------------------------- car physics hook: boats, sinking cars, water modes
 function v5Bail(c,txt){if(player.inCar!==c)return;player.inCar=null;c.driver=null;c.th=c.st=0;c.hb=false;player.x=c.x;player.y=c.y;player.swim=true;
   V5.stats.bails++;msg(txt||'YOU BAILED OUT - SWIM!','#7cf',2.2);sfx('door');for(let i=0;i<10;i++)addP(c.x+rr(-10,10),c.y+rr(-10,10),rr(-40,40),rr(-40,40),rr(.3,.6),rr(2,3),'#dff',false);}

@@ -3,17 +3,49 @@
 //  cross-level isolation, cops using ramps / waiting at the exit, deck
 //  population, roof jump, and the layered fake-3D garage renderer.
 // ======================================================================
-let _gL=null,_gLT=-1;
-function garLists(){if(_gLT===gtime&&_gL)return _gL;_gLT=gtime;const P=[[],[],[]],C=[[],[],[]];for(const p of peds)P[Math.min(2,p.lvl|0)].push(p);for(const c of cars)C[Math.min(2,c.lvl|0)].push(c);_gL={P,C};return _gL;}
+// Reuse a deck's membership and reference snapshot until the clock advances,
+// the world arrays change, or a ramp changes an actor's deck.
+let _gL=null;
+function garLists(){
+  if(_gL&&_gL.time===gtime&&_gL.cars===cars&&_gL.peds===peds&&
+     _gL.nc===cars.length&&_gL.np===peds.length)return _gL;
+  const P=[[],[],[]],C=[[],[],[]];
+  for(const p of peds)P[Math.min(2,p.lvl|0)].push(p);
+  for(const c of cars)C[Math.min(2,c.lvl|0)].push(c);
+  return _gL={P,C,time:gtime,cars,peds,np:peds.length,nc:cars.length,
+    originalP:[],originalC:[]};
+}
+function garStepDeck(e){
+  const before=e.lvl|0;
+  garRampTick(e);
+  if(before!==(e.lvl|0))_gL=null;
+}
 function garNear(e){let b=null,bd=1e18;for(const G of GAR.list){const d=(e.x-G.cx)**2+(e.y-G.cy)**2;if(d<bd){bd=d;b=G;}}return b&&bd<700*700?b:null;}
-function garMerge(orig,list,snap,now){// fold changes made to the per-level list back into the real array
-  const n0=snap.length;let same=now===list&&list.length>=n0;if(same)for(let i=0;i<n0;i++)if(list[i]!==snap[i]){same=false;break;}
-  if(same){for(let i=n0;i<list.length;i++)orig.push(list[i]);list.length=n0;return orig;}
-  const ns=new Set(now),ls=new Set(snap),rm=new Set(snap.filter(x=>!ns.has(x)));const out=orig.filter(x=>!rm.has(x));for(const x of now)if(x&&!ls.has(x))out.push(x);_gLT=-1;return out;}
+function garMerge(orig,list,snap,now,level,height){
+  // A remove and a spawn can leave the length unchanged. Compare identities
+  // against the shared snapshot before taking the fast path.
+  if(now===list&&now.length===snap.length){
+    let i=0;
+    while(i<snap.length&&now[i]===snap[i])i++;
+    if(i===snap.length)return orig;
+  }
+  _gL=null;
+  const prior=new Set(snap),present=new Set(now);
+  const removed=snap.some(e=>!present.has(e));
+  const out=removed?orig.filter(e=>!prior.has(e)||present.has(e)):orig;
+  for(const e of now)if(e&&!prior.has(e)){
+    if(e.lvl==null){e.lvl=level;e._gz=height;}
+    out.push(e);
+  }
+  return out;
+}
 // run fn as entity e (isP: the player) on its own level
 function garCall(e,isP,fn){if(!GAR.active)return fn();
   const me=player.inCar||player,L=Math.min(2,(isP?me.lvl:e.lvl)|0),G=garNear(isP?me:e);if(!G&&!L)return fn();
-  const lists=garLists(),sp=peds,sc=cars,lp=lists.P[L],lc=lists.C[L],np0=lp.length,nc0=lc.length,lp0=lp.slice(),lc0=lc.slice(),PL=me.lvl|0;let fk=null;
+  const lists=garLists(),sp=peds,sc=cars,lp=lists.P[L],lc=lists.C[L],PL=me.lvl|0;
+  const lp0=lists.originalP[L]||(lists.originalP[L]=lp.slice());
+  const lc0=lists.originalC[L]||(lists.originalC[L]=lc.slice());
+  let fk=null;
   if(!isP&&e!==player.inCar&&PL!==L&&G&&player.active){
     const chase=(e.cop&&stars>0)||e.hostile||(e.driver==='cop'&&e.ai&&e.ai.mode==='chase');let f=null;
     if(chase){if(e.L){if(L===0){f=G.exits.reduce((a,b)=>Math.hypot(b.x-e.x,b.y-e.y)<Math.hypot(a.x-e.x,a.y-e.y)?b:a);}else f=garRoute(G,e,L,0);}else f=garRoute(G,e,L,PL);}
@@ -21,19 +53,31 @@ function garCall(e,isP,fn){if(!GAR.active)return fn();
     player.x=f.x;player.y=f.y;if(player.inCar){player.inCar.x=f.x;player.inCar.y=f.y;}if(e.cop||e.hostile||e.gun)e.shootT=Math.max(e.shootT||0,.25);GAR.stats.routed=(GAR.stats.routed||0)+1;}
   else if(!isP&&e!==player.inCar&&PL===L&&G&&player.active&&((e.cop&&stars>0)||e.hostile)){const f=garLaneOut(G,e,L,me);
     if(f){fk=[player.x,player.y,player.inCar&&player.inCar.x,player.inCar&&player.inCar.y];player.x=f.x;player.y=f.y;if(player.inCar){player.inCar.x=f.x;player.inCar.y=f.y;}e.shootT=Math.max(e.shootT||0,.25);}}
-  const nb=bullets.length;LVC=L;peds=lp;cars=lc;
-  try{fn();}finally{LVC=0;const np=peds,nc=cars;
-    for(let i=np0;i<np.length;i++)if(np[i]&&np[i].lvl==null){np[i].lvl=L;np[i]._gz=e._gz||0;}for(let i=nc0;i<nc.length;i++)if(nc[i]&&nc[i].lvl==null){nc[i].lvl=L;nc[i]._gz=e._gz||0;}
-    peds=garMerge(sp,lp,lp0,np);cars=garMerge(sc,lc,lc0,nc);
+  const nb=bullets.length,previous=LVC;LVC=L;peds=lp;cars=lc;
+  try{fn();}finally{LVC=previous;
+    peds=garMerge(sp,lp,lp0,peds,L,e._gz||0);
+    cars=garMerge(sc,lc,lc0,cars,L,e._gz||0);
     if(fk){player.x=fk[0];player.y=fk[1];if(player.inCar){player.inCar.x=fk[2];player.inCar.y=fk[3];}}
     for(let i=nb;i<bullets.length;i++)if(bullets[i].lvl==null)bullets[i].lvl=L;}}
-hookWrap('updateCar','v6h.updateCar',(o=>function(c,dt){if(c._fly){try{garFlyStep(c,dt);}catch(e){c._fly=null;c._gz=0;}return;}garCall(c,false,()=>o(c,dt));if(GAR.active||c.lvl){garRampTick(c);if(c===player.inCar){player.lvl=c.lvl;player._gz=c._gz;}}}));
-hookWrap('updatePed','v6h.updatePed',(o=>function(p,dt){garCall(p,false,()=>o(p,dt));if((GAR.active||p.lvl)&&!p.dead)garRampTick(p);}));
-hookWrap('updatePlayer','v6h.updatePlayer',(o=>function(dt){garCall(player,true,()=>o(dt));if(GAR.active||player.lvl){if(player.inCar){player.lvl=player.inCar.lvl|0;player._gz=player.inCar._gz||0;}else garRampTick(player);}}));
+hookWrap('updateCar','v6h.updateCar',(o=>function(c,dt){if(c._fly){try{garFlyStep(c,dt);}catch(e){c._fly=null;c._gz=0;}return;}garCall(c,false,()=>o(c,dt));if(GAR.active||c.lvl){garStepDeck(c);if(c===player.inCar){player.lvl=c.lvl;player._gz=c._gz;}}}));
+hookWrap('updatePed','v6h.updatePed',(o=>function(p,dt){garCall(p,false,()=>o(p,dt));if((GAR.active||p.lvl)&&!p.dead)garStepDeck(p);}));
+hookWrap('updatePlayer','v6h.updatePlayer',(o=>function(dt){garCall(player,true,()=>o(dt));if(GAR.active||player.lvl){if(player.inCar){player.lvl=player.inCar.lvl|0;player._gz=player.inCar._gz||0;}else garStepDeck(player);}}));
 hookWrap('carCar','v6h.carCar',(o=>function(a,c){if((a.lvl|0)!==(c.lvl|0)||a._fly||c._fly)return;return o(a,c);}));
 // ---------------------------------------------------------------- deck population + roof jump
 GAR.dim=.16;const GAR_TYPES=['sedan','sport','taxi','van','pickup','compact'];
-function garManage(){for(const G of GAR.list){const d=plDist(G.cx,G.cy),vis=nearAnyPlayer(G.cx,G.cy,200);
+function garOutdoor(p){
+  return plAlive(p)&&!plInsideOf(p)&&(p.mpG?p.mpG.state:state)==='play';
+}
+function garDistance(G){
+  let distance=Infinity;
+  for(const p of players)if(garOutdoor(p)){
+    const b=plBody(p);
+    distance=Math.min(distance,Math.hypot(b.x-G.cx,b.y-G.cy));
+  }
+  return distance;
+}
+function garManage(){for(const G of GAR.list){
+  const d=garDistance(G),vis=players.some(p=>garOutdoor(p)&&plInView(p,G.cx,G.cy,200));
   if(d<1500){for(const s of G.stalls){const c=s.car;if(c&&cars.includes(c)&&!c.wreck&&c.gar===G.id&&Math.hypot(c.x-s.x,c.y-s.y)<60)continue;
       if(c&&c.gar===G.id&&(c.driver||c.wreck)){c.gar=null;if(!c.missionCar)c.keep=false;}s.car=null;if(vis&&s.filled)continue;
       if(cars.some(q=>(q.lvl|0)===s.lvl&&Math.hypot(q.x-s.x,q.y-s.y)<26))continue;
@@ -41,12 +85,28 @@ function garManage(){for(const G of GAR.list){const d=plDist(G.cx,G.cy),vis=near
     for(const s of G.pedSpots){const p=s.ped;if(p&&peds.includes(p)&&!p.dead&&p.lvl===s.lvl)continue;s.ped=null;if(vis&&s.filled)continue;if(R()<.35&&s.filled)continue;
       const np=makePed(s.x,s.y,false);np.lvl=s.lvl;np._gz=G.H[s.lvl];np.keep=true;np.gar=G.id;peds.push(np);s.ped=np;s.filled=true;}}
   else if(d>1900){cars=cars.filter(c=>!(c.gar===G.id&&!c.driver&&c!==player.inCar));peds=peds.filter(p=>!(p.gar===G.id));for(const s of G.stalls){s.car=null;s.filled=false;}for(const s of G.pedSpots){s.ped=null;s.filled=false;}}}}
-// v6j: roof jump - hit the kicker heading east at speed and the car launches off the roof, flies over the parapet and lands on the street
-function garJump(dt){const c=player.inCar;for(const G of GAR.list){const K=G.kick;K.cd=Math.max(0,K.cd-dt);
-    if(c&&!c._fly&&!c.boat&&(c.lvl|0)===2&&!c._rmp&&K.cd<=0&&Math.abs(c.x-K.x)<K.w/2&&Math.abs(c.y-K.y)<K.h/2){const sp=Math.hypot(c.vx,c.vy);
-      if(sp>110&&(c.vx*K.dx+c.vy*K.dy)>sp*.55)garLaunch(c,G,sp);}}}
+// One cooldown per kicker, irrespective of the number of drivers. Switch
+// actor windows only on launch, so camera shake and audio stay with the driver.
+function garJump(dt){
+  for(const G of GAR.list){
+    const K=G.kick;
+    K.cd=Math.max(0,K.cd-dt);
+    if(K.cd>0)continue;
+    for(const p of players){
+      if(!garOutdoor(p)||(p!==player&&!p.mpG))continue;
+      const c=p.inCar;
+      if(!c||c._fly||c.boat||(c.lvl|0)!==2||c._rmp)continue;
+      if(Math.abs(c.x-K.x)>=K.w/2||Math.abs(c.y-K.y)>=K.h/2)continue;
+      const sp=Math.hypot(c.vx,c.vy);
+      if(sp<=110||c.vx*K.dx+c.vy*K.dy<=sp*.55)continue;
+      if(p===player)garLaunch(c,G,sp);
+      else mpRun(p,()=>garLaunch(c,G,sp));
+      break;
+    }
+  }
+}
 function garLaunch(c,G,sp){const v=Math.max(190,sp),T=.32+Math.min(v,520)/700;const ux=c.vx/sp,uy=c.vy/sp;
-  c._fly={t:0,T,z0:G.H[2],vx:ux*v,vy:uy*v,G,pay:true};c._jumped=true;c._air=T;c._airT=T;c.lvl=0;c._rmp=null;G.kick.cd=4;GAR.stats.launches=(GAR.stats.launches||0)+1;
+  c._fly={t:0,T,z0:G.H[2],vx:ux*v,vy:uy*v,G,pay:true};c._jumped=true;c._air=T;c._airT=T;c.lvl=0;c._rmp=null;_gL=null;G.kick.cd=4;GAR.stats.launches=(GAR.stats.launches||0)+1;
   if(c===player.inCar){player.lvl=0;}shakeA=Math.max(shakeA,3);try{sfx('crash');}catch(e){}}
 // flight step (replaces car physics while airborne): straight line, parabola-ish height, bonk + drop if it meets a wall at street level
 function garFlyStep(c,dt){const f=c._fly;f.t+=dt;const u=Math.min(1,f.t/f.T);
@@ -65,10 +125,22 @@ function garFlyStep(c,dt){const f=c._fly;f.t+=dt;const u=Math.min(1,f.t/f.T);
     if(f.pay&&okLand&&c===player.inCar){GAR.stats.jumps=(GAR.stats.jumps||0)+1;const n=GAR.stats.jumps;if(n<=1){addMoney(500);msg('ROOF JUMP!  UNIQUE STUNT BONUS +$500','#ffd23a',2.6);try{sfx('cash');}catch(e){}}else{msg(pondLand?'STUNT!  SPLASHDOWN!':'STUNT!','#ffd23a',1.6);}}
     if(c===player.inCar){player.lvl=0;player._gz=0;}}}
 let _garMT=0;
-hookWrap('update','v6h.garage',(o=>function(dt){const me=player.inCar||player;GAR.active=GAR.list.some(G=>Math.hypot(focus.x-G.cx,focus.y-G.cy)<1700);
-  if((me.lvl||me._gz)&&!me._fly&&!garAt(me.x,me.y,2)){me.lvl=0;me._gz=0;player.lvl=0;player._gz=0;}
-  o(dt);if(state==='play'&&!interior&&GAR.list.length){_garMT-=dt;if(_garMT<=0){_garMT=.5;try{garManage();}catch(e){console.error(e);}}try{garJump(dt);}catch(e){}}}));
-hookWrap('startGame','v6h.startGame',(o=>function(){player.lvl=0;player._gz=0;for(const G of GAR.list){for(const s of G.stalls){s.car=null;s.filled=false;}for(const s of G.pedSpots){s.ped=null;s.filled=false;}}return o.apply(this,arguments);}));
+hookWrap('update','v6h.garage',(o=>function(dt){
+  GAR.active=GAR.list.some(G=>garDistance(G)<1700);
+  if(!GAR.active)_gL=null;
+  for(const p of players)if(garOutdoor(p)){
+    const me=plBody(p);
+    if((me.lvl||me._gz)&&!me._fly&&!garAt(me.x,me.y,2)){
+      me.lvl=0;me._gz=0;p.lvl=0;p._gz=0;_gL=null;
+    }
+  }
+  o(dt);
+  if(!GAR.list.length||!players.some(garOutdoor))return;
+  _garMT-=dt;
+  if(_garMT<=0){_garMT=.5;garManage();}
+  garJump(dt);
+}));
+hookWrap('startGame','v6h.startGame',(o=>function(){_gL=null;_garMT=0;player.lvl=0;player._gz=0;for(const G of GAR.list){G.kick.cd=0;for(const s of G.stalls){s.car=null;s.filled=false;}for(const s of G.pedSpots){s.ped=null;s.filled=false;}}return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- drawing
 hookWrap('drawCar','v6h.drawCar',(o=>function(c){if((c._gz||0)>.001&&!GAR.drawing)return;if(c._air>0&&GAR.drawing){const t=1-c._air/c._airT,k=1+.32*Math.sin(Math.PI*t);
     g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.ellipse(c.x+6*k,c.y+6*k,c.L*.5,c.W*.5,c.a,0,TAU);g.fill();g.save();g.translate(c.x,c.y);g.scale(k,k);g.translate(-c.x,-c.y);o(c);g.restore();return;}return o(c);}));

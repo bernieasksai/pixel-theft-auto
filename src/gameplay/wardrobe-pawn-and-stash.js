@@ -3,7 +3,9 @@ function addOutfitToWardrobe(){for(const k of['top','pants','shoes','hat','glass
 function withPart(k,t,c){const o=JSON.parse(JSON.stringify(player.outfit));o[k]=t===null?null:{t,c};return o;}
 const ownedW=(k,t,c)=>t===null||wardrobe.has(wid(k,t,c));
 const wearingW=(k,t,c)=>{const cur=player.outfit[k];return t===null?!cur:!!cur&&cur.t===t&&cur.c===c;};
-function wear(k,t,c){player.outfit[k]=t===null?null:{t,c};addOutfitToWardrobe();sfx('pick');saveT=1;
+function wear(k,t,c){
+  if(wearingW(k,t,c))return;
+  player.outfit[k]=t===null?null:{t,c};addOutfitToWardrobe();sfx('pick');saveT=1;
   if(stars>0&&interior&&!interior.disguised&&k!=='shoes'&&k!=='pants'){interior.disguised=true;const ns=stars-1;heat=ns>0?STAR[ns]+5:0;stars=ns;lastSeen=99;msg('NEW LOOK! THE COPS LOST TRACK OF YOU (-1 STAR)','#8f8',2.5);}
   else msg('LOOKING GOOD','#c8f',1);}
 function openClothing(o,ward){const title=ward?'WARDROBE':o.name,sub=()=>(ward?'Wear anything you own for free':'WALLET $'+player.money)+(stars>0?'   (a new look sheds 1 star)':'');
@@ -19,7 +21,7 @@ function openClothing(o,ward){const title=ward?'WARDROBE':o.name,sub=()=>(ward?'
     items.push({label:'< Back',act:back});openMenu({title:title+' > '+c.name,sub:sub(),items,preview:true,roomSection:c.name,fittingKey:c.k,salon:c.salon,home:ward,reopen:f,back});};f();};
   const colors=(c,s,shown)=>{const f=()=>{const items=[];for(const col of c.colors){const own=!c.salon&&ownedW(c.k,s.t,col[1]);if(ward&&!own)continue;const on=wearingW(c.k,s.t,col[1]);
       items.push({label:s.name+' - '+col[0],fittingLabel:col[0],swatch:col[1],price:(own||on)?undefined:s.price,right:on?'WEARING':own?'OWNED':null,note:own?'In your wardrobe':c.salon?'A fresh cut':'Buying adds it to your wardrobe',outfit:withPart(c.k,s.t,col[1]),
-        act:()=>{if(on)return;if(!own&&!ward){if(player.money<s.price){msg('NOT ENOUGH CASH','#f88');sfx('hurt');return;}player.money-=s.price;sfx('cash');if(!c.salon)wardrobe.add(wid(c.k,s.t,col[1]));}wear(c.k,s.t,col[1]);}});}
+        act:()=>{if(wearingW(c.k,s.t,col[1]))return;if((c.salon||!ownedW(c.k,s.t,col[1]))&&!ward){if(player.money<s.price){msg('NOT ENOUGH CASH','#f88');sfx('hurt');return;}player.money-=s.price;sfx('cash');if(!c.salon)wardrobe.add(wid(c.k,s.t,col[1]));}wear(c.k,s.t,col[1]);}});}
     const back=()=>{styles(c);menu.sel=Math.max(0,menu.items.findIndex(it=>it.label===s.name));};
     items.push({label:'< Back',act:back});openMenu({title:title+' > '+s.name,sub:sub(),items,preview:true,sel:Math.max(0,items.findIndex(it=>it.swatch===shown)),roomSection:s.name+' / Color',fittingKey:c.k,salon:c.salon,home:ward,reopen:f,back});};f();};
   cats();}

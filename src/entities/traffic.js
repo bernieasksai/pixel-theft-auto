@@ -40,7 +40,11 @@ function laneAhead(c,look,lat,ignorePeds){const fx=Math.cos(c.a),fy=Math.sin(c.a
   if(!best)return null;const sp=best.vx!==undefined?(best.vx*fx+best.vy*fy):0;return{gap:bg,o:best,sp};}
 // clear stretch in a neighbouring lane? (lat = lateral offset of that lane, from -back to +fwd along c)
 function laneClear(c,lat,back,fwd){const fx=Math.cos(c.a),fy=Math.sin(c.a);
-  for(const o of cars){if(o===c)continue;const dx=o.x-c.x,dy=o.y-c.y;if(Math.abs(dx)>fwd+40||Math.abs(dy)>fwd+40)continue;const f=dx*fx+dy*fy,l=-dx*fy+dy*fx-lat;if(Math.abs(l)<20&&f>-back&&f<fwd)return false;}
+  // Project the full lane rectangle onto both world axes. A pull-out
+  // may need substantially more room behind the car than in front of it.
+  const length=Math.max(back,fwd),width=Math.abs(lat)+20;
+  const maxX=length*Math.abs(fx)+width*Math.abs(fy),maxY=length*Math.abs(fy)+width*Math.abs(fx);
+  for(const o of cars){if(o===c||(o.lvl|0)!==(c.lvl|0))continue;const dx=o.x-c.x,dy=o.y-c.y;if(Math.abs(dx)>maxX||Math.abs(dy)>maxY)continue;const f=dx*fx+dy*fy,l=-dx*fy+dy*fx-lat;if(Math.abs(l)<20&&f>-back&&f<fwd)return false;}
   for(const q of players)if(onFootAtLevel(q,c.lvl)){const dx=q.x-c.x,dy=q.y-c.y,f=dx*fx+dy*fy,l=-dx*fy+dy*fx-lat;if(Math.abs(l)<14&&f>-back&&f<fwd)return false;}
   return true;}
 function boxBusy(nd,me){for(const o of cars){if(o===me||o.wreck||(o.ai&&o.ai.waiting))continue;if(o.x>nd.x0&&o.x<nd.x1&&o.y>nd.y0&&o.y<nd.y1)return true;}return false;}

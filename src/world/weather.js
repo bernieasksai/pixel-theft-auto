@@ -41,6 +41,7 @@ function wxTick(dt){if(dt<=0)return;const run=state==='play'&&!phone.open&&!fade
   WX.mask=Math.max(0,WX.mask-dt*.45);
   // witnesses: rain + thunder cut hearing (sight is cut in stVis)
   if(WX.hear0==null)WX.hear0=ST_CFG.hear;ST_CFG.hear=WX.hear0*wxHearMul();
+  ST.vis=stVis(); // Weather updates after the local stealth tick.
   wxAudio(dt);}
 function wxStrike(o){o=o||{};WX.flashT=0;WX.stats.bolts++;WX.nextBolt=wxRR(5,13)/Math.max(.35,WX.light);const d=o.dist!=null?o.dist:wxR();
   WX.bolt={x:wxRR(.15,.85),y:wxRR(.25,.7),seed:(wxR()*1e6)|0,d};WX.thunder.push({t:.35+d*2.8,k:1-d*.6});return WX.bolt;}
@@ -52,7 +53,11 @@ function wxTag(){const T=WX_ST[WX.st];return T.tag?[T.tag,T.col]:null;}
 hookWrap('update','v7w.weather',(o=>function(dt){o(dt);try{wxTick(dt);}catch(e){}}));
 // ---------------------------------------------------------------- stealth: rain hides you, lightning lights you up
 stVis=hookify('stVis',stVis);
-hookWrap('stVis','v7w.stVis',(o=>function(){let v=o()*wxSightMul();if(WX.flash>.15&&!interior)v=Math.max(v,.95*WX.flash);return clamp(v,0,1);}));
+hookWrap('stVis','v7w.stVis',(o=>function(){
+  let v=o()*wxSightMul();
+  if(WX.flash>.15&&!interior)v=Math.max(v,.95*WX.flash);
+  return clamp(v,0,1)*ST_PERK.sight[stTier()];
+}));
 // ---------------------------------------------------------------- peds: fewer out, hurry, umbrellas
 if(typeof pzWantAt==='function')pzWantAt=hookify('pzWantAt',pzWantAt);
 if(typeof pzWantAt==='function')hookWrap('pzWantAt','v7w.pzWantAt',(o=>function(x,y,m){return o(x,y,m)*(1-.55*WX.rain);}));

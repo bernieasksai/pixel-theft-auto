@@ -8,6 +8,7 @@ function rsOwns(effect){
   return eid?eid===player.eid:!!player.local;
 }
 function rsClearEffects(){
+  CR9post.length=0;CR9pend=null;
   const S=RS8.stats;
   for(const c of cars){
     if(c.byPlayer&&rsOwns(c)){

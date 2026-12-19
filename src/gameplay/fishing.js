@@ -28,6 +28,8 @@ const FISH6_BY={};FISH6.forEach(f=>FISH6_BY[f.id]=f);
 const ZI6={shore:0,pier:1,marina:2,bay:3,boat:4,deep:5},ZN6={shore:'beach surf',pier:'port piers',marina:'marina',bay:'bayside',boat:'from a boat',deep:'deep water (boat)'};
 const COOL0=12,COOLER6=COOL0,V6={stats:{casts:0,bites:0,caught:0,snap:0,lost:0,miss:0,cancel:0,sold:0,ate:0,lastCancel:'',runs:0,fights:0,trolls:0},hour:null,force:null,lvlUp:null};
 let F6=null;const F6K={prev:false,tap:false};
+// The player object changes identity while another actor is being stepped.
+function ownsCast6(){return F6&&F6.casterEid===player.eid;}
 function FL(){let L=career.fish;if(!L||typeof L!=='object'){L=career.fish={n:{},best:{},tot:0,cash:0,ate:0,big:null,bait:{shrimp:0,lure:0},tut:0};}
   L.n=L.n||{};L.best=L.best||{};L.bait=L.bait||{shrimp:0,lure:0};if(!(L.lvl>=1))L.lvl=1;if(!(L.axp>=0))L.axp=0;if(!(L.pp>=0))L.pp=0;if(!L.perks||typeof L.perks!=='object')L.perks={};return L;}
 // ---------------------------------------------------------------- angler level + perks
@@ -96,7 +98,7 @@ function v6TrollPos(F){const c=F.car,u=F.st==='reel'?clamp(F.prog,0,1)*.6:0,d=(7
 function v6Start(av){const p=player,L=FL();let a;
   if(av.mode==='boat'){const c=p.inCar,s=[c.a+PI/2,c.a-PI/2];let bs=s[0],bw=-1;for(const aa of s){let w=0;for(let d=40;d<=150;d+=22)if(seaAt5(c.x+Math.cos(aa)*d,c.y+Math.sin(aa)*d))w++;if(w>bw){bw=w;bs=aa;}}a=bs;}
   else{a=av.spot.a;p.a=a;}
-  F6={st:'charge',mode:av.mode,spot:av.spot||null,zone:av.zone,car:p.inCar||null,a,pow:0,pdir:1,t:0,jig:0,miss:0,px:p.x,py:p.y,bait:{}};
+  F6={casterEid:p.eid,st:'charge',mode:av.mode,spot:av.spot||null,zone:av.zone,car:p.inCar||null,a,pow:0,pdir:1,t:0,jig:0,miss:0,px:p.x,py:p.y,bait:{}};
   if(av.troll){const F=F6;F.troll=true;F.pow=.5;F.st='wait';v6UseBait(F);v6TrollPos(F);F.cd=80;F.wait=v6Wait(F)*1.15;V6.stats.casts++;V6.stats.trolls++;sfx('swing');
     if(!L.tutT){L.tutT=1;msg('LINES OUT - TROLLING. KEEP IT SLOW, THE ROD HOLDER ALARM TELLS YOU WHEN A FISH BITES','#7cf',3.2);}return;}
   if(!L.tut){L.tut=1;msg(TOUCHUI?'HOLD CAST, RELEASE TO THROW':'HOLD '+KL('fish')+' TO CHARGE, RELEASE TO CAST','#7cf',2.6);}}
@@ -118,10 +120,25 @@ function v6Roll(F,f){const sk=Math.max(.6,2.2-F.pow*.4-(F.zone==='deep'?.5:0)-(F
 function v6Interrupt(){const p=player,F=F6;if(state!=='play'||interior||!p.active)return'';
   if(F.mode==='foot'){if(p.inCar||p.swim||Math.hypot(p.x-F.px,p.y-F.py)>8)return'';}
   else{if(p.inCar!==F.car||!F.car||F.car.wreck)return'';const sp=Math.hypot(F.car.vx,F.car.vy),fight=F.big&&F.st==='reel';
-    if(!fight&&F.st!=='card'){if(F.troll){if(sp>200)return'TOO FAST - LINES IN';}else{if(sp>48)return'BOAT MOVING - LINE IN';if(F.bx!=null&&Math.hypot(F.car.x-F.bx,F.car.y-F.by)>200)return'DRIFTED TOO FAR - LINE IN';}}}
+    if(!fight&&F.st!=='card'){
+      if(F.troll){if(sp>200)return'TOO FAST - LINES IN';}
+      else{
+        if(sp>48)return'BOAT MOVING - LINE IN';
+        // Preserve the base rod's 40px allowance beyond a full cast. Use the
+        // actual line length, including longer rods and perk bonuses.
+        const limit=Math.max(200,F.cd+40);
+        if(F.bx!=null&&Math.hypot(F.car.x-F.bx,F.car.y-F.by)>limit)return'DRIFTED TOO FAR - LINE IN';
+      }
+    }
+  }
   if(stars>=2&&F.st!=='card'){const tg=p.inCar||p;if(peds.some(q=>q.cop&&!q.dead&&Math.hypot(q.x-tg.x,q.y-tg.y)<320)||cars.some(c=>(c.driver==='cop'||c.driver==='copboat')&&!c.wreck&&Math.hypot(c.x-tg.x,c.y-tg.y)<420))return'COPS NEARBY - FISHING INTERRUPTED';}
   return null;}
-function v6Tick(dt){const k=!!keys.FishKey;
+function v6Tick(dt){
+  if(F6&&!ownsCast6()){
+    if(mpByEid(F6.casterEid))return;
+    F6=null; // Owner left the session.
+  }
+  const k=!!keys.FishKey;
   if(state!=='play'||menu||phone.open||fade){F6K.prev=k;F6K.tap=false;if(F6&&state!=='play')F6=null;return;}
   if(V6.lvlUp){V6.lvlUp.t+=dt;if(V6.lvlUp.t>4.5)V6.lvlUp=null;}
   v6Schools(dt);
@@ -179,12 +196,12 @@ function v6Land(F){const c=F.catch,f=c.f,L=FL(),p=player,prevN=L.n[f.id]||0,prev
   sfx(f.tier>=2?'level':'cash');buzz(40);F.st='card';F.t=0;F.card={f,lb:c.lb,val:c.val,isNew,isBest:isBest&&prevN>0,kept,xp:xpv,axp,big:!!F.big,runs:F.runs||0,drag:Math.round((F.dragD||0)/8)};saveT=Math.min(saveT,3);}
 hookWrap('update','v5f.v6Tick',(o=>function(dt){o(dt);try{v6Tick(dt);}catch(e){console.error(e);F6=null;}}));
 hookWrap('onPress','v5f.onPress',(o=>function(code){if(code==='FishKey'){if(state==='play'&&!menu&&!phone.open&&!fade)F6K.tap=true;return;}return o(code);}));
-hookWrap('hurtPlayer','v5f.hurtPlayer',(o=>function(d){o(d);if(F6&&d>.5&&state==='play'&&F6.st!=='card')v6Cancel('OUCH - FISHING INTERRUPTED');}));
-hookWrap('moveOnFoot','v5f.moveOnFoot',(o=>function(dt,collide){if(F6&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=localStick();if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);}));
+hookWrap('hurtPlayer','v5f.hurtPlayer',(o=>function(d){o(d);if(ownsCast6()&&d>.5&&state==='play'&&F6.st!=='card')v6Cancel('OUCH - FISHING INTERRUPTED');}));
+hookWrap('moveOnFoot','v5f.moveOnFoot',(o=>function(dt,collide){if(ownsCast6()&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=localStick();if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);}));
 hookWrap('computePrompts','v5f.computePrompts',(o=>function(){o();const p=player;if(!p.active||state!=='play'||fade||interior)return;
-  if(F6){prompts.E={d:0,label:F6.st==='card'?'Done':'Stop fishing',act:()=>{if(F6&&F6.st==='card')F6=null;else v6Cancel('REELED IN');}};prompts.R=null;return;}
+  if(ownsCast6()){const cast=F6;prompts.E={d:0,label:F6.st==='card'?'Done':'Stop fishing',act:()=>{if(cast!==F6||!ownsCast6())return;if(F6.st==='card')F6=null;else v6Cancel('REELED IN');}};prompts.R=null;return;}
   if(!p.inCar){const d=Math.hypot(p.x-BAIT6.spot.x,p.y-BAIT6.spot.y);if(d<20&&(!prompts.E||d<prompts.E.d))prompts.E={d,label:'Bait & Tackle - buy bait, sell your catch',act:openBait6};}}));
-const v6Keep=o=>function(){const p=player,keep=p.inv.filter(x=>x.k==='fish'&&x.sp!=='package');p.inv=p.inv.filter(x=>!keep.includes(x));F6=null;const r=o.apply(this,arguments);p.inv.push(...keep);return r;};
+const v6Keep=o=>function(){const p=player,keep=p.inv.filter(x=>x.k==='fish'&&x.sp!=='package');p.inv=p.inv.filter(x=>!keep.includes(x));if(ownsCast6())F6=null;const r=o.apply(this,arguments);p.inv.push(...keep);return r;};
 wasted=hookify('wasted',wasted);
 hookWrap('wasted','v5f.v6Keep',v6Keep);busted=hookify('busted',busted);
 hookWrap('busted','v5f.v6Keep',v6Keep);

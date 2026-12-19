@@ -13,17 +13,28 @@ function netLeftPrune(){const t=performance.now();for(const [k,v] of NETH.left)i
 function netFreeSlot(except){netLeftPrune();const used=new Set(players.filter(x=>x&&x.mpPeer&&x!==except).map(x=>x.mpSlot));if(localPlayer)used.add(0);
   for(const v of NETH.left.values())if(v.q!==except)used.add(v.q.mpSlot);for(let s=localPlayer?1:0;s<4;s++)if(!used.has(s))return s;return -1;}
 function netSetSlot(q,slot){q.mpSlot=slot;q.mpName='P'+(slot+1);q.mpCol=NET_SLOTCOL[slot%4];q.shirt=q.mpCol;}
-function netNewRemote(P){const src=player,q={};
-  for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpUid'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
-  const slot=netFreeSlot();if(slot<0)return null;
-  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[false,false,false,true],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
-    mpIn:{up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
-  const base=localPlayer?plBody(localPlayer):{x:(5*P_+.5)*T,y:(4*P_+6.5)*T};const s=ringTileAt(base.x,base.y)||base;q.x=s.x;q.y=s.y;
+function netNewRemote(P){
+  const slot=netFreeSlot();
+  if(slot<0)return null;
+  const base=cityPosition(localPlayer);
+  const spot=findCitySidewalk(base.x,base.y,22,Infinity,(x,y)=>
+    !carNear(x,y,22)&&!players.some(p=>p&&p.active&&!plInsideOf(p)&&Math.hypot(x-p.x,y-p.y)<12));
+  if(!spot)return null;
+  // Copy the appearance only. A fresh guest never inherits the host's
+  // swimming state, floor, cooldowns, movement, inventory or progression.
+  const q={
+    x:spot.x,y:spot.y,a:-PI/2,vx:0,vy:0,lvl:0,walk:0,swim:false,breath:1,
+    active:true,dead:false,gun:true,cop:false,lives:3,wantEnter:false,
+    inCar:null,pick:null,money:0,inv:[],hp:100,maxHp:100,stam:100,armor:0,
+    shootT:0,hurtT:0,swingT:0,wp:3,ammo:WEAPONS.map((_,i)=>i===0?Infinity:i===3?48:0),
+    owned:[false,false,false,true],skin:player.skin,hair:player.hair,pants:player.pants,
+    outfit:JSON.parse(JSON.stringify(player.outfit||DEFAULT_OUTFIT())),hat:player.hat,
+    shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
+    mpIn:{up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}
+  };
   q.mpG=mpFreshG();eidAlloc(q);players.push(q);
   if(localPlayer){player.mpName='P1';player.mpCol=NET_SLOTCOL[0];player.mpSlot=0;}
   MP.on=true;try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}return q;}
-const P_=P;// map block size (P is the grid constant from build_v1)
-function ringTileAt(x,y){for(let r=1;r<8;r++)for(let k=0;k<16;k++){const a=k/16*TAU,tx=x+Math.cos(a)*r*T,ty=y+Math.sin(a)*r*T;if(tileW(tx,ty)===SIDE)return{x:tx,y:ty};}return null;}
 // takeover: tell the old tab it was replaced (it must not auto-reconnect and fight for the seat), then close its link
 function netHostReplace(o){o.rej=1;try{if(typeof MPS_REPLACED!=='undefined'){MPS_REPLACED.add(String(o.id));if(MPS_REPLACED.size>64)MPS_REPLACED.delete(MPS_REPLACED.values().next().value);}}catch(e){}const w=new NW(4);w.u8(NM.reject);w.u8(4);try{o.ep.send(w.out(),{reliable:true});}catch(e){}setTimeout(()=>{try{o.ep.close();}catch(e){}},400);}
 function netHostReject(P,why,info){P.rej=1;const w=new NW(4);w.u8(NM.reject);w.u8(why);if(why===2&&info){w.u8(info.ver);w.str(info.gv);w.str(info.bid);}   // v5: a version reject also tells the guest the host's version + build ID

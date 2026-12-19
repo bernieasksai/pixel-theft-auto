@@ -1,5 +1,6 @@
 // ---------- interiors ----------
 function npc(x,y,role,o){const n=makePed(x,y,false);return Object.assign(n,{role,a:PI/2,hp:40,gun:false,handsUp:false,hostile:false,shootT:1},o||{});}
+const holdingFirearm=()=>!!WEAPONS[player.wp]?.firearm;
 function buildRoom(o){if(o.type==='house'||o.type==='apt')return buildRoom3(o);const t=o.type;let r={poi:o,type:t,w:340,h:220,props:[],npcs:[],spots:[],deco:[],fx:[],tracers:[],floor:['#e6e4da','#dcd9cc'],wall:'#5a7a5a',rob:null,alarmed:false,clerkDead:false};
   const P_=(x,y,w,h,kind,c,solid)=>r.props.push({x,y,w,h,kind,c,solid:solid!==false});
   const store=()=>{P_(110,38,130,16,'counter','#7a5a3a');P_(200,40,14,9,'register','#888',false);r.clerk=npc(175,26,'clerk',{shirt:t==='gun'?'#4a5a2a':t==='gas'?'#d04020':'#2a7a3a'});r.npcs.push(r.clerk);
@@ -20,7 +21,7 @@ function buildRoom(o){if(o.type==='house'||o.type==='apt')return buildRoom3(o);c
     r.guard=npc(40,190,'guard',{shirt:'#202838',gun:true,hp:70,a:-PI/4});r.npcs.push(r.guard);P_(300,12,40,30,'vault','#999',false);
     P_(20,90,16,16,'plant','#3a7',true);P_(344,90,16,16,'plant','#3a7',true);P_(120,120,140,4,'rope','#a22',false);
     r.spots.push({x:190,y:84,r:28,key:'E',label:'Banking (deposit / withdraw)',act:()=>openBank(o.name),cond:()=>!r.rob&&!r.alarmed});
-    r.spots.push({x:190,y:84,r:28,key:'R',label:()=>'ROB THE BANK'+(player.wp<3?' (need a gun)':''),act:()=>startRobbery(r),cond:()=>!r.rob&&o.empty<gtime});
+    r.spots.push({x:190,y:84,r:28,key:'R',label:()=>'ROB THE BANK'+(!holdingFirearm()?' (need a gun)':''),act:()=>startRobbery(r),cond:()=>!r.rob&&o.empty<gtime});
     r.deco.push({kind:'poster',x:60,c:'#2a6',text:'SAVE $'},{kind:'clock',x:190});}
   else if(t==='strip'){r.w=400;r.h=260;r.floor=['#2a1030','#341440'];r.wall='#401040';
     P_(160,40,80,76,'stage','#c03080');P_(40,56,20,150,'bar','#5a3020');P_(340,40,52,110,'curtain','#a01030');
@@ -40,7 +41,7 @@ function enterInterior(o){startFade('',()=>{interior=buildRoom(o);interior.ret={
 function exitInterior(){const r=interior;if(!r)return;startFade('',()=>{if(r.rob)finishRobbery(r,true);if(r.type==='house')leaveHouse(r);player.x=r.ret.x;player.y=r.ret.y;cam.x=player.x;cam.y=player.y;interior=null;},.15);}
 function startRobbery(r){const o=r.poi,big=o.type==='bank';
   if(r.clerkDead&&!big){const v=ri(150,450);addMoney(v);o.empty=gtime+300;career.robs++;gainXP(20);msg('LOOTED $'+v,'#7f7');return;}
-  if(player.wp===0||(big&&player.wp<3)){msg(big?'YOU NEED A GUN TO ROB A BANK':'BRANDISH A WEAPON FIRST (Q / 1-7)','#f88');return;}
+  if(player.wp===0||(big&&!holdingFirearm())){msg(big?'YOU NEED A GUN TO ROB A BANK':'BRANDISH A WEAPON FIRST (Q / 1-7)','#f88');return;}
   const tot={grocery:[150,400],gas:[200,500],clothing:[300,650],gun:[500,1000],pawn:[400,900],bank:[2500,6000]}[o.type]||[100,300];
   r.rob={t:0,dur:big?9:5,total:ri(tot[0],tot[1]),got:0};msg(big?'"EVERYBODY ON THE FLOOR!"':'"EMPTY THE REGISTER!"','#ff8',2);sfx('alarm');
   for(const n of r.npcs)if(n.role==='clerk'||n.role==='teller')n.handsUp=true;

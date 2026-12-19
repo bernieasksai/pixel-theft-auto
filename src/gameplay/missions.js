@@ -1,6 +1,9 @@
 // ---------- missions ----------
 function randSidewalk(cx,cy,r0,r1){for(let i=0;i<60;i++){const a=R()*TAU,d=rr(r0,r1),x=cx+Math.cos(a)*d,y=cy+Math.sin(a)*d,tx=Math.floor(x/T),ty=Math.floor(y/T);
-  if(tx<2||ty<2||tx>=N-2||ty>=N-2)continue;if(tileAt(tx,ty)===SIDE)return{x:(tx+.5)*T,y:(ty+.5)*T};}return{x:player.x,y:player.y};}
+  if(tx<2||ty<2||tx>=N-2||ty>=N-2)continue;if(map[ty*N+tx]!==SIDE)continue;
+  const sx=(tx+.5)*T,sy=(ty+.5)*T,distance=Math.hypot(sx-cx,sy-cy);
+  if(distance>=r0&&distance<=r1)return{x:sx,y:sy};}
+  return findCitySidewalk(cx,cy,r0,r1);}
 const HIT_NAMES=['FAT TONY','SLICK RICK','JOHNNY TWO-TIMES','THE ACCOUNTANT','MAD MAXINE','LEFTY LOU'];
 function genOffer(type){const C=CONTACTS.find(c=>c.type===type);
   if(type==='delivery')return{type,contact:C.name,title:'Hot Bread',desc:'Pick up a package and get it across town before the timer runs out.',reward:ri(30,60)*10,xp:80};
@@ -10,20 +13,21 @@ function genOffer(type){const C=CONTACTS.find(c=>c.type===type);
   return{type,contact:C.name,title:'Heat Wave',desc:'You start with 3 stars. Shake the cops within 90 seconds.',reward:ri(45,70)*10,xp:120};}
 function refreshOffers(){offers=CONTACTS.map(c=>genOffer(c.type));}
 function startMission(o){if(mission){msg('FINISH YOUR CURRENT JOB FIRST','#f88');return;}phone.open=false;const m=Object.assign({},o,{stage:0,t:0,timer:0,target:null,obj:''});
-  if(o.type==='delivery'){m.a=randSidewalk(player.x,player.y,350,800);m.target=m.a;m.obj='Pick up the package';}
-  else if(o.type==='steal'){let slot=null;const sl=lotSlots.filter(s=>{const d=Math.hypot(s.x-player.x,s.y-player.y);return d>500&&d<1500;});
+  const origin=cityPosition(player);
+  if(o.type==='delivery'){m.a=randSidewalk(origin.x,origin.y,350,800);m.target=m.a;m.obj='Pick up the package';}
+  else if(o.type==='steal'){let slot=null;const sl=lotSlots.filter(s=>{const d=Math.hypot(s.x-origin.x,s.y-origin.y);return d>500&&d<1500;});
     const spec=CAR_TYPES[o.car],first=Math.floor(R()*sl.length);
     for(let i=0;i<sl.length;i++){
       const s=sl[(first+i)%sl.length];
       if(streetSpawnClear(s.x,s.y,s.a,spec)){slot=s;break;}
     }
     for(let i=0;!slot&&i<10;i++){
-      const q=randSidewalk(player.x,player.y,600,1200);
+      const q=randSidewalk(origin.x,origin.y,600,1200);
       if(streetSpawnClear(q.x,q.y,0,spec))slot={x:q.x,y:q.y,a:0};
     }
     if(!slot){msg('NO FREE PARKING FOR THIS JOB - TRY AGAIN','#fc8');return;}
     const c=makeCar(o.car,slot.x,slot.y,slot.a);c.color=o.col;c.roof=shade(o.col,1.15);c.dark=shade(o.col,.7);c.missionCar=true;cars.push(c);m.car=c;m.obj='Steal the marked car';m.target=c;}
-  else if(o.type==='hit'){const q=randSidewalk(player.x,player.y,700,1300);const t=makePed(q.x,q.y,false);Object.assign(t,{kind:'target',shirt:'#f0f0f0',pants:'#e0e0e0',hair:'#222',gun:true,hp:90,keep:true,cash:400,brave:true});
+  else if(o.type==='hit'){const q=randSidewalk(origin.x,origin.y,700,1300);const t=makePed(q.x,q.y,false);Object.assign(t,{kind:'target',shirt:'#f0f0f0',pants:'#e0e0e0',hair:'#222',gun:true,hp:90,keep:true,cash:400,brave:true});
     peds.push(t);m.ped=t;m.thugs=[];for(let i=0;i<2;i++){const th=makePed(q.x+rr(-18,18),q.y+rr(-18,18),false);Object.assign(th,{kind:'thug',shirt:'#1a1a1a',pants:'#101010',hair:'#000',gun:true,hp:60,keep:true,cash:ri(30,80)});peds.push(th);m.thugs.push(th);}
     m.target=t;m.obj='Kill '+o.name;}
   else{heat=Math.max(heat,STAR[3]+40);lastSeen=0;m.timer=90;m.obj='Lose the cops!';}

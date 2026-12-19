@@ -7,8 +7,8 @@ const SKIN=['#f0c8a0','#d8a878','#a87048','#6a4428','#e8b890'],SHIRT=['#c03030',
 const WEAPONS=[{name:'FISTS',melee:true,rate:.32,dmg:14,range:13,ko:true,kd:.25,spread:0,pellets:1,spd:0,snd:'swing'},
  {name:'BASEBALL BAT',melee:true,rate:.5,dmg:34,range:18,kd:.65,spread:0,pellets:1,spd:0,snd:'swing'},
  {name:'KNIFE',melee:true,rate:.28,dmg:42,range:13,kd:.12,spread:0,pellets:1,spd:0,snd:'swing'},
- {name:'PISTOL',rate:.3,dmg:34,spread:.04,pellets:1,spd:720,snd:'shot'},{name:'S-UZI',rate:.085,dmg:20,spread:.1,pellets:1,spd:760,snd:'smg'},
- {name:'SHOTGUN',rate:.8,dmg:24,spread:.22,pellets:7,spd:650,snd:'shotgun'},{name:'RIFLE',rate:.9,dmg:95,spread:.008,pellets:1,spd:1150,snd:'rifle'}];
+ {name:'PISTOL',firearm:true,rate:.3,dmg:34,spread:.04,pellets:1,spd:720,snd:'shot'},{name:'S-UZI',firearm:true,rate:.085,dmg:20,spread:.1,pellets:1,spd:760,snd:'smg'},
+ {name:'SHOTGUN',firearm:true,rate:.8,dmg:24,spread:.22,pellets:7,spd:650,snd:'shotgun'},{name:'RIFLE',firearm:true,rate:.9,dmg:95,spread:.008,pellets:1,spd:1150,snd:'rifle'}];
 const STAR=[0,40,150,320,550,820,1100], MAXCOPS=[0,1,2,3,4,5,6];
 const PEDS=85,TRAFFIC=18,PARKED=8;
 

@@ -1,8 +1,21 @@
 // entities that belong to (or are chasing) another player run in that player's window
 function mpOwnerOfCar(c){for(const q of players)if(q&&q!==player&&q.inCar===c)return q;
-  if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
-hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
-  const q=mpOwnerOfCar(c);if(!q)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a),q.inCar===c);}));
+  if(c.driver==='cop'||c.driver==='copboat'){
+    const t=c.driver==='copboat'?boatTarget5(c):mpChaseTarget(c);
+    if(t&&t!==player)return t;
+  }
+  return null;
+}
+hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){
+  if(!MP.on||players.length<2||(!mpBase()&&c.driver!=='copboat'))return o.apply(this,arguments);
+  const q=mpOwnerOfCar(c);
+  if(!q)return o.apply(this,arguments);
+  // The host may be indoors and an outdoor guest running the world step.
+  // Police boat sightings and arrests must run as the actual suspect.
+  if(c.driver==='copboat'&&MP.act)MP.nestOk=true;
+  const a=arguments;
+  return mpRun(q,()=>o.apply(this,a),q.inCar===c);
+}));
 function mpPedTarget(p){if(p.cop)return mpChaseTarget(p);
   if(!(p.hostile||p.state==='flee')){if(p.mpTgt)p.mpTgt=0;return null;}
   let q=p.mpTgt?mpByEid(p.mpTgt):null;if(!q||!plAlive(q))q=nearestPlayer(p.x,p.y);return q;}

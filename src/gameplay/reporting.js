@@ -43,12 +43,27 @@ hookWrap('stTickCalls','v9cr.stTickCalls',(o=>function(dt){
   for(let i=ST.calls.length-1;i>=0;i--){const c=ST.calls[i],q=c.q;if(q.dead||q.down>0||q.ko)continue;cr9Track(c,dt);
     if(c.t-dt<=0){const p=cr9Fizzle(c.cr9d,c.cr9a);if(p>0&&R()<p){ST.calls.splice(i,1);CR9.stats.fizzle++;CR9.log.push(['fizzle',c.kind,+p.toFixed(2),+gtime.toFixed(1)]);
         stPop('THE TRAIL WENT COLD','#5dff7a','THE CALL FIZZLED - YOU GOT AWAY',3);continue;}}}
-  const before=ST.calls.slice(),h0=heat,s0=Math.max(stars,calcStars());const r=o.apply(this,arguments);
-  for(const c of before)if(!ST.calls.includes(c)&&c.t<=0&&!c.victim){CR9.stats.through++;if(s0<1&&heat>h0)CR9post.push({c,t:0,dh:heat-h0,pid:c.pid});}
+  const before=ST.calls.slice(),s0=Math.max(stars,calcStars());const r=o.apply(this,arguments);
+  // A batch can contain several calls. Each may undo only the heat its
+  // own report actually added, including any cap or warning applied to it.
+  for(const c of before)if(c.appliedHeat!=null){
+    CR9.stats.through++;
+    if(s0<1&&c.appliedHeat>0)CR9post.push({c,t:0,dh:c.appliedHeat,pid:c.pid});
+  }
   for(let i=CR9post.length-1;i>=0;i--){const P=CR9post[i],c=P.c;P.t+=dt;if(!c.q.dead)cr9Track(c,dt);if(P.t<CR9.fz.postT)continue;CR9post.splice(i,1);
     if(state!=='play'||calcStars()<1||cr9CopSees(cr9Body(P.pid)))continue;const p=cr9Fizzle(c.cr9d,c.cr9a,CR9.fz.postK);
-    if(p>0&&R()<p){CR9.stats.fizzlePost++;CR9.log.push(['fizzlePost',c.kind,+p.toFixed(2),+gtime.toFixed(1)]);heat=Math.min(Math.max(0,heat-P.dh),STAR[1]-4);
-      try{cpEndPJ();AL.gate=null;if(W9.st.phase!=='none'){W9.st.phase='none';W9.st.unit=null;W9.st.t=0;}}catch(e){}
-      stPop('THE TRAIL WENT COLD','#5dff7a','DISPATCH LOST YOU - CALL DROPPED',3);}}
+    if(p>0&&R()<p){CR9.stats.fizzlePost++;CR9.log.push(['fizzlePost',c.kind,+p.toFixed(2),+gtime.toFixed(1)]);
+      heat=Math.max(0,heat-P.dh);
+      stars=calcStars();
+      if(stars>0){
+        stPop('ONE CALL DROPPED','#ffd23a','YOU ARE STILL WANTED',3);
+      }else{
+        cpEndPJ();
+        AL.gate=null;
+        W9.st.phase='none';
+        W9.st.unit=null;
+        W9.st.t=0;
+        stPop('THE TRAIL WENT COLD','#5dff7a','DISPATCH LOST YOU - CALL DROPPED',3);
+      }}}
   return r;}));
 hookWrap('startGame','v9cr.startGame',(o=>function(){CR9post=[];CR9pend=null;for(const k in CR9.stats)CR9.stats[k]=0;CR9.log.length=0;return o.apply(this,arguments);}));

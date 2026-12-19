@@ -114,7 +114,7 @@ function triggerCareless(){let cands=[];for(const c of cars){if(c.driver!=='ai'|
   for(const c of cands.sort(()=>R()-.5)){const sp=c.vf,ld=laneAhead(c,40+sp*.9,0,true);if(ld&&ld.o.ai&&ld.gap>25&&ld.gap<130&&ld.sp<sp*.5){c.ai.distr=3.2;return 'rear';}
     const nx=nextNode(c);if(nx&&nx.nd.ctrl==='light'&&nx.dE>40&&nx.dE<170&&lightState(nx.nd,isV(c.ai.dir))!=='g'){let x=0;for(const o of cars)if(o!==c&&o.driver&&Math.hypot(o.x-nx.nd.cx,o.y-nx.nd.cy)<160)x++;if(x>=1){c.ai.panic=3.2;c.ai.rr=true;c.ai.distr=1.2;return 'red';}}}
   return null;}
-function startMug(){let vic=null;const cand=[];for(const p of peds){if(p.dead||p.cop||p.off||p.medic||(p.kind&&p.kind!=='ped')||p.down>0||p.state!=='wander'||p.inj)continue;const d=Math.hypot(p.x-focus.x,p.y-focus.y);if(d>150&&d<520)cand.push(p);}
+function startMug(){let vic=null;const cand=[];for(const p of peds){if(p.dead||p.mugV||p.mugHeld||p.pkGo||p.cop||p.off||p.medic||(p.kind&&p.kind!=='ped')||p.down>0||p.state!=='wander'||p.inj)continue;const d=Math.hypot(p.x-focus.x,p.y-focus.y);if(d>150&&d<520)cand.push(p);}
   if(!cand.length)return null;vic=pick(cand);const s=walkSpot(vic.x,vic.y,55,95);if(!s)return null;
   const m=makePed(s.x,s.y,false);m.kind='mugger';m.brave=false;m.spd=72;m.outfit={top:{t:'hoodie',c:pick(['#262626','#3a3a46','#2a3a2a'])},pants:{t:'jeans',c:'#1a1a24'},shoes:{t:'sneakers',c:'#111'},hat:{t:'beanie',c:'#111'},glasses:null,hair:{t:'buzz',c:'#111'}};
   const job={id:EV.nid++,kind:'mug',x:vic.x,y:vic.y,t:0,phase:'approach',ph:0,mugger:m,victim:vic,units:[],crew:[],patients:[],cars:[],done:false,loot:ri(40,110)};
@@ -124,7 +124,32 @@ function startMed(group){const x=group.reduce((s,p)=>s+p.x,0)/group.length,y=gro
   for(const p of group)p.claimed=job;if(!dispatchAmb(job)){for(const p of group)p.claimed=null;return null;}
   EV.jobs.push(job);EV.stats.meds++;notify((group.length>1?'SHOOTING VICTIMS':'MAN DOWN')+' IN '+distName(x,y)+' \u2014 PARAMEDICS EN ROUTE','news',0);return job;}
 // ---------------------------------------------------------------- per-frame
+// The victim can be released before the police finish with the mugger.
+// A later cleanup of this job must never clear a new reservation.
+function releaseMugVictim(job){
+  const v=job.victim,m=job.mugger;
+  if(!v||v.mugV!==job)return;
+  v.mugV=null;
+  if(!v.mugHeld)return;
+  v.mugHeld=false;
+  if(!v.dead&&!v.inj){
+    v.state='flee';
+    v.fx=m?m.x:job.x;
+    v.fy=m?m.y:job.y;
+    v.t=6;
+  }
+}
 function endJob(job){if(job.done)return;job.done=true;
+  if(job.kind==='mug'){
+    releaseMugVictim(job);
+    const m=job.mugger;
+    // An escorted suspect remains attached until the officer returns.
+    if(m&&m.mug===job&&!(m.cuffed&&job.crew.some(q=>q.escort===m))){
+      m.kind='ped';
+      m.mug=null;
+      m.cuffed=false;
+    }
+  }
   for(const c of job.cars){if(!cars.includes(c)||!c.ai||c.ai.scene!==job)continue;c.ai.scene=null;
     if(outOfSightAll(c.x,c.y,60)&&c!==player.inCar){cars.splice(cars.indexOf(c),1);continue;}if(c.driver==='ai'){c.ai.mode='traffic';prepUnit(c);c.ai.cruise=rr(70,100);}}
   for(const p of job.patients)if(p.inj&&livePed(p)&&p.down>100){p.down=.5;p.inj=false;}}
@@ -137,13 +162,20 @@ function tickJob(job,dt){job.t+=dt;
   else if(job.kind==='mug')tickMug(job,dt);
   // dispatcher re-sends a unit if the first one got diverted (not at 4+ stars)
   if(!job.done&&job.kind!=='med'&&(job.kind==='crash'||job.reported)&&!job.cuffed&&stars<4&&job.t-(job.lastDisp||0)>12&&!job.units.some(u=>u.type==='police')&&job.t<70){job.lastDisp=job.t;dispatchCop(job);}
-  if(!job.done&&Math.hypot(job.x-focus.x,job.y-focus.y)>1700)endJob(job);
+  if(!job.done&&(job.t>=240||Math.hypot(job.x-focus.x,job.y-focus.y)>1700))endJob(job);
   return!(job.done&&!job.units.length&&!job.crew.length&&job.t>2)&&job.t<240;}
 function tickMug(job,dt){const m=job.mugger,v=job.victim;job.ph+=dt;
   if(job.done)return;
   if(!peds.includes(m)){endJob(job);return;}
+  if(m.dead||job.cuffed||job.caught)releaseMugVictim(job);
   if(m.dead){if(!job.over){job.over=true;job.ph=0;}if(job.ph>4||!job.units.length)endJob(job);return;}
-  if(job.phase==='approach'){if(!livePed(v)||v.state==='flee'||v.down>0||job.ph>14){job.phase='abort';m.kind='ped';m.mug=null;if(v)v.mugV=null;endJob(job);return;}}
+  if(job.phase==='approach'||job.phase==='rob'){
+    if(!livePed(v)||v.down>0||m.down>0||(job.phase==='approach'&&(v.state==='flee'||job.ph>14))){
+      job.phase='abort';
+      endJob(job);
+      return;
+    }
+  }
   if(job.phase==='flee'){job.x=m.x;job.y=m.y;
     if(!job.reported&&job.ph>1.8){job.reported=true;if(R()<.9){EV.stats.mugReported++;dispatchCop(job);}}
     if(!job.cuffed&&!job.caught&&(job.ph>55||Math.hypot(m.x-focus.x,m.y-focus.y)>1400)){m.kind='ped';m.mug=null;m.state='wander';endJob(job);}}
@@ -213,8 +245,10 @@ function muggerUpdate(p,dt,o){const job=p.mug;if(p.cuffed){if(job&&(!job.done||j
   if(job.caught){if(!job.units.length&&job.ph>12&&outOfSightAll(p.x,p.y,30)){p.kind='ped';p.mug=null;endJob(job);}return true;}
   const v=job.victim;
   if(job.phase==='approach'){if(!livePed(v))return false;if(walkTo(p,v.x,v.y,74,dt,9)){job.phase='rob';job.ph=0;v.mugHeld=true;v.a=Math.atan2(p.y-v.y,p.x-v.x);}return true;}
-  if(job.phase==='rob'){p.a=Math.atan2(v.y-p.y,v.x-p.x);p.swingT=.1;if(job.ph>1.4){job.phase='flee';job.ph=0;v.mugHeld=false;v.mugV=null;
-      pickups.push({type:'cash',x:v.x+rr(-8,8),y:v.y+rr(-8,8),t:0,life:20,val:ri(8,25)});v.state='flee';v.fx=p.x;v.fy=p.y;v.t=6;p.cash=job.loot;
+  if(job.phase==='rob'){
+    if(!livePed(v)||v.down>0){endJob(job);return;}
+    p.a=Math.atan2(v.y-p.y,v.x-p.x);p.swingT=.1;if(job.ph>1.4){job.phase='flee';job.ph=0;releaseMugVictim(job);
+      pickups.push({type:'cash',x:v.x+rr(-8,8),y:v.y+rr(-8,8),t:0,life:20,val:ri(8,25)});p.cash=job.loot;
       for(const w of peds)if(w!==v&&w!==p&&!w.dead&&!w.cop&&!w.off&&Math.hypot(w.x-v.x,w.y-v.y)<110&&R()<.6){w.state='flee';w.fx=p.x;w.fy=p.y;w.t=rr(2,4);}}return true;}
   if(job.phase==='flee'){const cop=job.crew.find(q=>q.task==='chase');const th=cop||((player.active&&!player.inCar&&Math.hypot(player.x-p.x,player.y-p.y)<120)?player:null)||v||p;
     p.state='flee';p.fx=th.x+(th===p?-5:0);p.fy=th.y;p.t=30;return false;}

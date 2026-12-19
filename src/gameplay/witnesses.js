@@ -25,7 +25,9 @@ function stTier(n){const u=n==null?STR().unseen:n;let t=0;ST_TIERS.forEach((x,i)
 const carToolLv=()=>tools.bypass?3:tools.lockpick?2:tools.slimjim?1:0;
 const houseToolLv=()=>tools.bypass?2:tools.lockpick?1:0;
 function stPerkLines(t){if(!t)return['No perks yet','Get away unseen 3 times'];return['Seen -'+Math.round((1-ST_PERK.sight[t])*100)+'%','Picks -'+Math.round((1-ST_PERK.pick[t])*100)+'%','Noise -'+Math.round((1-ST_PERK.noise[t])*100)+'%','Calls +'+ST_PERK.call[t]+'s'];}
-const stNoiseMul=()=>ST_PERK.noise[stTier()];
+// Keep the physical noise envelope unscaled. Both the HUD and the
+// witnesses use the same effective noise after the stealth perk.
+const stEffectiveNoise=()=>ST.noise*ST_PERK.noise[stTier(career.stealth?.unseen||0)];
 function stMakeNoise(v){ST.noise=Math.max(ST.noise,clamp(v,0,1));}
 // ---------------------------------------------------------------- light / exposure
 function stDistRect(x,y,x0,y0,x1,y1){const dx=Math.max(x0-x,0,x-x1),dy=Math.max(y0-y,0,y-y1);return Math.hypot(dx,dy);}
@@ -43,19 +45,34 @@ function stLight(x,y){if(interior)return 1;const d=DN.dark;if(d<.03)return 1;let
   for(const f of DN.flashes){const r=Math.hypot(f.x-x,f.y-y);if(r<90)add+=.6*(1-r/90);}
   for(const e of explosions){const r=Math.hypot(e.x-x,e.y-y);if(r<230&&e.t<1)add+=.75*(1-r/230);}
   return clamp(L+add,0,1);}
-function stVis(){const tg=player.inCar||player;return stLight(tg.x,tg.y)*(ST.crouch&&!player.inCar?ST_CFG.crouchVis:1);}
+// Cache the expensive lamp and building scan for 100 ms per actor. Apply
+// crouching and weather each tick so a lightning flash reaches the meter
+// immediately. The weather wrapper also applies the sight perk once.
+function stVis(){
+  if(ST.lightT<=0){
+    const tg=player.inCar||player;
+    ST.light=stLight(tg.x,tg.y);
+    ST.lightT=.1;
+  }
+  return ST.light*(ST.crouch&&!player.inCar?ST_CFG.crouchVis:1);
+}
 // ---------------------------------------------------------------- who can see / hear
-function stSees(q,tx,ty,vis,hearR,isCop){const d=Math.hypot(q.x-tx,q.y-ty);const sight=Math.max(ST_CFG.minSight,(isCop?ST_CFG.copSight:ST_CFG.sight)*vis*ST_PERK.sight[stTier()]);
+function stSees(q,tx,ty,vis,hearR,isCop){const d=Math.hypot(q.x-tx,q.y-ty);const sight=Math.max(ST_CFG.minSight,(isCop?ST_CFG.copSight:ST_CFG.sight)*vis);
   const reach=Math.max(sight,hearR);if(d>reach)return 0;const L=los(q.x,q.y,tx,ty);
   let s=sight;if(q.a!=null&&d>ST_CFG.minSight){const da=Math.abs(angDiff(Math.atan2(ty-q.y,tx-q.x),q.a));if(da>2)s*=.45;}
   if(d<s&&L)return 2;if(hearR>0&&d<hearR&&(L||d<hearR*.55))return 1;return 0;}
-function stFind(x,y,o){o=o||{};const vis=o.vis!=null?o.vis:stVis(),hearR=ST.noise*ST_CFG.hear*stNoiseMul(),tg=player.inCar||player;const tx=o.at?o.at[0]:tg.x,ty=o.at?o.at[1]:tg.y;
+function stFind(x,y,o){
+  o=o||{};
+  // Sample immediately at the crime, even if the actor just reached cover.
+  if(o.vis==null){ST.lightT=0;ST.vis=stVis();}
+  const vis=o.vis??ST.vis,hearR=stEffectiveNoise()*ST_CFG.hear,tg=player.inCar||player;
+  const tx=o.at?o.at[0]:tg.x,ty=o.at?o.at[1]:tg.y;
   let cop=null,civ=null,gang=null,cd=1e9,how=0;
   for(const q of peds){if(q.dead||q===o.victim||q.down>0||q.ko||q.off||(q.lvl|0)!==(player.lvl|0))continue;const h=stSees(q,tx,ty,vis,hearR,q.cop);if(!h)continue;
     const d=Math.hypot(q.x-tx,q.y-ty);if(q.cop){if(!cop||d<cd){cop=q;cd=d;how=h;}continue;}if(!cop&&(!civ||d<Math.hypot(civ.x-tx,civ.y-ty))){civ=q;how=h;}
     if(q.gang&&!gang)gang=q;}
   if(!cop)for(const c of cars){if(c.driver!=='cop'||c.wreck||c===player.inCar||(c.lvl|0)!==(player.lvl|0))continue;const d=Math.hypot(c.x-tx,c.y-ty);if(d>ST_CFG.carSight)continue;
-    const s=Math.max(ST_CFG.minSight,ST_CFG.carSight*vis*ST_PERK.sight[stTier()]);if((d<s&&los(c.x,c.y,tx,ty))||(hearR>0&&d<hearR)){cop={car:c,x:c.x,y:c.y};how=d<s?2:1;break;}}
+    const s=Math.max(ST_CFG.minSight,ST_CFG.carSight*vis);if((d<s&&los(c.x,c.y,tx,ty))||(hearR>0&&d<hearR)){cop={car:c,x:c.x,y:c.y};how=d<s?2:1;break;}}
   if(!cop&&!civ)return null;return{cop,civ,gang,how,vis,hearR};}
 // ---------------------------------------------------------------- crime resolution
 function stPop(text,col,sub,t){ST.pop={text,col,sub:sub||'',t:t||2.4,t0:t||2.4};ST.showT=Math.max(ST.showT,6);}
@@ -83,7 +100,11 @@ function stTickCalls(dt){for(let i=ST.calls.length-1;i>=0;i--){const c=ST.calls[
     if(stopped){ST.calls.splice(i,1);if(c.victim){ST.stats.victimStopped++;}else{ST.stats.stopped++;STR().stopped++;stPop('CALL STOPPED','#5dff7a','THE WITNESS NEVER GOT THROUGH');}continue;}
     c.t-=dt;if(c.t<=0){ST.calls.splice(i,1);
       if(c.victim){const cap=STAR[1]-4;if(heat<cap){heat=Math.min(cap,heat+c.heat*.5);lastSeen=0;}msg('THE VICTIM REPORTED IT - NO GOOD DESCRIPTION','#ffb060',2.4);}
-      else{addHeat(c.heat);stPop('COPS CALLED','#ff4040','A WITNESS GOT THROUGH TO 911');msg('A WITNESS CALLED THE COPS!','#f88',2);}}}}
+      else{
+        const h0=heat;
+        addHeat(c.heat);
+        c.appliedHeat=heat-h0;
+        stPop('COPS CALLED','#ff4040','A WITNESS GOT THROUGH TO 911');msg('A WITNESS CALLED THE COPS!','#f88',2);}}}}
 // ---------------------------------------------------------------- hooks into existing crimes
 hookWrap('addHeat','v6x.addHeat',(o=>function(v){if(ST.ctx&&v>0){ST.ctx.heat+=v;return;}return o(v);}));
 const stNoCtx=f=>function(){const c=ST.ctx;ST.ctx=null;try{return f.apply(this,arguments);}finally{ST.ctx=c;}};
@@ -95,7 +116,7 @@ function stNearCar(){let best=null,bd=14;if(player.swim)return null;for(const c 
 const stParkedOk=c=>c&&!c.driver&&!c.everPlayer&&!c.boat&&!c.wreck&&!c.towed&&c.gar==null&&!(c.sink>0);
 hookWrap('tryEnter','v6x.tryEnter',(o=>function(){if(player.inCar||interior||state!=='play')return o.apply(this,arguments);const c=stNearCar();if(!c)return o.apply(this,arguments);
   const kind=c.driver==='ai'?'carjack':c.driver==='cop'?'copjack':stParkedOk(c)?'theft':null;if(!kind)return o.apply(this,arguments);
-  const picked=ST.picked===c;ST.picked=null;if(kind==='theft'&&!picked)stMakeNoise((tools.cutter?.32:.62)*stNoiseMul());
+  const picked=ST.picked===c;ST.picked=null;if(kind==='theft'&&!picked)stMakeNoise(tools.cutter?.32:.62);
   const at=[player.x,player.y];ST.ctx={heat:0};ST.lastEject=null;let ctxh;try{o.apply(this,arguments);}finally{ctxh=ST.ctx.heat;ST.ctx=null;}
   if(player.inCar!==c){if(ctxh>0)addHeat(ctxh);return;}
   ST.crouch=false;
@@ -108,7 +129,7 @@ const ST_HPICK=[4.5,2.2,1.2],ST_HNOISE=[.3,.18,.07],ST_CPICK=[3.4,2.4,1.7,1.0],S
 startPick=hookify('startPick',startPick);
 hookWrap('startPick','v6x.startPick',(o=>function(h){o(h);const k=player.pick;if(k&&k.o===h&&!k.stInit){k.stInit=true;k.told=true;k.dur=ST_HPICK[houseToolLv()]*ST_PERK.pick[stTier()];}}));
 updatePick=hookify('updatePick',updatePick);
-hookWrap('updatePick','v6x.updatePick',(o=>function(dt){const k=player.pick;if(k&&!k.stSeen&&state==='play'&&!interior){stMakeNoise(ST_HNOISE[houseToolLv()]*stNoiseMul());ST.showT=Math.max(ST.showT,2);
+hookWrap('updatePick','v6x.updatePick',(o=>function(dt){const k=player.pick;if(k&&!k.stSeen&&state==='play'&&!interior){stMakeNoise(ST_HNOISE[houseToolLv()]);ST.showT=Math.max(ST.showT,2);
     const f=stFind(k.o.spot.x,k.o.spot.y);if(f){k.stSeen=true;const r=stResolve('breakin',k.o.spot.x,k.o.spot.y,ST_CFG.heat.breakin,f);player.pick=null;stSpotted(r);}}
   ST.ctx={heat:0};try{o(dt);}finally{ST.ctx=null;}
   if(k&&!player.pick&&k.t>=k.dur&&!k.stSeen){ST.stats.crimes++;stUnseen('breakin');}}));
@@ -122,7 +143,7 @@ hookWrap('leaveHouse','v6x.leaveHouse',(o=>function(r){const took=r.took;o(r);if
 function stStartTask(kind,tg){const lv=carToolLv(),t=stTier();const dur=kind==='cut'?2.6*ST_PERK.pick[t]:ST_CPICK[lv]*ST_PERK.pick[t];
   ST.task={kind,tg,t:0,dur,x:player.x,y:player.y,seen:false};msg(kind==='cut'?'CUTTING THE GLASS... STAY STILL':'PICKING THE CAR LOCK... STAY STILL','#ff8',1.4);}
 function stTickTask(dt){const k=ST.task;if(!k)return;const p=player;if(p.inCar||!p.active||interior||Math.hypot(p.x-k.x,p.y-k.y)>10||(k.kind==='car'&&(k.tg.driver||k.tg.wreck||carDist(k.tg,p.x,p.y)>16))){ST.task=null;msg('STOPPED','#fa0',1);return;}
-  ST.showT=Math.max(ST.showT,2);stMakeNoise((k.kind==='cut'?.15:ST_CNOISE[carToolLv()])*stNoiseMul());k.t+=dt;if(Math.floor(k.t*3)!==Math.floor((k.t-dt)*3))sTone(k.kind==='cut'?900:2400,k.kind==='cut'?700:2000,.03,.04,'square');
+  ST.showT=Math.max(ST.showT,2);stMakeNoise(k.kind==='cut'?.15:ST_CNOISE[carToolLv()]);k.t+=dt;if(Math.floor(k.t*3)!==Math.floor((k.t-dt)*3))sTone(k.kind==='cut'?900:2400,k.kind==='cut'?700:2000,.03,.04,'square');
   if(!k.seen){const f=stFind(p.x,p.y);if(f){k.seen=true;if(k.kind==='car')k.tg.stSeen=true;
     const r=stResolve(k.kind==='cut'?'breakin':'theft',p.x,p.y,k.kind==='cut'?ST_CFG.heat.breakin:ST_CFG.heat.theft,f);ST.task=null;stSpotted(r);return;}}
   if(k.t>=k.dur){ST.task=null;if(k.kind==='cut'){const h=k.tg;h.unlockT=gtime+120;sfx('door');msg('YOU\'RE IN - NOT A SOUND','#8f8',1.2);enterInterior(h);if(!k.seen){ST.stats.crimes++;stUnseen('breakin');}}
@@ -141,14 +162,14 @@ hookWrap('layoutTouch','v6x.layoutTouch',(o=>function(){const out=o();const p=pl
   return out;}));
 // ---------------------------------------------------------------- per-frame
 function stTick(dt){if(state!=='play')return;const p=player;if(p.inCar&&ST.crouch)ST.crouch=false;if(p.inCar&&prompts&&prompts.E&&/Picking the/.test(prompts.E.label||''))prompts.E=null;ST.noise=Math.max(0,ST.noise-dt*.9);if(ST.showT>0)ST.showT-=dt;if(ST.pop){ST.pop.t-=dt;if(ST.pop.t<=0)ST.pop=null;}
-  if(!p.inCar&&p.active&&!ST.crouch&&(keys.ShiftLeft||keys.ShiftRight)&&Math.hypot(p.vx||0,p.vy||0)>120)stMakeNoise(.35*stNoiseMul());
+  if(!p.inCar&&p.active&&!ST.crouch&&(keys.ShiftLeft||keys.ShiftRight)&&Math.hypot(p.vx||0,p.vy||0)>120)stMakeNoise(.35);
   for(const b of bullets)if(!b._st&&b.owner==='player'&&(!b.oe||b.oe===player.eid)){b._st=1;stMakeNoise(1);}
   const c=p.inCar;if(c){if(ST.lastHp!=null&&ST.lastCar===c&&ST.lastHp-c.hp>3)stMakeNoise(.8);ST.lastHp=c.hp;ST.lastCar=c;}else ST.lastCar=null;
   for(const k of cars)if(k.alarmOn&&k.alarmOn.cause==='player'&&Math.hypot(k.x-(c||p).x,k.y-(c||p).y)<200){stMakeNoise(.9);break;}
-  ST.lightT-=dt;if(ST.lightT<=0){ST.lightT=.1;ST.light=stLight((c||p).x,(c||p).y);}ST.vis=ST.light*(ST.crouch&&!c?ST_CFG.crouchVis:1);
+  ST.lightT-=dt;ST.vis=stVis();
   stTickTask(dt);stTickCalls(dt);}
 hookWrap('update','v6x.stealth',(o=>function(dt){o(dt);try{stTick(dt);}catch(e){console.error(e);}}));
-hookWrap('startGame','v6x.startGame',(o=>function(){ST.calls=[];ST.task=null;ST.pop=null;ST.noise=0;ST.crouch=false;ST.picked=null;ST.showT=0;for(const k in ST.stats)ST.stats[k]=0;return o.apply(this,arguments);}));
+hookWrap('startGame','v6x.startGame',(o=>function(){ST.calls=[];ST.task=null;ST.pop=null;ST.noise=0;ST.crouch=false;ST.lightT=0;ST.picked=null;ST.showT=0;for(const k in ST.stats)ST.stats[k]=0;return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- HUD: eye meter, popups, witness markers
 function stEye(cx,cy,r,lv,col){ctx.save();ctx.lineWidth=Math.max(2,r*.16);ctx.strokeStyle='#000';ctx.fillStyle=lv<.3?'#55606e':'#f2f2f2';
   ctx.beginPath();ctx.moveTo(cx-r,cy);ctx.quadraticCurveTo(cx,cy-r*(lv<.3?.35:.95),cx+r,cy);ctx.quadraticCurveTo(cx,cy+r*(lv<.3?.35:.95),cx-r,cy);ctx.closePath();ctx.fill();ctx.stroke();
@@ -156,13 +177,13 @@ function stEye(cx,cy,r,lv,col){ctx.save();ctx.lineWidth=Math.max(2,r*.16);ctx.st
   else{ctx.strokeStyle='#5dff7a';ctx.lineWidth=Math.max(2,r*.14);ctx.beginPath();ctx.moveTo(cx-r*.9,cy+r*.75);ctx.lineTo(cx+r*.9,cy-r*.75);ctx.stroke();}ctx.restore();}
 function stMeterOn(){const p=player;return state==='play'&&!interior&&!menu&&!phone.open&&p.active&&(ST.crouch||DN.dark>.3||ST.showT>0||ST.task||p.pick||ST.calls.length>0);}
 function stDrawHUD(){const u=Math.max(.9,U*(typeof TXS==='function'?TXS():1))*(TOUCHUI?1.15:1.25);
-  if(stMeterOn()){const lv=ST.vis,w=172*u,h=64*u,x=12*u,y=Math.max(H*.3,(TOUCHUI?210:180)*U);const col=lv<.3?'#5dff7a':lv<.6?'#ffd23a':'#ff4a3a';
+  if(stMeterOn()){const lv=ST.vis,noise=stEffectiveNoise(),w=172*u,h=64*u,x=12*u,y=Math.max(H*.3,(TOUCHUI?210:180)*U);const col=lv<.3?'#5dff7a':lv<.6?'#ffd23a':'#ff4a3a';
     ctx.save();ctx.globalAlpha=.88;ctx.fillStyle='#0c0f18';uiRRect(ctx,x,y,w,h,10*u);ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=col;ctx.lineWidth=3*u;ctx.stroke();
     stEye(x+32*u,y+h/2,20*u,lv,col);ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='bold '+Math.round(19*u)+'px '+FONT;
     outline(lv<.3?'HIDDEN':lv<.6?'SEEN?':'EXPOSED',x+62*u,y+20*u,col,3*u);
     const bx=x+62*u,by=y+36*u,bw=w-74*u,bh=10*u;ctx.fillStyle='#333';ctx.fillRect(bx,by,bw,bh);ctx.fillStyle=col;ctx.fillRect(bx,by,bw*clamp(lv,0,1),bh);
-    if(ST.noise>.05){ctx.fillStyle='#ff9a3a';ctx.fillRect(bx,by+bh+3*u,bw*ST.noise,4*u);}
-    ctx.font='bold '+Math.round(12*u)+'px '+FONT;ctx.fillStyle=ST.crouch?'#c8a0ff':'#9aa';ctx.fillText(ST.crouch?'SNEAKING':(ST.noise>.3?'NOISY':'')||'',bx,y+h-7*u);ctx.restore();}
+    if(noise>.05){ctx.fillStyle='#ff9a3a';ctx.fillRect(bx,by+bh+3*u,bw*noise,4*u);}
+    ctx.font='bold '+Math.round(12*u)+'px '+FONT;ctx.fillStyle=ST.crouch?'#c8a0ff':'#9aa';ctx.fillText(ST.crouch?'SNEAKING':(noise>.3?'NOISY':'')||'',bx,y+h-7*u);ctx.restore();}
   if(ST.pop&&!phone.open&&!menu){const P=ST.pop,k=Math.min(1,(P.t0-P.t)*6),a=Math.min(1,P.t*2.5);ctx.save();ctx.globalAlpha=a;ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.font='bold '+Math.round(44*u*(.7+.3*k))+'px '+FONT;outline(P.text,W/2,H*.3,P.col,6*u);if(P.sub){ctx.font='bold '+Math.round(17*u)+'px '+FONT;outline(P.sub,W/2,H*.3+36*u,'#fff',4*u);}ctx.restore();}
   const wc=ST.calls.find(c=>!c.victim);if(wc&&!phone.open&&!menu&&!interior){ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(18*u)+'px '+FONT;
