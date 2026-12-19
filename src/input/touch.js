@@ -28,7 +28,7 @@ const TOUCH_TITLE=[['LEFT THUMB','Move / drive'],['RIGHT THUMB','Aim, push past 
 const TS={pref:touchPrefs(),joy:null,aim:null,btns:[],held:{},taps:[],menuDrag:null,portraitT:0,lastTouch:-1e9};
 function saveTouchPrefs(){try{localStorage.setItem('pta_touch',JSON.stringify(TS.pref));}catch(e){}}
 function setTouchUI(v){v=!!v;if(TOUCHUI===v)return;TOUCHUI=v;if(!v)releaseTouch();resize();}
-function releaseTouch(){TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;mouse.last=-99;}for(const k in TS.held){const b=TS.held[k];if(b&&b.key)keys[b.key]=false;}TS.held={};TS.menuDrag=null;}
+function releaseTouch(){closeWeapPick();TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;mouse.last=-99;}for(const k in TS.held){const b=TS.held[k];if(b&&b.key)keys[b.key]=false;}TS.held={};TS.menuDrag=null;}
 function touchSysItems(){const P=TS.pref;return[
   {label:'Touch controls: '+(P.mode==='auto'?'AUTO':P.mode==='on'?'ALWAYS ON':'OFF'),act:()=>{P.mode=P.mode==='auto'?'on':P.mode==='on'?'off':'auto';saveTouchPrefs();setTouchUI(P.mode==='on'||(P.mode==='auto'&&(TOUCHCAP||TOUCHUI&&performance.now()-TS.lastTouch<5000)));}},
   {label:'Touch steering: '+(P.steer==='dir'?'POINT & DRIVE':'GAS / STEER'),act:()=>{P.steer=P.steer==='dir'?'tank':'dir';saveTouchPrefs();}},
@@ -79,8 +79,8 @@ function packTouchMid(out){if(state!=='play'||menu||phone.open||fade)return out;
     const tw=row.reduce((s,b)=>s+2*b.r,0)+(row.length-1)*gap;let x=(midL+midR)/2-tw/2;
     for(const b of row){b.x=x+b.r;b.y=y;x+=2*b.r+gap;}});
   return out;}
-function hasTouchGun(){const p=player;if(!p||!p.ammo)return false;for(let i=1;i<(WEAPONS||[]).length;i++)if((p.ammo[i]|0)>0||(p.owned&&p.owned[i]))return true;return false;}
-function ownedWeapList(){const p=player,L=[];for(let i=0;i<WEAPONS.length;i++){const w=WEAPONS[i],a=p.ammo[i];if(i!==0&&!(a>0)&&!(p.owned&&p.owned[i]))continue;
+function hasTouchGun(){const p=player;if(!p||!p.ammo)return false;for(let i=1;i<(WEAPONS||[]).length;i++)if(own8(i))return true;return false;}
+function ownedWeapList(){const p=player,L=[];for(let i=0;i<WEAPONS.length;i++){const w=WEAPONS[i],a=p.ammo[i];if(!own8(i))continue;
   let ammo='';if(w.saw)ammo='FUEL '+Math.floor(a||0);else if(w.melee||a===Infinity)ammo=i===0?'∞':'MELEE';else ammo=String(Math.floor(a||0));
   L.push({i,name:w.name,ammo,empty:!(a>0),on:p.wp===i});}return L;}
 function weapPickRects(){const D=DPRS,items=ownedWeapList(),n=items.length;if(!n){WP=null;return[];}
@@ -147,7 +147,22 @@ function hitBtn(x,y){let best=null,bd=1e9;for(const b of TS.btns){if(b.rect){con
 function pressBtn(b,t){if(b.act){b.act();return;}if(b.id==='gun'){TS.gunHold={id:t,t0:performance.now()};TS.held[t]=Object.assign({},b,{gun:true});return;}if(b.hold){keys[b.key]=true;TS.held[t]=b;return;}
   const k=b.key;if(menu||phone.open)sfx('phone');onPress(k);if(b.rep)TS.held[t]=Object.assign({},b,{repT:performance.now()+380});}
 function tpos(t){return[(t.clientX-CVL)*DPRS,(t.clientY-CVT)*DPRS];}
-function onTouchStart(e){e.preventDefault();TS.lastTouch=performance.now();if(TS.pref.mode==='off'){TS.pref.mode='auto';saveTouchPrefs();try{msg('TOUCH CONTROLS RE-ENABLED','#8cf',1.5);}catch(e){}}if(!TOUCHUI)setTouchUI(true);
+function onTouchStart(e){e.preventDefault();TS.lastTouch=performance.now();
+  // Off suppresses on-screen controls. Keep taps on title and existing menus usable.
+  if(TS.pref.mode==='off'){
+    // A player without a keyboard can still reach the setting deliberately.
+    if(e.touches?.length===3&&!MPS.ui){
+      TS.pref.mode='auto';saveTouchPrefs();setTouchUI(true);return;
+    }
+    if(state==='play'&&!menu&&!phone.open)msg('TOUCH OFF - TAP WITH THREE FINGERS TO ENABLE','#8cf',2);
+    for(const t of e.changedTouches){
+      const [x,y]=tpos(t);
+      if(state==='title')titleScreen.click(x,y);
+      else if(menu||phone.open)TS.menuDrag={id:t.identifier,x0:x,y0:y,ly:y,moved:false,t0:performance.now()};
+    }
+    return;
+  }
+  if(!TOUCHUI)setTouchUI(true);
   initAudio();if(AC&&AC.state==='suspended')AC.resume();layoutTouch();
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;const b=hitBtn(x,y);
     if(state==='title'){titleScreen.click(x,y,TS.btns);continue;}
@@ -173,7 +188,7 @@ function onTouchMove(e){e.preventDefault();if(!TOUCHUI)return;const R=TS.JR||58*
     else if(TS.aim&&TS.aim.id===id)stickMove(TS.aim,x,y,R);
     else if(TS.menuDrag&&TS.menuDrag.id===id){const d=TS.menuDrag,step=(menu?30:26)*U;if(Math.abs(y-d.y0)>10*DPRS||Math.abs(x-d.x0)>10*DPRS)d.moved=true;
       while(y-d.ly>step){d.ly+=step;onPress('ArrowUp');}while(d.ly-y>step){d.ly-=step;onPress('ArrowDown');}}}}
-function onTouchEnd(e){e.preventDefault();if(!TOUCHUI)return;
+function onTouchEnd(e){e.preventDefault();if(!TOUCHUI&&!TS.menuDrag)return;
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;
     if(TS.joy&&TS.joy.id===id)TS.joy=null;
     if(TS.aim&&TS.aim.id===id){TS.aim=null;mouse.down=false;mouse.last=-99;}
@@ -195,8 +210,18 @@ addEventListener('orientationchange',()=>{setTimeout(resize,120);setTimeout(resi
 if(window.visualViewport)visualViewport.addEventListener('resize',()=>resize());
 // --- feed the sticks into the game ---
 function playerScreen(){const p=player;if(interior){const r=interior;if(!r._sc)return[W/2,H/2];return[(p.x*r._sc+r._ox)*PIX,(p.y*r._sc+r._oy)*PIX];}const t=p.inCar||p;return w2s(t.x,t.y);}
-function touchPre(){if(!TOUCHUI)return;if((typeof isSimPaused==='function'&&isSimPaused())||state!=='play'||menu||phone.open||fade){if(TS.pick)closeWeapPick();}else if(TS.gunHold&&!TS.pick&&performance.now()-TS.gunHold.t0>=350)openWeapPick();
-  const L=menu||phone.open;if(TS.pick){TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;}}
+// Sticks are local devices. A remote can be the primary world driver on a
+// screen-only host, so even touchPre must respect the active input owner.
+function localStick(){return TOUCHUI&&!MP.act&&!MP.blockInput?TS.joy:null;}
+function touchPre(){
+  if(!TOUCHUI||MP.act||MP.blockInput)return;
+  const L=state!=='play'||menu||phone.open||INV8.open||fade;
+  if(L){
+    closeWeapPick();
+    TS.joy=null;
+    if(TS.aim){TS.aim=null;mouse.down=false;mouse.last=-99;}
+  }else if(TS.gunHold&&!TS.pick&&performance.now()-TS.gunHold.t0>=350)openWeapPick();
+  if(TS.pick){TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;}}
   if(!player.inCar||interior){for(const k in TS.held){const b=TS.held[k];if(b.key==='Space'){keys.Space=false;delete TS.held[k];}}}
   const now=performance.now();for(const k in TS.held){const b=TS.held[k];if(b.rep&&now>b.repT){b.repT=now+110;onPress(b.key);}}
   const a=TS.aim;if(a&&state==='play'&&!L){if(a.l>AIM_DEAD){const [sx,sy]=playerScreen(),d=170*DPRS;mouse.x=sx+a.vx/a.l*d;mouse.y=sy+a.vy/a.l*d;mouse.last=gtime;mouse.down=a.l>FIRE_R;}else mouse.down=false;}
@@ -204,7 +229,7 @@ function touchPre(){if(!TOUCHUI)return;if((typeof isSimPaused==='function'&&isSi
   if(L&&TS.joy)TS.joy=null;}
 hookWrap('update','v3m.touchPre',(function(orig){return function(dt){touchPre();orig(dt);};}));
 moveOnFoot=hookify('moveOnFoot',moveOnFoot);
-hookWrap('moveOnFoot','v3m.moveOnFoot',(function(orig){return function(dt,collide){const j=TS.joy;if(!TOUCHUI||!j||j.l<.18||phone.open||menu)return orig(dt,collide);
+hookWrap('moveOnFoot','v3m.moveOnFoot',(function(orig){return function(dt,collide){const j=localStick();if(!j||j.l<.18||phone.open||menu)return orig(dt,collide);
   const p=player,mx=j.vx/j.l,my=j.vy/j.l,amt=Math.min(1,(j.l-.18)/.5);
   const sprint=(keys.ShiftLeft||keys.ShiftRight)&&(p.stam>2||buffs.stam>0);const spd=sprint?150+8*stats.stam:100*(.4+.6*amt);
   if(sprint&&buffs.stam<=0)p.stam=Math.max(0,p.stam-28*dt);else if(!sprint)p.stam=Math.min(stamMax(),p.stam+(16+3*stats.stam)*dt);
@@ -214,7 +239,7 @@ hookWrap('moveOnFoot','v3m.moveOnFoot',(function(orig){return function(dt,collid
 function steerParams(){const P=TS.pref,s=clamp(P.steerS|0||STEER_DEF.s,1,10),t=(s-1)/9;return{s,t,dz:STEER_DEF.dz,full:1.25-.8*t,e:1.6-.6*t,xFull:.95-.25*t,rate:3+9*t,mul:clamp(+P.steerD||STEER_DEF.d,1,2)};}
 function steerCurve(x,e){const a=Math.min(1,Math.abs(x));return Math.sign(x)*Math.pow(a,e);}
 updatePlayer=hookify('updatePlayer',updatePlayer);
-hookWrap('updatePlayer','v3m.updatePlayer',(function(orig){return function(dt){orig(dt);const c=player.inCar,j=TS.joy;if(!TOUCHUI||!c||phone.open||menu){if(c)c._tst=0;return;}if(!j){c._tst=0;return;}
+hookWrap('updatePlayer','v3m.updatePlayer',(function(orig){return function(dt){orig(dt);const c=player.inCar,j=localStick();if(!c||phone.open||menu||!j){if(c)c._tst=0;return;}
   const P=steerParams();if(j.l<P.dz){c.th=0;c.st=0;c._tst=0;c._rev=false;return;}
   const l=Math.min(1,j.l),mag=Math.min(1,(l-P.dz)/(1-P.dz)),nx=j.vx,ny=j.vy;let tst;
   if(TS.pref.steer==='tank'){c.th=ny<-.25?Math.min(1,-ny*1.4):ny>.25?-Math.min(1,ny*1.4):0;const ax=Math.abs(nx);tst=ax<P.dz?0:Math.sign(nx)*Math.pow(Math.min(1,(ax-P.dz)/(P.xFull-P.dz)),P.e);}

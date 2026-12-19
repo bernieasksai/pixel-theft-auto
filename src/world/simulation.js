@@ -26,6 +26,7 @@ function stepBullet(i,dt){const bl=bullets[i],ox=bl.x,oy=bl.y;bl.x+=bl.vx*dt;bl.
     if(!dead&&bl.owner!=='player'&&player.active&&!player.inCar&&(player.lvl|0)===LVC&&segCircle(ox,oy,bl.x,bl.y,player.x,player.y,5)){hurtPlayer(bl.dmg);player.hurtT=.25;dead=true;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');}
     if(dead)bullets.splice(i,1);}
 function updateWorld(dt){
+  if(V9C.ham.length||V9C.pk.length)tickHam9(dt);
   for(const c of cars)updateCar(c,dt);
   for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)carCar(cars[i],cars[j]);
   for(const p of peds)updatePed(p,dt);

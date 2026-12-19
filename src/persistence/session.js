@@ -2,7 +2,7 @@
 // guests. Cancellation must leave the active game and the current slot alone.
 hookWrap('startGame','save.session',o=>function(fresh){
   let text,readable=true;
-  try{text=localStorage.getItem(SAVE_KEY);}catch(e){readable=false;}
+  try{text=localStorage.getItem(SAVE_KEY);}catch(e){readable=false;SV.stats.err++;}
   if(fresh&&!artTour&&!video.testing&&(state!=='title'||text!=null)&&
      !window.confirm('Start a new game? Your current progress will be replaced when the new game saves.'))return false;
 

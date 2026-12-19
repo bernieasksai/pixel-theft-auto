@@ -25,7 +25,7 @@ function respawn(){interior=null;const s=hospitalRespawnPoint(player.x,player.y)
 function startGame(fresh){titleScreen.clear();initAudio();cars=[];peds=[];bullets=[];parts=[];pickups=[];explosions=[];skids=[];bloods=[];scorches=[];msgs=[];
   heat=0;stars=0;lastSeen=99;policeT=0;district=-1;interior=null;menu=null;fade=null;mission=null;gps=null;phone={open:false,app:'home',sel:0};buffs={regen:0,dmg:0,stam:0};
   bank=0;xp=0;skillPts=0;banklog=[];for(const k in stats)stats[k]=0;for(const k in career)career[k]=0;for(const s of hookSpots){s.ped=null;s.cool=0;s.first=true;}for(const o of pois)o.empty=0;
-  const tx=5*P-1,ty=4*P+6;Object.assign(player,{x:(tx+.5)*T,y:(ty+.5)*T,a:-PI/2,inCar:null,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],money:150,armor:0,active:true,shootT:0,hurtT:0,swingT:0,
+  const tx=5*P-1,ty=4*P+6;Object.assign(player,{x:(tx+.5)*T,y:(ty+.5)*T,a:-PI/2,inCar:null,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[false,false,false,true],money:150,armor:0,active:true,shootT:0,hurtT:0,swingT:0,
     shirt:'#e2c22a',pants:'#3a2a1a',hat:null});
   initV3();const loaded=!fresh&&loadGame(SV.text);
   player.hp=hpMax();player.stam=stamMax();
@@ -60,17 +60,36 @@ function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
     return;
   }
   if(code==='KeyQ'||code==='Tab')cycleWeapon();
-  {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&player.ammo[i]>0)player.wp=i;}}
+  {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&own8(i))player.wp=i;}}
 onPress=hookify('onPress',onPress);
 function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.pausedT||0)+dt;return;}gtime+=dt;
   if(fade){fade.t+=dt;if(!fade.done&&fade.t>=.35){fade.done=true;const f=fade.mid;if(f)f();}if(fade&&fade.t>=.7+fade.hold)fade=null;return;}
   if(isSimPaused())return;
-  if(state==='title'){titleT+=dt;focus.x=((titleT*70+500)%(WORLD-1000))+500;focus.y=(5*P+1)*T+16;updateWorld(dt);updateCams(dt);updateCamera(dt);return;}
   if(menu)return;
-  if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}svTick(dt);return;}
-  if(state==='play')updatePlayer(dt);
-  if(state==='dead'){deadT-=dt;if(deadT<=0)respawn();}
-  const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
-  updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
-  svTick(dt);}
+  if(interior){
+    if(state==='play'){
+      updateInterior(dt);
+      updateV3(dt);
+      const ns=calcStars();
+      if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);
+      stars=Math.max(stars,ns);
+    }else if(state==='dead'){
+      deadT-=dt;
+      if(deadT<=0){
+        const r=interior;
+        interior=null;
+        player.x=r.ret.x;
+        player.y=r.ret.y;
+        respawn();
+      }
+    }
+  }else{
+    if(state==='play')updatePlayer(dt);
+    if(state==='dead'){deadT-=dt;if(deadT<=0)respawn();}
+    const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
+    updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
+  }
+  // Indoor purchases and bank deposits use the same timer as street actions.
+  svTick(dt);
+}
 update=hookify('update',update);

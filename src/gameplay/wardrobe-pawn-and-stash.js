@@ -88,7 +88,13 @@ function drawHUD3(){if(state==='title')return;const u=U,p=player;ctx.save();ctx.
   ctx.restore();}
 
 // ---------------- update / init / save ----------------
-function updateV3(dt){for(const x of player.inv)if(x.hotT>0)x.hotT-=dt;for(const x of stash.items)if(x.hotT>0)x.hotT-=dt;
+// Only the primary actor advances the shared stash. Every actor owns the
+// timers for their carried items and the house they are entering or raiding.
+function updateV3(dt){
+  for(const x of stash.items)if(x.hotT>0)x.hotT-=dt;
+  updateActorV3(dt);
+}
+function updateActorV3(dt){for(const x of player.inv)if(x.hotT>0)x.hotT-=dt;
   if(interior){if(interior.type==='house'&&state==='play')updateHouse(interior,dt);}else if(state==='play')updatePick(dt);}
 function initV3(){player.outfit=DEFAULT_OUTFIT();player.inv=[];player.pick=null;stash={cash:0,items:[],ammo:WEAPONS.map(()=>0)};garages={};tools={lockpick:false,bag:false};wardrobe=new Set();addOutfitToWardrobe();
   for(const o of pois){if(o.type==='apt')o.owned=!!o.starter;if(o.type==='house'){o.unlockT=0;o.empty=0;o.visits=0;}if(o.type==='pawn')o.stock=null;}}

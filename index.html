@@ -1002,6 +1002,7 @@ function stepBullet(i,dt){const bl=bullets[i],ox=bl.x,oy=bl.y;bl.x+=bl.vx*dt;bl.
     if(!dead&&bl.owner!=='player'&&player.active&&!player.inCar&&(player.lvl|0)===LVC&&segCircle(ox,oy,bl.x,bl.y,player.x,player.y,5)){hurtPlayer(bl.dmg);player.hurtT=.25;dead=true;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');}
     if(dead)bullets.splice(i,1);}
 function updateWorld(dt){
+  if(V9C.ham.length||V9C.pk.length)tickHam9(dt);
   for(const c of cars)updateCar(c,dt);
   for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)carCar(cars[i],cars[j]);
   for(const p of peds)updatePed(p,dt);
@@ -1815,9 +1816,9 @@ function moveOnFoot(dt,collide){const p=player,k=inputDir();let mx=(k.rt?1:0)-(k
 function updatePlayer(dt){const p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT-dt);p.swingT=Math.max(0,p.swingT-dt);updateBuffs(dt);
   const mw=mouseWorld(),useM=gtime-mouse.last<3,L=phone.open||menu;
   if(p.inCar){const c=p.inCar,k=inputDir();c.th=(k.up?1:0)-(k.dn?1:0);c.st=(k.rt?1:0)-(k.lf?1:0);c.hb=!L&&!!keys.Space;p.x=c.x;p.y=c.y;p.vx=c.vx;p.vy=c.vy;
-    if(!L&&mouse.down&&p.shootT<=0&&!WEAPONS[p.wp].melee){const a=Math.atan2(mw.y-c.y,mw.x-c.x);shootPlayer(c.x+Math.cos(a)*(c.W/2+4),c.y+Math.sin(a)*(c.W/2+4),a,c);}}
+    if(!L&&mouse.down&&p.shootT<=0&&!WEAPONS[p.wp].melee){const a=mouse.remoteAim??(MP.act?c.a:Math.atan2(mw.y-c.y,mw.x-c.x));shootPlayer(c.x+Math.cos(a)*(c.W/2+4),c.y+Math.sin(a)*(c.W/2+4),a,c);}}
   else{const m=moveOnFoot(dt,()=>{resolveCircleTiles(p,4.5);pushOutOfCars(p,4.5);resolveCircleTiles(p,4.5);p.x=clamp(p.x,8,WORLD-8);p.y=clamp(p.y,8,WORLD-8);});
-    if(useM)p.a=Math.atan2(mw.y-p.y,mw.x-p.x);else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
+    if(mouse.remoteAim!=null)p.a=mouse.remoteAim;else if(useM)p.a=Math.atan2(mw.y-p.y,mw.x-p.x);else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
     if(!L&&(mouse.down||keys.Space)&&p.shootT<=0)shootPlayer(p.x+Math.cos(p.a)*9,p.y+Math.sin(p.a)*9,p.a,null);
     for(const o of peds){if(o.dead)continue;const dx=o.x-p.x,dy=o.y-p.y,d=Math.hypot(dx,dy);if(d<9&&d>0){o.x=p.x+dx/d*9;o.y=p.y+dy/d*9;}}}
   for(let i=pickups.length-1;i>=0;i--){const k=pickups[i];if(Math.hypot(k.x-p.x,k.y-p.y)>(p.inCar?22:15))continue;let took=true;
@@ -1825,7 +1826,7 @@ function updatePlayer(dt){const p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT
     else if(k.type==='health'){if(p.hp>=hpMax())took=false;else{heal(40);msg('HEALTH','#f77',1.2);}}
     else if(k.type==='smg'){p.ammo[4]+=90;p.owned=p.owned||[];p.owned[4]=true;msg('S-UZI +90','#ff8',1.4);}
     else if(k.type==='shotgun'){p.ammo[5]+=16;p.owned=p.owned||[];p.owned[5]=true;msg('SHOTGUN +16','#ff8',1.4);}
-    else if(k.type==='pistol'){p.ammo[3]+=24;msg('PISTOL AMMO +24','#ff8',1.4);}
+    else if(k.type==='pistol'){giveAmmo(3,24);msg('PISTOL AMMO +24','#ff8',1.4);}
     if(took){pickups.splice(i,1);sfx('pick');}}
   computePrompts();if(p.hp<=0)wasted();}
 function computePrompts(){prompts.used=false;prompts.E=null;prompts.R=null;const p=player;if(!p.active||state!=='play'||fade)return;
@@ -2001,7 +2002,7 @@ function interiorAttack(){const r=interior,p=player,w=WEAPONS[p.wp];p.shootT=w.r
   if(!w.melee&&!r.alarmed){r.alarmed=true;addHeat(30);for(const n of r.npcs)if(n.role==='guard'||n.role==='bouncer')n.hostile=true;}}
 function updateInterior(dt){const r=interior,p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT-dt);p.swingT=Math.max(0,p.swingT-dt);updateBuffs(dt);
   const m=moveOnFoot(dt,()=>roomCollide(r));const L=phone.open||menu;
-  if(gtime-mouse.last<3){const mw=interiorMouse();p.a=Math.atan2(mw.y-p.y,mw.x-p.x);}else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
+  if(mouse.remoteAim!=null)p.a=mouse.remoteAim;else if(gtime-mouse.last<3){const mw=interiorMouse();p.a=Math.atan2(mw.y-p.y,mw.x-p.x);}else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
   if(!L&&(mouse.down||keys.Space)&&p.shootT<=0)interiorAttack();
   for(const n of r.npcs){if(n.dead)continue;if(npc3(n,r,dt))continue;
     if(n.role==='dancer'){n.walk+=dt;continue;}
@@ -2920,7 +2921,7 @@ function respawn(){interior=null;const s=hospitalRespawnPoint(player.x,player.y)
 function startGame(fresh){titleScreen.clear();initAudio();cars=[];peds=[];bullets=[];parts=[];pickups=[];explosions=[];skids=[];bloods=[];scorches=[];msgs=[];
   heat=0;stars=0;lastSeen=99;policeT=0;district=-1;interior=null;menu=null;fade=null;mission=null;gps=null;phone={open:false,app:'home',sel:0};buffs={regen:0,dmg:0,stam:0};
   bank=0;xp=0;skillPts=0;banklog=[];for(const k in stats)stats[k]=0;for(const k in career)career[k]=0;for(const s of hookSpots){s.ped=null;s.cool=0;s.first=true;}for(const o of pois)o.empty=0;
-  const tx=5*P-1,ty=4*P+6;Object.assign(player,{x:(tx+.5)*T,y:(ty+.5)*T,a:-PI/2,inCar:null,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],money:150,armor:0,active:true,shootT:0,hurtT:0,swingT:0,
+  const tx=5*P-1,ty=4*P+6;Object.assign(player,{x:(tx+.5)*T,y:(ty+.5)*T,a:-PI/2,inCar:null,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[false,false,false,true],money:150,armor:0,active:true,shootT:0,hurtT:0,swingT:0,
     shirt:'#e2c22a',pants:'#3a2a1a',hat:null});
   initV3();const loaded=!fresh&&loadGame(SV.text);
   player.hp=hpMax();player.stam=stamMax();
@@ -2955,19 +2956,38 @@ function onPress(code){initAudio();if(AC&&AC.state==='suspended')AC.resume();
     return;
   }
   if(code==='KeyQ'||code==='Tab')cycleWeapon();
-  {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&player.ammo[i]>0)player.wp=i;}}
+  {const i=WKEY_IDX[code];if(i!=null&&i<WEAPONS.length&&own8(i))player.wp=i;}}
 onPress=hookify('onPress',onPress);
 function update(dt){if(phone.open&&state==='play'&&!fade){phone.pausedT=(phone.pausedT||0)+dt;return;}gtime+=dt;
   if(fade){fade.t+=dt;if(!fade.done&&fade.t>=.35){fade.done=true;const f=fade.mid;if(f)f();}if(fade&&fade.t>=.7+fade.hold)fade=null;return;}
   if(isSimPaused())return;
-  if(state==='title'){titleT+=dt;focus.x=((titleT*70+500)%(WORLD-1000))+500;focus.y=(5*P+1)*T+16;updateWorld(dt);updateCams(dt);updateCamera(dt);return;}
   if(menu)return;
-  if(interior){if(state==='play'){updateInterior(dt);updateV3(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}else if(state==='dead'){deadT-=dt;if(deadT<=0){const r=interior;interior=null;player.x=r.ret.x;player.y=r.ret.y;respawn();}}svTick(dt);return;}
-  if(state==='play')updatePlayer(dt);
-  if(state==='dead'){deadT-=dt;if(deadT<=0)respawn();}
-  const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
-  updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
-  svTick(dt);}
+  if(interior){
+    if(state==='play'){
+      updateInterior(dt);
+      updateV3(dt);
+      const ns=calcStars();
+      if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);
+      stars=Math.max(stars,ns);
+    }else if(state==='dead'){
+      deadT-=dt;
+      if(deadT<=0){
+        const r=interior;
+        interior=null;
+        player.x=r.ret.x;
+        player.y=r.ret.y;
+        respawn();
+      }
+    }
+  }else{
+    if(state==='play')updatePlayer(dt);
+    if(state==='dead'){deadT-=dt;if(deadT<=0)respawn();}
+    const tg=player.inCar||player;focus.x=tg.x;focus.y=tg.y;
+    updateWorld(dt);updateCams(dt);updateV3(dt);updateWanted(dt);updateMission(dt);updateCamera(dt);
+  }
+  // Indoor purchases and bank deposits use the same timer as street actions.
+  svTick(dt);
+}
 update=hookify('update',update);
 
 
@@ -5277,7 +5297,13 @@ function drawHUD3(){if(state==='title')return;const u=U,p=player;ctx.save();ctx.
   ctx.restore();}
 
 // ---------------- update / init / save ----------------
-function updateV3(dt){for(const x of player.inv)if(x.hotT>0)x.hotT-=dt;for(const x of stash.items)if(x.hotT>0)x.hotT-=dt;
+// Only the primary actor advances the shared stash. Every actor owns the
+// timers for their carried items and the house they are entering or raiding.
+function updateV3(dt){
+  for(const x of stash.items)if(x.hotT>0)x.hotT-=dt;
+  updateActorV3(dt);
+}
+function updateActorV3(dt){for(const x of player.inv)if(x.hotT>0)x.hotT-=dt;
   if(interior){if(interior.type==='house'&&state==='play')updateHouse(interior,dt);}else if(state==='play')updatePick(dt);}
 function initV3(){player.outfit=DEFAULT_OUTFIT();player.inv=[];player.pick=null;stash={cash:0,items:[],ammo:WEAPONS.map(()=>0)};garages={};tools={lockpick:false,bag:false};wardrobe=new Set();addOutfitToWardrobe();
   for(const o of pois){if(o.type==='apt')o.owned=!!o.starter;if(o.type==='house'){o.unlockT=0;o.empty=0;o.visits=0;}if(o.type==='pawn')o.stock=null;}}
@@ -5360,7 +5386,7 @@ const TOUCH_TITLE=[['LEFT THUMB','Move / drive'],['RIGHT THUMB','Aim, push past 
 const TS={pref:touchPrefs(),joy:null,aim:null,btns:[],held:{},taps:[],menuDrag:null,portraitT:0,lastTouch:-1e9};
 function saveTouchPrefs(){try{localStorage.setItem('pta_touch',JSON.stringify(TS.pref));}catch(e){}}
 function setTouchUI(v){v=!!v;if(TOUCHUI===v)return;TOUCHUI=v;if(!v)releaseTouch();resize();}
-function releaseTouch(){TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;mouse.last=-99;}for(const k in TS.held){const b=TS.held[k];if(b&&b.key)keys[b.key]=false;}TS.held={};TS.menuDrag=null;}
+function releaseTouch(){closeWeapPick();TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;mouse.last=-99;}for(const k in TS.held){const b=TS.held[k];if(b&&b.key)keys[b.key]=false;}TS.held={};TS.menuDrag=null;}
 function touchSysItems(){const P=TS.pref;return[
   {label:'Touch controls: '+(P.mode==='auto'?'AUTO':P.mode==='on'?'ALWAYS ON':'OFF'),act:()=>{P.mode=P.mode==='auto'?'on':P.mode==='on'?'off':'auto';saveTouchPrefs();setTouchUI(P.mode==='on'||(P.mode==='auto'&&(TOUCHCAP||TOUCHUI&&performance.now()-TS.lastTouch<5000)));}},
   {label:'Touch steering: '+(P.steer==='dir'?'POINT & DRIVE':'GAS / STEER'),act:()=>{P.steer=P.steer==='dir'?'tank':'dir';saveTouchPrefs();}},
@@ -5411,8 +5437,8 @@ function packTouchMid(out){if(state!=='play'||menu||phone.open||fade)return out;
     const tw=row.reduce((s,b)=>s+2*b.r,0)+(row.length-1)*gap;let x=(midL+midR)/2-tw/2;
     for(const b of row){b.x=x+b.r;b.y=y;x+=2*b.r+gap;}});
   return out;}
-function hasTouchGun(){const p=player;if(!p||!p.ammo)return false;for(let i=1;i<(WEAPONS||[]).length;i++)if((p.ammo[i]|0)>0||(p.owned&&p.owned[i]))return true;return false;}
-function ownedWeapList(){const p=player,L=[];for(let i=0;i<WEAPONS.length;i++){const w=WEAPONS[i],a=p.ammo[i];if(i!==0&&!(a>0)&&!(p.owned&&p.owned[i]))continue;
+function hasTouchGun(){const p=player;if(!p||!p.ammo)return false;for(let i=1;i<(WEAPONS||[]).length;i++)if(own8(i))return true;return false;}
+function ownedWeapList(){const p=player,L=[];for(let i=0;i<WEAPONS.length;i++){const w=WEAPONS[i],a=p.ammo[i];if(!own8(i))continue;
   let ammo='';if(w.saw)ammo='FUEL '+Math.floor(a||0);else if(w.melee||a===Infinity)ammo=i===0?'∞':'MELEE';else ammo=String(Math.floor(a||0));
   L.push({i,name:w.name,ammo,empty:!(a>0),on:p.wp===i});}return L;}
 function weapPickRects(){const D=DPRS,items=ownedWeapList(),n=items.length;if(!n){WP=null;return[];}
@@ -5479,7 +5505,22 @@ function hitBtn(x,y){let best=null,bd=1e9;for(const b of TS.btns){if(b.rect){con
 function pressBtn(b,t){if(b.act){b.act();return;}if(b.id==='gun'){TS.gunHold={id:t,t0:performance.now()};TS.held[t]=Object.assign({},b,{gun:true});return;}if(b.hold){keys[b.key]=true;TS.held[t]=b;return;}
   const k=b.key;if(menu||phone.open)sfx('phone');onPress(k);if(b.rep)TS.held[t]=Object.assign({},b,{repT:performance.now()+380});}
 function tpos(t){return[(t.clientX-CVL)*DPRS,(t.clientY-CVT)*DPRS];}
-function onTouchStart(e){e.preventDefault();TS.lastTouch=performance.now();if(TS.pref.mode==='off'){TS.pref.mode='auto';saveTouchPrefs();try{msg('TOUCH CONTROLS RE-ENABLED','#8cf',1.5);}catch(e){}}if(!TOUCHUI)setTouchUI(true);
+function onTouchStart(e){e.preventDefault();TS.lastTouch=performance.now();
+  // Off suppresses on-screen controls. Keep taps on title and existing menus usable.
+  if(TS.pref.mode==='off'){
+    // A player without a keyboard can still reach the setting deliberately.
+    if(e.touches?.length===3&&!MPS.ui){
+      TS.pref.mode='auto';saveTouchPrefs();setTouchUI(true);return;
+    }
+    if(state==='play'&&!menu&&!phone.open)msg('TOUCH OFF - TAP WITH THREE FINGERS TO ENABLE','#8cf',2);
+    for(const t of e.changedTouches){
+      const [x,y]=tpos(t);
+      if(state==='title')titleScreen.click(x,y);
+      else if(menu||phone.open)TS.menuDrag={id:t.identifier,x0:x,y0:y,ly:y,moved:false,t0:performance.now()};
+    }
+    return;
+  }
+  if(!TOUCHUI)setTouchUI(true);
   initAudio();if(AC&&AC.state==='suspended')AC.resume();layoutTouch();
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;const b=hitBtn(x,y);
     if(state==='title'){titleScreen.click(x,y,TS.btns);continue;}
@@ -5505,7 +5546,7 @@ function onTouchMove(e){e.preventDefault();if(!TOUCHUI)return;const R=TS.JR||58*
     else if(TS.aim&&TS.aim.id===id)stickMove(TS.aim,x,y,R);
     else if(TS.menuDrag&&TS.menuDrag.id===id){const d=TS.menuDrag,step=(menu?30:26)*U;if(Math.abs(y-d.y0)>10*DPRS||Math.abs(x-d.x0)>10*DPRS)d.moved=true;
       while(y-d.ly>step){d.ly+=step;onPress('ArrowUp');}while(d.ly-y>step){d.ly-=step;onPress('ArrowDown');}}}}
-function onTouchEnd(e){e.preventDefault();if(!TOUCHUI)return;
+function onTouchEnd(e){e.preventDefault();if(!TOUCHUI&&!TS.menuDrag)return;
   for(const t of e.changedTouches){const [x,y]=tpos(t),id=t.identifier;
     if(TS.joy&&TS.joy.id===id)TS.joy=null;
     if(TS.aim&&TS.aim.id===id){TS.aim=null;mouse.down=false;mouse.last=-99;}
@@ -5527,8 +5568,18 @@ addEventListener('orientationchange',()=>{setTimeout(resize,120);setTimeout(resi
 if(window.visualViewport)visualViewport.addEventListener('resize',()=>resize());
 // --- feed the sticks into the game ---
 function playerScreen(){const p=player;if(interior){const r=interior;if(!r._sc)return[W/2,H/2];return[(p.x*r._sc+r._ox)*PIX,(p.y*r._sc+r._oy)*PIX];}const t=p.inCar||p;return w2s(t.x,t.y);}
-function touchPre(){if(!TOUCHUI)return;if((typeof isSimPaused==='function'&&isSimPaused())||state!=='play'||menu||phone.open||fade){if(TS.pick)closeWeapPick();}else if(TS.gunHold&&!TS.pick&&performance.now()-TS.gunHold.t0>=350)openWeapPick();
-  const L=menu||phone.open;if(TS.pick){TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;}}
+// Sticks are local devices. A remote can be the primary world driver on a
+// screen-only host, so even touchPre must respect the active input owner.
+function localStick(){return TOUCHUI&&!MP.act&&!MP.blockInput?TS.joy:null;}
+function touchPre(){
+  if(!TOUCHUI||MP.act||MP.blockInput)return;
+  const L=state!=='play'||menu||phone.open||INV8.open||fade;
+  if(L){
+    closeWeapPick();
+    TS.joy=null;
+    if(TS.aim){TS.aim=null;mouse.down=false;mouse.last=-99;}
+  }else if(TS.gunHold&&!TS.pick&&performance.now()-TS.gunHold.t0>=350)openWeapPick();
+  if(TS.pick){TS.joy=null;if(TS.aim){TS.aim=null;mouse.down=false;}}
   if(!player.inCar||interior){for(const k in TS.held){const b=TS.held[k];if(b.key==='Space'){keys.Space=false;delete TS.held[k];}}}
   const now=performance.now();for(const k in TS.held){const b=TS.held[k];if(b.rep&&now>b.repT){b.repT=now+110;onPress(b.key);}}
   const a=TS.aim;if(a&&state==='play'&&!L){if(a.l>AIM_DEAD){const [sx,sy]=playerScreen(),d=170*DPRS;mouse.x=sx+a.vx/a.l*d;mouse.y=sy+a.vy/a.l*d;mouse.last=gtime;mouse.down=a.l>FIRE_R;}else mouse.down=false;}
@@ -5536,7 +5587,7 @@ function touchPre(){if(!TOUCHUI)return;if((typeof isSimPaused==='function'&&isSi
   if(L&&TS.joy)TS.joy=null;}
 hookWrap('update','v3m.touchPre',(function(orig){return function(dt){touchPre();orig(dt);};}));
 moveOnFoot=hookify('moveOnFoot',moveOnFoot);
-hookWrap('moveOnFoot','v3m.moveOnFoot',(function(orig){return function(dt,collide){const j=TS.joy;if(!TOUCHUI||!j||j.l<.18||phone.open||menu)return orig(dt,collide);
+hookWrap('moveOnFoot','v3m.moveOnFoot',(function(orig){return function(dt,collide){const j=localStick();if(!j||j.l<.18||phone.open||menu)return orig(dt,collide);
   const p=player,mx=j.vx/j.l,my=j.vy/j.l,amt=Math.min(1,(j.l-.18)/.5);
   const sprint=(keys.ShiftLeft||keys.ShiftRight)&&(p.stam>2||buffs.stam>0);const spd=sprint?150+8*stats.stam:100*(.4+.6*amt);
   if(sprint&&buffs.stam<=0)p.stam=Math.max(0,p.stam-28*dt);else if(!sprint)p.stam=Math.min(stamMax(),p.stam+(16+3*stats.stam)*dt);
@@ -5546,7 +5597,7 @@ hookWrap('moveOnFoot','v3m.moveOnFoot',(function(orig){return function(dt,collid
 function steerParams(){const P=TS.pref,s=clamp(P.steerS|0||STEER_DEF.s,1,10),t=(s-1)/9;return{s,t,dz:STEER_DEF.dz,full:1.25-.8*t,e:1.6-.6*t,xFull:.95-.25*t,rate:3+9*t,mul:clamp(+P.steerD||STEER_DEF.d,1,2)};}
 function steerCurve(x,e){const a=Math.min(1,Math.abs(x));return Math.sign(x)*Math.pow(a,e);}
 updatePlayer=hookify('updatePlayer',updatePlayer);
-hookWrap('updatePlayer','v3m.updatePlayer',(function(orig){return function(dt){orig(dt);const c=player.inCar,j=TS.joy;if(!TOUCHUI||!c||phone.open||menu){if(c)c._tst=0;return;}if(!j){c._tst=0;return;}
+hookWrap('updatePlayer','v3m.updatePlayer',(function(orig){return function(dt){orig(dt);const c=player.inCar,j=localStick();if(!c||phone.open||menu||!j){if(c)c._tst=0;return;}
   const P=steerParams();if(j.l<P.dz){c.th=0;c.st=0;c._tst=0;c._rev=false;return;}
   const l=Math.min(1,j.l),mag=Math.min(1,(l-P.dz)/(1-P.dz)),nx=j.vx,ny=j.vy;let tst;
   if(TS.pref.steer==='tank'){c.th=ny<-.25?Math.min(1,-ny*1.4):ny>.25?-Math.min(1,ny*1.4):0;const ax=Math.abs(nx);tst=ax<P.dz?0:Math.sign(nx)*Math.pow(Math.min(1,(ax-P.dz)/(P.xFull-P.dz)),P.e);}
@@ -6569,9 +6620,13 @@ function kbReset(){KB.b=kbDefaults();KB.cap=null;kbRebuild();kbSave();KB.note='A
 function kbStartCapture(id,slot){KB.cap={id,slot,t:performance.now()};KB.note='';}
 function kbCancel(why){KB.cap=null;KB.note=why||'Cancelled - nothing changed.';}
 // ---------------- keyboard event translation ----------------
+// P2's physical keys are reserved for the shared keyboard session only.
+// Never remove those alternatives from the preferences written by kbSave().
+function p2OwnsKey(code){return coopKb()&&Object.values(MP.keys).includes(code);}
 function kbUiCtx(){return state!=='play'||!!menu||!!phone.open||!!fade;}
 function kbDown(e){const code=e.code;if(!code)return;
   if(KB.cap){e.preventDefault();if(e.repeat)return;if(code==='Escape')kbCancel();else if(kbAssign(KB.cap.id,KB.cap.slot,code))KB.cap=null;else KB.cap=null;KB.swallow[code]=1;KB.phys[code]=true;return;}
+  if(p2OwnsKey(code)){e.preventDefault();KB.phys[code]=true;return;}
   const acts=KB.map[code]||[];
   if(acts.length||code==='Space'||code==='Tab'||/^Arrow/.test(code)||code==='Backspace')e.preventDefault();
   if(KB.phys[code])return;KB.phys[code]=true;
@@ -6580,9 +6635,9 @@ function kbDown(e){const code=e.code;if(!code)return;
   if(!acts.length){if(code==='Enter'||code==='NumpadEnter')onPress('Enter');return;}// legacy: Enter = interact
   for(const id of acts){const c=KB_BY[id].canon,was=keys[c];keys[c]=true;if(!was||c==='WeapPrev')onPress(c);}}
 function kbUp(e){const code=e.code;if(!code)return;KB.phys[code]=false;if(KB.swallow[code]){delete KB.swallow[code];return;}
-  for(const id of KB.map[code]||[]){const c=KB_BY[id].canon;keys[c]=KB.b[id].some(k=>k&&KB.phys[k])||!!(GP.held&&GP.held[c]);}}
+  for(const id of KB.map[code]||[]){const c=KB_BY[id].canon;keys[c]=kbHeldCanon(c)||!!GP.held[c];}}
 addEventListener('blur',()=>{KB.phys={};KB.swallow={};});
-hookWrap('onPress','v4k.onPress',(o=>function(code){if(code==='WeapPrev'){if(state==='play'&&!menu&&!phone.open&&!fade){const p=player;for(let i=1;i<=7;i++){const n=(p.wp-i+70)%7;if(p.ammo[n]>0){p.wp=n;return;}}}return;}return o(code);}));
+hookWrap('onPress','v4k.onPress',(o=>function(code){if(code==='WeapPrev'){if(state==='play'&&!menu&&!phone.open&&!fade){cycleWeapon(-1);}return;}return o(code);}));
 // ---------------- phone screens ----------------
 function kbSysIdx(){const v=phoneViewBase('system');return Math.max(0,v.items.findIndex(it=>/^Controls/.test(it.label)));}
 const phoneViewBase=a=>{const s=phone.app;phone.app=a;const v=phoneView();phone.app=s;return v;};
@@ -6642,7 +6697,7 @@ function gpPoll(){const list=navigator.getGamepads?navigator.getGamepads():[];le
   if(state==='play'&&!ui){if(rl>.3){const [sx,sy]=playerScreen(),d=170*DPRS;mouse.x=sx+rx/rl*d;mouse.y=sy+ry/rl*d;mouse.last=gtime;}
     if(fire!==GP.fire){mouse.down=fire;GP.fire=fire;}}else if(GP.fire){mouse.down=false;GP.fire=false;}
   GP.prevB=gp.buttons.map((b,i)=>bt(i));}
-function kbHeldCanon(c){for(const a of KB_ACTIONS)if(a.canon===c)return KB.b[a.id].some(k=>k&&KB.phys[k]);return false;}
+function kbHeldCanon(c){for(const a of KB_ACTIONS)if(a.canon===c)return KB.b[a.id].some(k=>k&&KB.phys[k]&&!KB.swallow[k]&&!p2OwnsKey(k));return false;}
 (function gpLoop(){try{if(GP.on||navigator.getGamepads&&[...(navigator.getGamepads()||[])].some(g=>g&&g.connected))gpPoll();}catch(e){}requestAnimationFrame(gpLoop);})();
 window.__game.kb={KB,KB_ACTIONS,assign:kbAssign,clear:kbClear,reset:kbReset,resetAction:kbResetAction,load:kbLoad,KN,KL,titleKeyLines,hintBarText,get cap(){return KB.cap;},GP,gpPoll};
 
@@ -8893,7 +8948,7 @@ function v6Land(F){const c=F.catch,f=c.f,L=FL(),p=player,prevN=L.n[f.id]||0,prev
 hookWrap('update','v5f.v6Tick',(o=>function(dt){o(dt);try{v6Tick(dt);}catch(e){console.error(e);F6=null;}}));
 hookWrap('onPress','v5f.onPress',(o=>function(code){if(code==='FishKey'){if(state==='play'&&!menu&&!phone.open&&!fade)F6K.tap=true;return;}return o(code);}));
 hookWrap('hurtPlayer','v5f.hurtPlayer',(o=>function(d){o(d);if(F6&&d>.5&&state==='play'&&F6.st!=='card')v6Cancel('OUCH - FISHING INTERRUPTED');}));
-hookWrap('moveOnFoot','v5f.moveOnFoot',(o=>function(dt,collide){if(F6&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=TS.joy;if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);}));
+hookWrap('moveOnFoot','v5f.moveOnFoot',(o=>function(dt,collide){if(F6&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=localStick();if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);}));
 hookWrap('computePrompts','v5f.computePrompts',(o=>function(){o();const p=player;if(!p.active||state!=='play'||fade||interior)return;
   if(F6){prompts.E={d:0,label:F6.st==='card'?'Done':'Stop fishing',act:()=>{if(F6&&F6.st==='card')F6=null;else v6Cancel('REELED IN');}};prompts.R=null;return;}
   if(!p.inCar){const d=Math.hypot(p.x-BAIT6.spot.x,p.y-BAIT6.spot.y);if(d<20&&(!prompts.E||d<prompts.E.d))prompts.E={d,label:'Bait & Tackle - buy bait, sell your catch',act:openBait6};}}));
@@ -11293,7 +11348,7 @@ function invKey8(code){
 hookWrap('onPress','v8i.onPress',(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key:'+e;console.error(e);}return;}
   if(code==='KeyI'&&(state==='play'||state==='pause')&&!menu&&!phone.open&&!fade){openInv8();return;}
   return o.apply(this,arguments);}));
-hookWrap('update','v8i.invOpen',(o=>function(dt){if(INV8.open&&state==='play'){return;}return o.apply(this,arguments);}));
+hookWrap('update','v8i.invOpen',(o=>function(dt){if(INV8.open&&state==='play'&&!MP.act){return;}return o.apply(this,arguments);}));
 hookWrap('render','v8i.render',(o=>function(){o.apply(this,arguments);
   try{if(state!=='title'){if(INV8.open)drawInv8();else{drawPauseInv8();drawGearChip8();}}}catch(e){if(!V8.err){V8.err='draw:'+e;console.error(e);}}}));
 function hit8(x,y){for(let i=INV8.rects.length-1;i>=0;i--){const r=INV8.rects[i];if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;}return null;}
@@ -11339,8 +11394,15 @@ function swSwing9(heavy){const p=player,w=WEAPONS[p.wp],rng=w.range+(heavy?7:0),
   for(const q of tg)swHit9(q,mul,rng+5);if(!tg.length){p.swingT=.18;sfx('swing',p.x,p.y);}
   V9.sw.trail={t:0,T:heavy?.26:.16,a:p.a,arc,r:rng,heavy,x:p.x,y:p.y};p.shootT=heavy?w.rate*1.6:w.rate;V9.stats[heavy?'heavy':'quick']++;try{stMakeNoise(heavy?.25:.15);}catch(e){}}
 hookWrap('shootPlayer','v9m.shootPlayer',(o=>function(x,y,a,car){const p=player;if(!car&&(p.wp===WI_KATANA||p.wp===WI_MACHETE||p.wp===WI_SAW))return;if(car&&p.wp>=7)return;return o.apply(this,arguments);}));
-// p0b: the only cycleWeapon (cycles every weapon slot); the old v2a.js 7-slot copy was removed
-function cycleWeapon(){const p=player,N_=WEAPONS.length;for(let i=1;i<=N_;i++){const n=(p.wp+i)%N_;if(p.ammo[n]>0){p.wp=n;return;}}}
+function nextWeaponSlot(from,dir=1){
+  const n=WEAPONS.length;
+  for(let i=1;i<=n;i++){
+    const slot=(from+dir*i+n)%n;
+    if(own8(slot))return slot;
+  }
+  return 0;
+}
+function cycleWeapon(dir=1){player.wp=nextWeaponSlot(player.wp,dir);}
 function sawSnd9(){if(!AC)return;try{sNoise(.11,180+R()*60,.32,'lowpass');sTone(95,110,.1,.12,'sawtooth');}catch(e){}}
 function sawTick9(dt,x0,y0){const p=player,S_=V9.saw,held=!!(mouse.down||keys.Space)&&state==='play'&&!menu&&!phone.open;
   S_.rev=p.wp===WI_SAW&&!p.inCar&&p.active&&held&&p.ammo[WI_SAW]>0&&!interior;if(!S_.rev)return;
@@ -11429,26 +11491,43 @@ hookWrap('stStartTask','v9c.stStartTask',(o=>function(kind,tg){const r=o.apply(t
 hookWrap('startPick','v9c.startPick',(o=>function(h){const r=o.apply(this,arguments);const k=player.pick;if(k&&k.o===h&&hasCrow9()&&!tools.bypass&&!k.crow){k.crow=true;k.dur*=.55;V9C.stats.pries++;msg('PRYING THE LOCK WITH THE CROWBAR...','#ff8',1.4);}return r;}));
 hookWrap('updatePick','v9c.updatePick',(o=>function(dt){const k=player.pick;if(k&&k.crow&&state==='play'&&!interior)try{stMakeNoise(.12);}catch(e){}return o.apply(this,arguments);}));
 function throwHammer9(a){const p=player;if(p.shootT>0||!(p.ammo[WI_HAM]>0))return;p.ammo[WI_HAM]--;p.shootT=WEAPONS[WI_HAM].rate;p.swingT=.18;
-  V9C.ham.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*330,vy:Math.sin(a)*330,t:0,spin:0,lvl:p.lvl|0});V9C.stats.thrown++;sfx('swing',p.x,p.y);try{stMakeNoise(.1);}catch(e){}
+  V9C.ham.push({byUid:MP.on?mpUidOf(p):0,x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*330,vy:Math.sin(a)*330,t:0,spin:0,lvl:p.lvl|0});V9C.stats.thrown++;sfx('swing',p.x,p.y);try{stMakeNoise(.1);}catch(e){}
   if(p.ammo[WI_HAM]<=0){msg('OUT OF HAMMERS - PICK THEM BACK UP','#fa0',1.4);}}
-function landHam9(h){V9C.pk.push({x:h.x,y:h.y,a:h.spin,t:0});while(V9C.pk.length>30)V9C.pk.shift();}
+function landHam9(h){V9C.pk.push({x:h.x,y:h.y,a:h.spin,t:0,lvl:h.lvl});while(V9C.pk.length>30)V9C.pk.shift();}
 // hammer vs car (p0b): any car on the hammer's level, including parked and wrecked ones
 function hamCar9(x,y,h){for(const c of cars){if((c.lvl|0)!==(h.lvl|0)||c===player.inCar)continue;if(Math.abs(c.x-x)>40||Math.abs(c.y-y)>40)continue;if(pointInCar(c,x,y,2))return c;}return null;}
 function hamHitCar9(h,c){if(!c.wreck)damageCar(c,6,true);const sp=Math.hypot(h.vx,h.vy)||1;h.x-=h.vx/sp*3;h.y-=h.vy/sp*3;h.vx*=-.2;h.vy*=-.2;
   for(let k=0;k<5;k++)addP(h.x,h.y,rr(-50,50),rr(-50,50),.2,1.5,'#ffe080',true);sfx('punch',h.x,h.y);V9C.stats.carHits=(V9C.stats.carHits||0)+1;
   if(!c.wreck&&c.driver&&c.driver!=='player'){if(c.driver==='cop')addHeat(10);else if(c.ai)c.ai.panic=5;}}   // same as a bullet hitting a car
-function tickHam9(dt){const p=player;
-  for(let i=V9C.ham.length-1;i>=0;i--){const h=V9C.ham[i];h.t+=dt;h.spin+=dt*22;const nx=h.x+h.vx*dt,ny=h.y+h.vy*dt;let done=false;
+// Flight and expiry belong to the world clock. Damage is credited to the
+// thrower, regardless of which player's window drives the outdoor world.
+function tickHam9(dt){
+  for(let i=V9C.ham.length-1;i>=0;i--){
+    const h=V9C.ham[i],owner=h.byUid?mpByUid(h.byUid):player;
+    let landed=true;
+    if(owner===player)landed=stepHam9(h,dt);
+    else if(owner){MP.nestOk=true;landed=mpRun(owner,()=>stepHam9(h,dt));}
+    if(landed){V9C.ham.splice(i,1);landHam9(h);}
+  }
+  for(let i=V9C.pk.length-1;i>=0;i--)if((V9C.pk[i].t+=dt)>90)V9C.pk.splice(i,1);
+}
+function stepHam9(h,dt){
+    const p=player;
+    h.t+=dt;h.spin+=dt*22;const nx=h.x+h.vx*dt,ny=h.y+h.vy*dt;let done=false;
     if(tileAt(Math.floor(nx/T),Math.floor(ny/T))===BLD){h.vx*=-.2;h.vy*=-.2;done=true;}else{const c=hamCar9(nx,ny,h);if(c){hamHitCar9(h,c);done=true;}else{h.x=nx;h.y=ny;}}
     if(!done)for(const q of peds){if(q.dead||(q.lvl|0)!==h.lvl)continue;if(Math.hypot(q.x-h.x,q.y-h.y)<9){const dm=WEAPONS[WI_HAM].dmg*dmgMul();q.hp-=dm;q.down=Math.max(q.down||0,1.6);q.x+=h.vx*.02;q.y+=h.vy*.02;
       for(let k=0;k<4;k++)addP(q.x,q.y,rr(-40,40),rr(-40,40),.25,2,'#a01010');sfx('punch',q.x,q.y);V9C.stats.hits++;try{goreSplat(q.x,q.y,.8);}catch(e){}
       if(q.hp<=0){killPed(q,true);V9C.stats.kills++;}try{sevMelee(q);}catch(e){}if(!q.dead&&!q.cop&&!q.hostile){if(q.brave||q.kind==='thug'){q.hostile=true;q.hostT=10;}else{q.state='flee';q.fx=p.x;q.fy=p.y;q.t=5;}}
       h.x=q.x+rr(-6,6);h.y=q.y+rr(-6,6);done=true;break;}}
-    if(!done&&h.t>.75)done=true;if(done){V9C.ham.splice(i,1);landHam9(h);}}
-  for(let i=V9C.pk.length-1;i>=0;i--){const k=V9C.pk[i];k.t+=dt;if(k.t>90){V9C.pk.splice(i,1);continue;}
-    if(p.active&&!p.inCar&&!interior&&k.t>.3&&Math.hypot(p.x-k.x,p.y-k.y)<12){V9C.pk.splice(i,1);p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+1;V9C.stats.grabbed++;msg('HAMMER +1  ('+p.ammo[WI_HAM]+')','#ff8',1);sfx('pickup');}}}
+    return done||h.t>.75;
+}
+function collectHam9(){
+  const p=player;
+  if(!p.active||p.inCar||interior)return;
+  for(let i=V9C.pk.length-1;i>=0;i--){const k=V9C.pk[i];
+    if((p.lvl|0)===(k.lvl|0)&&k.t>.3&&Math.hypot(p.x-k.x,p.y-k.y)<12){V9C.pk.splice(i,1);p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+1;V9C.stats.grabbed++;msg('HAMMER +1  ('+p.ammo[WI_HAM]+')','#ff8',1);sfx('pickup');}}}
 hookWrap('shootPlayer','v9c.shootPlayer',(o=>function(x,y,a,car){const p=player;if(p.wp===WI_HAM){if(!car)throwHammer9(a);return;}return o.apply(this,arguments);}));
-hookWrap('updatePlayer','v9c.updatePlayer',(o=>function(dt){const r=o.apply(this,arguments);try{if(!interior)tickHam9(dt);}catch(e){if(!V9.err)V9.err='ham:'+e;}return r;}));
+hookWrap('updatePlayer','v9c.updatePlayer',(o=>function(dt){const r=o.apply(this,arguments);collectHam9();return r;}));
 function drawHam9(x,y,a,al,fly){const c=Pj(x,y,.02),s=S*1.7;if(fly){g.save();g.globalAlpha=.35;g.strokeStyle="#fff";g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],6*s,a-1.2,a-.2);g.stroke();g.restore();}g.save();g.globalAlpha=al;g.translate(c[0],c[1]);g.rotate(a);g.fillStyle='#8a5a2a';g.fillRect(-1*s,-3.5*s,2*s,7*s);g.fillStyle='#b8bcc4';g.fillRect(-3*s,-4.5*s,6*s,2.4*s);g.fillStyle='#e8ecf0';g.fillRect(-3*s,-4.5*s,6*s,.8*s);g.restore();}
 drawV9=hookify('drawV9',drawV9);
 hookWrap('drawV9','v9c.drawV9',(o=>function(){o.apply(this,arguments);if(state==='title'||interior)return;try{for(const k of V9C.pk)drawHam9(k.x,k.y,k.a,k.t>80?Math.max(0,(90-k.t)/10):1);for(const h of V9C.ham)drawHam9(h.x,h.y,h.spin,1,true);}catch(e){if(!V9.err)V9.err='hamdraw:'+e;}}));
@@ -11978,6 +12057,9 @@ function svValid(s){
        !Array.isArray(p.weapons)||!p.weapons.length)return false;
     if(!p.weapons.every(weapon))return false;
   }
+  // Attachment reconciliation counts down to each saved ownership total.
+  const own=p.career?.inv8?.own;
+  if(own&&(!obj(own)||!Object.values(own).every(n=>Number.isSafeInteger(n)&&n>=0&&n<=2147483647)))return false;
   if(!list(p.ammo)||!list(p.owned)||!list(p.apts)||!list(p.banklog)||!list(p.wardrobe)||
      !list(p.inv)||(p.inv&&!p.inv.every(obj))||!number(p.armor)||!number(p.skillPts))return false;
   if(p.ammo&&!p.ammo.every(ammo))return false;
@@ -11993,7 +12075,7 @@ function svValid(s){
 // No separate writes for time, weather, gear, messages or randomness. A failed
 // serialization or setItem leaves the previously committed slot untouched.
 function svCanSave(){
-  return !SV.starting&&!SV.blocked&&!MP.act&&NET.role!=='client'&&!NET.headless&&
+  return !SV.starting&&!SV.blocked&&!MP.act&&NET.role!=='client'&&!(NET.role==='host'&&NET.headless)&&
     !(MPS.role==='host'&&MPS.nohost);
 }
 function svWrite(messagesOnly=false){
@@ -12278,8 +12360,21 @@ hookWrap('onPress','v9ps.onPress',(o=>function(code){
   }
   return o.apply(this,arguments);
 }));
-// freeze the whole update chain (weather, wanted, day/night, touch-repeat, ...)
-hookWrap('update','v9ps.pause',(o=>function(dt){if(isSimPaused())return;return o.apply(this,arguments);}));
+// Decide before entering any gameplay hook. The multiplayer driver parks
+// local overlays outside this gate so world and network ticks can continue.
+hookWrap('update','v9ps.pause',(o=>function(dt){
+  if(state==='title'){titleT+=dt;return;}
+  if(isSimPaused())return;
+  if(state==='play'&&!fade&&!MP.act&&(phone.open||menu||INV8.open)){
+    if(phone.open){
+      phone.pausedT=(phone.pausedT||0)+dt;
+      if(phone.app==='inv8')openInv8();
+    }
+    touchPre(); // allow menu repeats without advancing gameplay
+    return;
+  }
+  return o.apply(this,arguments);
+}));
 // shops / phone / bank / fines: a second lock so a missed click path cannot spend
 if(typeof activateMenuItem==='function')hookWrap('activateMenuItem','v9ps.activateMenuItem',(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);}));
 if(typeof menuKey==='function')hookWrap('menuKey','v9ps.menuKey',(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);}));
@@ -12359,17 +12454,16 @@ function releaseAllInput(){
   return true;}
 function reconcileModifiers(e){
   if(!e)return;
-  const phys=typeof KB!=='undefined'&&KB?KB.phys:null;
-  const off=(a,b)=>{keys[a]=false;keys[b]=false;if(phys){phys[a]=false;phys[b]=false;}};
-  const on=(a,b)=>{if(!keys[a]&&!keys[b]){keys[a]=true;if(phys)phys[a]=true;}};
-  const sync=(a,b,v)=>{if(v)on(a,b);else off(a,b);};
-  if('shiftKey' in e)sync('ShiftLeft','ShiftRight',!!e.shiftKey);
-  if('ctrlKey' in e)sync('ControlLeft','ControlRight',!!e.ctrlKey);
-  if('altKey' in e)sync('AltLeft','AltRight',!!e.altKey);
-  if(typeof e.getModifierState==='function'){
-    if(!e.getModifierState('Meta')&&!e.getModifierState('OS')){
-      keys.MetaLeft=keys.MetaRight=keys.OSLeft=keys.OSRight=false;
-      if(phys)phys.MetaLeft=phys.MetaRight=phys.OSLeft=phys.OSRight=false;}}
+  // A modifier flag says nothing about left vs right or its binding.
+  // Only clear missed keyups here, leaving keydown translation to kbDown.
+  const release=(a,b)=>{
+    if(KB.phys[a])kbUp({code:a});
+    if(KB.phys[b])kbUp({code:b});
+  };
+  if(e.shiftKey===false)release('ShiftLeft','ShiftRight');
+  if(e.ctrlKey===false)release('ControlLeft','ControlRight');
+  if(e.altKey===false)release('AltLeft','AltRight');
+  if(e.metaKey===false)release('MetaLeft','MetaRight');
 }
 function healMouseButtons(e){
   if(!e||e.buttons==null)return;
@@ -12767,8 +12861,10 @@ function mpSwapFields(a,b){const ta=Object.assign({},a),tb=Object.assign({},b);
 function mpMapFix(){for(const q of players)if(q&&q.eid)EID.map.set(q.eid,q);}
 const MP_IN_STALE=400;// ms: a remote's held buttons expire when no input packet arrived for this long (link stalled / tab frozen)
 function mpInStale(m){return m&&m.t!=null&&performance.now()-m.t>MP_IN_STALE;}
-function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;if(mpInStale(m)){MP.stats.staleIn=(MP.stats.staleIn|0)+1;return;}keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.fire;keys.ShiftLeft=!!m.sprint;
-    if(m.aimOk&&!player.inCar)player.a=m.aim;return;}
+function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;if(mpInStale(m)){MP.stats.staleIn=(MP.stats.staleIn|0)+1;return;}keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.press;keys.ShiftLeft=!!m.sprint;
+    mouse.down=!!m.fire;
+    if(m.aimOk)mouse.remoteAim=m.aim;
+    return;}
   const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
 // run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
@@ -12778,12 +12874,12 @@ function mpBase(){return !MP.act||(MP.headWin&&MP.act===MP.headWin);}
 function mpRun(q,fn,input){const nest=MP.nestOk;MP.nestOk=false;if(!q||q===player)return fn();
   // q===MP.act means 'already in q's window' - except for a nested call whose actor's data is NOT in `player` (the attacker is the outer window): that one swaps back out
   const unwind=q===MP.act&&nest&&q.eid!==player.eid;if(q===MP.act&&!unwind)return fn();if(MP.act&&!unwind&&!(nest&&q.eid!==player.eid)&&!(MP.headWin&&MP.act===MP.headWin&&q.eid!==player.eid))return fn();const prevAct=MP.act,prevOuter=MP.outer;MP.outer=prevAct;
-  const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
+  const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ma=mouse.remoteAim,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
   const pix=players.indexOf(player)<0?players.indexOf(q):-1;mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;if(pix>=0)players[pix]=player;mpMapFix();
-  MP.act=unwind?(prevOuter||null):q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
+  MP.act=unwind?(prevOuter||null):q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;mouse.remoteAim=null;if(input)mpPlayerKeys();
   try{return fn();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);console.error(e);}
   finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=prevAct||null;MP.outer=prevOuter;
-    focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
+    focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;mouse.remoteAim=ma;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
 function mpHeadHits(){const L=MP.headHits||[];MP.headHits=[];for(const [eid,dmg] of L){const q=mpByEid(eid);if(!q||!q.active)continue;
   mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});MP.stats.headHits=(MP.stats.headHits|0)+1;}}
@@ -12795,8 +12891,6 @@ function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;c
   const s=ringTile(30,90,t=>t===SIDE)||{x:player.x+24,y:player.y};q.x=s.x;q.y=s.y;
   q.mpG=mpFreshG();
   player.mpName='P1';player.mpCol='#ffe040';eidAlloc(q);players.push(q);
-  // P2 owns the arrow keys + right shift; take them off P1 for this session only (not saved)
-  try{for(const id of ['up','down','left','right','sprint'])KB.b[id]=KB.b[id].map(c=>c&&(/^Arrow/.test(c)||c==='ShiftRight')?null:c);kbRebuild();}catch(e){}
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   return q;}
 addEventListener('keydown',e=>{if(!MP.on||players.length<2||state!=='play')return;const K=MP.keys;if(e.code===K.enter||e.code===K.weap||e.code===K.fire||e.code===K.rob||e.code===K.view)e.preventDefault();if(e.code===K.view&&!e.repeat)MP.view=MP.view?0:1;},true);
@@ -12816,12 +12910,12 @@ function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.
 // one tick for a non-local player: input, interior, death timer, wanted, stealth calls, dispatcher, 911 queue.
 // drive=true: nobody local is outdoors, so this player's window also steps the outdoor world.
 // button presses for the current actor: remote players send press counters (loss-proof), the debug P2 uses KB.phys edges
-function mpEdges(){const m=player.mpIn;if(m){const L=player.mpInL||(player.mpInL={ec:m.ec,rc:m.rc,wc:m.wc});const r={ed:m.ec!==L.ec,rb:m.rc!==L.rc,wp:m.wc!==L.wc};L.ec=m.ec;L.rc=m.rc;L.wc=m.wc;return r;}
+function mpEdges(){const m=player.mpIn;if(m){const L=player.mpInL||(player.mpInL={ec:m.ec,rc:m.rc,wc:m.wc});const r={ed:m.ec!==L.ec,rb:m.rc!==L.rc,wp:m.wc!==L.wc};L.ec=m.ec;L.rc=m.rc;L.wc=m.wc;return mpInStale(m)?{}:r;}
   const P=KB.phys,K=MP.keys;const r={ed:!!P[K.enter]&&!MP.prev.enter,wp:!!P[K.weap]&&!MP.prev.weap,rb:!!P[K.rob]&&!MP.prev.rob};MP.prev.enter=!!P[K.enter];MP.prev.weap=!!P[K.weap];MP.prev.rob=!!P[K.rob];return r;}
 // enter/exit/use, rob, next weapon for the current actor (outdoors); returns the edges
 function mpActs(E){if(state!=='play'||!player.active||interior)return;
   if(E.ed){if(player.inCar)exitCar();else{const a=prompts.E;if(a&&a.act)a.act();else tryEnter();}}else if(E.rb){const a=prompts.R;if(a&&a.act)a.act();}
-  if(E.wp){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}}
+  if(E.wp)cycleWeapon();}
 function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,rb=E.rb;
   if(interior){if(state==='play'){if(ed||rb){computePrompts();const k=ed?'E':'R';const a=prompts[k];if(a&&a.act)a.act();}
       if(interior){updateInterior(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}}
@@ -12829,7 +12923,8 @@ function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,
   else if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();}
   else if(state==='play'&&player.active){mpActs(E);
     if(!interior)mpTagNear(player.x,player.y,player.eid,()=>updatePlayer(dt));}
-  if(drive){updateWorld(dt);updateCams(dt);updateV3(dt);}
+  if(drive){updateWorld(dt);updateCams(dt);}
+  updateActorV3(dt);
   if(!interior)updateWanted(dt);
   try{stTick(dt);}catch(e){console.error(e);}try{w9Tick(dt,h0);}catch(e){console.error(e);}
   if(!drive&&typeof V4READY!=='undefined'&&V4READY)try{alTickPlayer(dt);}catch(e){console.error(e);}},true);}
@@ -12859,11 +12954,35 @@ hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players
     MP.headHits=[];MP.headWin=pr;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=null;}mpHeadHits();for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
     MP.stats.headless=(MP.stats.headless|0)+1;return r;}
   if(phone.open&&phone.app==='inv8'&&typeof openInv8==='function'){phone.open=false;openInv8();}   // v9p.invHop runs inside, where the phone is already hidden: open INVENTORY here
-  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',mis0=mission;let r;
-  if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
-    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead'){menu=mn;try{if(mission!==mis0||!menuCarOk(mn))refreshMenu();}catch(e){}}   // the job changed while the menu was parked (another player wrecked the marked car): rebuild it
-    if(ps&&state==='play')state='pause';}}
-  else r=o.apply(this,arguments);
+  // Preserve the UI and suppress only its owner's inputs. Handle touch
+  // repeat before hiding the menus, so it cannot trigger world actions.
+  if(phone.open||menu||INV8.open||state==='pause')touchPre();
+  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',bag=INV8.open,mis0=mission;
+  let r;
+  if(ph||mn||ps||bag){
+    const ks=Object.assign({},keys),md=mouse.down,ml=mouse.last;
+    for(const k in keys)keys[k]=false;
+    MP.blockInput=true;mouse.down=false;mouse.last=-99;
+    if(ph)phone.open=false;
+    if(mn)menu=null;
+    if(bag)INV8.open=false;
+    if(ps)state='play';
+    try{r=o.apply(this,arguments);}
+    finally{
+      MP.blockInput=false;Object.assign(keys,ks);mouse.down=md;mouse.last=ml;
+      if(ph&&state!=='dead')phone.open=true;
+      if(bag&&state!=='dead')INV8.open=true;
+      if(mn&&menu===null&&state!=='dead'){
+        menu=mn;
+        // Another player can finish a job or wreck the car while this menu is parked.
+        if(mn.buybackShop&&mn.buybackCount!==(BB9?.items.length||0)){
+          refreshMenu(false);
+          if(menu)menu.fresh=1;
+        }else if(mission!==mis0||!menuCarOk(mn))refreshMenu();
+      }
+      if(ps&&state==='play')state='pause';
+    }
+  }else r=o.apply(this,arguments);
   // the local player inside (or fading) doesn't stop the outdoor world: an outdoor player's window steps it
   const others=mpOthers();let drv=null;
   if(interior||fade)drv=others.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||null;
@@ -13079,8 +13198,8 @@ function netSetSlot(q,slot){q.mpSlot=slot;q.mpName='P'+(slot+1);q.mpCol=NET_SLOT
 function netNewRemote(P){const src=player,q={};
   for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpUid'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
   const slot=netFreeSlot();if(slot<0)return null;
-  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
-    mpIn:{up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
+  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[false,false,false,true],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
+    mpIn:{up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
   const base=localPlayer?plBody(localPlayer):{x:(5*P_+.5)*T,y:(4*P_+6.5)*T};const s=ringTileAt(base.x,base.y)||base;q.x=s.x;q.y=s.y;
   q.mpG=mpFreshG();eidAlloc(q);players.push(q);
   if(localPlayer){player.mpName='P1';player.mpCol=NET_SLOTCOL[0];player.mpSlot=0;}
@@ -13103,12 +13222,12 @@ function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return
     if(!P.q&&P.token&&NETH.left.has(P.token)){const L=NETH.left.get(P.token);let slot=L.q.mpSlot;
       const clash=players.some(x=>x&&x.mpPeer&&x.mpSlot===slot)||(localPlayer&&slot===0)||[...NETH.left.entries()].some(([k,v])=>k!==P.token&&v.q.mpSlot===slot);
       if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
-      NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
+      NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
     if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
     if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');w.str(BUILD_ID);w.str(GAME_VERSION);P.ep.send(w.out(),{reliable:true});}   // v5: welcome carries the host's build ID + version
   else if(t===NM.input&&P.q&&P.q.mpPeer===P.id){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
-    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
+    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,press:b&32,fire:b&128,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
 function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.view.h/2+NETH.margin,inside=!!(q.mpG&&q.mpG.interior);const out=[];
   if(inside||!q.active&&!(q.mpG&&q.mpG.state==='dead'))return out;
   const inR=e=>Math.abs(e.x-b.x)<hw&&Math.abs(e.y-b.y)<hh;
@@ -13165,14 +13284,22 @@ function netClientRecv(buf){NETC.lastAny=performance.now();const r=new NR(buf),t
   if(r.n+4<=r.b.length){const hs=r.u32();let h=0;for(const [id,e] of S.ents)h=(h+netH(id,e.key))>>>0;S.hashOk=h===hs;if(h===hs)NETC.hashOk++;else{NETC.desync++;NETC.bad=1;}}
   if(S.pr){try{prompts.E=S.pr.E?{label:S.pr.E,act:null,net:1}:null;prompts.R=S.pr.R?{label:S.pr.R,act:null,net:1}:null;}catch(e){}}
   NETC.states.set(tick,S);if(NETC.states.size>64)NETC.states.delete(NETC.states.keys().next().value);NETC.last=tick;NETC.bad=0;NETC.stats.snaps++;if(!baseT)NETC.stats.full++;}
-function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||state!=='play'||!!NET.uiOpen;const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
-  const k=L?{}:Object.assign({},inputDir()),useM=gtime-mouse.last<3;if(!L)netTouchDir(k);let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&(keys.Space||mouse.down)?32:0);
-  let aim=0;if(useM&&!L){const mw=mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
+function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||INV8.open||state!=='play'||!!NET.uiOpen;const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
+  // Keep the 13-byte input record. Bit 5 remains Space (attack / handbrake),
+  // bit 6 marks aim and bit 7 independently carries mouse, trigger or stick fire.
+  const k=L?{}:Object.assign({},inputDir()),useM=gtime-mouse.last<3;if(!L)netTouchDir(k);let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&keys.Space?32:0)|(!L&&mouse.down?128:0);
+  let aim=0;if(useM&&!L){const mw=interior?interiorMouse():mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
   if(L&&NETC.sEc!=null){NETC.ec=NETC.sEc;NETC.rc=NETC.sRc;NETC.wc=NETC.sWc;}else{NETC.sEc=NETC.ec;NETC.sRc=NETC.rc;NETC.sWc=NETC.wc;}   // presses made while paused / in a menu are dropped, not delivered later
   w.u8(b);w.u16(aim);w.u8(NETC.ec);w.u8(NETC.rc);w.u8(NETC.wc);const o=w.out();NETC.ep.send(o,{reliable:false});NETC.tx.push([performance.now(),o.byteLength]);while(NETC.tx.length&&performance.now()-NETC.tx[0][0]>2000)NETC.tx.shift();}
 // a joiner on touch: the move stick becomes digital WASD (on foot: 8 directions; driving: throttle / reverse / steer relative to the car)
 function netTouchDir(k){if(typeof TOUCHUI==='undefined'||!TOUCHUI||typeof TS==='undefined')return;const j=TS.joy;if(!j||j.l<.25)return;
-  const c=player.inCar;if(c&&!interior){const want=Math.atan2(j.vy,j.vx),d=Math.atan2(Math.sin(want-c.a),Math.cos(want-c.a));if(Math.abs(d)<2.2)k.up=true;else k.dn=true;const dd=Math.abs(d)<2.2?d:-Math.sign(d)*(Math.PI-Math.abs(d));if(dd>.18)k.rt=true;else if(dd<-.18)k.lf=true;return;}
+  const c=player.inCar;if(c&&!interior){
+    if(TS.pref.steer==='tank'){
+      if(j.vy<-.25)k.up=true;else if(j.vy>.25)k.dn=true;
+      if(j.vx>STEER_DEF.dz)k.rt=true;else if(j.vx<-STEER_DEF.dz)k.lf=true;
+      return;
+    }
+    const want=Math.atan2(j.vy,j.vx),d=Math.atan2(Math.sin(want-c.a),Math.cos(want-c.a));if(Math.abs(d)<2.2)k.up=true;else k.dn=true;const dd=Math.abs(d)<2.2?d:-Math.sign(d)*(Math.PI-Math.abs(d));if(dd>.18)k.rt=true;else if(dd<-.18)k.lf=true;return;}
   const a=Math.atan2(j.vy,j.vx),s8=Math.round(a/(Math.PI/4));const dx=Math.round(Math.cos(s8*Math.PI/4)),dy=Math.round(Math.sin(s8*Math.PI/4));if(dx>0)k.rt=true;if(dx<0)k.lf=true;if(dy>0)k.dn=true;if(dy<0)k.up=true;}
 function netSmooth(o,x,y,dt){const d=Math.hypot(x-o.x,y-o.y);if(d>80||o._new){o.x=x;o.y=y;o._new=false;return;}const k=Math.min(1,dt*18);o.x+=(x-o.x)*k;o.y+=(y-o.y)*k;}
 function netAngle(o,a,dt){const d=Math.atan2(Math.sin(a-o.a),Math.cos(a-o.a));o.a+=Math.abs(d)>1.5?d:d*Math.min(1,dt*18);}
@@ -13247,6 +13374,9 @@ hookWrap('notify','v9net.notify',(o=>function(text,cat,pri,opt){if(NET.role==='h
 hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||state==='title'||state==='over')return o.apply(this,arguments);
   if(state==='pause'){if(code==='KeyP'||code==='Escape'||code==='KeyM')return o.apply(this,arguments);return;}   // paused: no E/R/Q actions reach the host
   if(code==='KeyE'||code==='Enter'){NETC.ec=(NETC.ec+1)&255;return;}if(code==='KeyR'){NETC.rc=(NETC.rc+1)&255;return;}if(code==='KeyQ'||code==='Tab'){NETC.wc=(NETC.wc+1)&255;return;}
+  if(code==='WeapPrev'){cycleWeapon(-1);return;}
+  const slot=WKEY_IDX[code];
+  if(slot!=null&&slot<WEAPONS.length&&own8(slot)){queueWeaponSlot(slot);return;}
   if(code==='KeyM')return o.apply(this,arguments);
   if(state==='pause'&&(code==='KeyP'||code==='Escape'))return o.apply(this,arguments);}));   // a joiner paused by the screen locking / tab hiding must be able to resume (PLAY / tap / P)
 // client: draw the other players on foot, and labels / net banner (big text)
@@ -13723,11 +13853,26 @@ function botStep(dt){const p=player;if(state!=='play'||!p||(!localPlayer&&NET.ro
   if(BOT.eT<0){BOT.eT=5+Math.random()*7;let near=false;for(const c of cars)if(!c.wreck&&Math.hypot(c.x-p.x,c.y-p.y)<45){near=true;break;}if(near)onPress('KeyE');}}
 // joiner: the touch GUN button and the hold-to-pick weapon wheel become weapon-cycle inputs for the host (the host owns the weapon state)
 if(!cycleWeapon._hook)cycleWeapon=hookify('cycleWeapon',cycleWeapon);
-hookWrap('cycleWeapon','v9rtc.cycleWeapon',(o=>function(){if(NET.role!=='client'||!NETC.on)return o.apply(this,arguments);MPS.wq=(MPS.wq||0)+1;}));
+// The host accepts forward presses. Convert a target slot to that same
+// sequence, taking already queued presses into account.
+function queueWeaponSlot(slot){
+  let w=player.wp;
+  for(let i=0;i<(MPS.wq||0);i++)w=nextWeaponSlot(w);
+  for(let i=0;i<WEAPONS.length;i++){
+    if(w===slot){MPS.wq=(MPS.wq||0)+i;return;}
+    w=nextWeaponSlot(w);
+  }
+}
+hookWrap('cycleWeapon','v9rtc.cycleWeapon',(o=>function(dir){
+  if(NET.role!=='client'||!NETC.on)return o.apply(this,arguments);
+  if(dir===-1)queueWeaponSlot(nextWeaponSlot(player.wp,-1));
+  else MPS.wq=(MPS.wq||0)+1;
+}));
 if(!selectWeapPick._hook)selectWeapPick=hookify('selectWeapPick',selectWeapPick);
-hookWrap('selectWeapPick','v9rtc.selectWeapPick',(o=>function(it){if(NET.role!=='client'||!NETC.on||!it)return o.apply(this,arguments);
-  const p=player,N_=WEAPONS.length;let w=p.wp,k=0;for(let s=0;s<N_&&w!==it.i;s++){let nx=w;for(let i=1;i<=N_;i++){const n=(w+i)%N_;if(p.ammo[n]>0){nx=n;break;}}if(nx===w)break;w=nx;k++;}
-  if(w===it.i)MPS.wq=(MPS.wq||0)+k;try{sfx('phone');}catch(e){}closeWeapPick();}));
+hookWrap('selectWeapPick','v9rtc.selectWeapPick',(o=>function(it){
+  if(NET.role!=='client'||!NETC.on||!it)return o.apply(this,arguments);
+  queueWeaponSlot(it.i);sfx('phone');closeWeapPick();
+}));
 hookWrap('update','v9rtc.update',(o=>function(dt){if(NET.role==='host'&&!((MPS.pruneT=(MPS.pruneT|0)+1)%60))try{netLeftPrune();}catch(e){}if(BOT.on)try{botStep(dt);}catch(e){}if(MPS.wq>0&&NET.role==='client'&&NETC.on&&!((MPS.wqT=(MPS.wqT|0)+1)%5)){MPS.wq--;NETC.wc=(NETC.wc+1)&255;}return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- URL hooks: straight into a session
 (function(){if(!RTCQ||NET.shell)return;const h=RTCQ.get('host')==='1',j=RTCQ.get('join');if(RTCQ.get('bot')==='1')BOT.on=true;if(!h&&!j)return;
@@ -13768,7 +13913,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='5bad642c';
+const BUILD_ID='c1adb525';
 const GAME_VERSION='0.3.1-gl';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}
@@ -13871,7 +14016,7 @@ PTA.hb={cfg:()=>({timeout:HB.timeout,down:HB.down}),drops:()=>HB.drops,lost:()=>
 // guests. Cancellation must leave the active game and the current slot alone.
 hookWrap('startGame','save.session',o=>function(fresh){
   let text,readable=true;
-  try{text=localStorage.getItem(SAVE_KEY);}catch(e){readable=false;}
+  try{text=localStorage.getItem(SAVE_KEY);}catch(e){readable=false;SV.stats.err++;}
   if(fresh&&!artTour&&!video.testing&&(state!=='title'||text!=null)&&
      !window.confirm('Start a new game? Your current progress will be replaced when the new game saves.'))return false;
 

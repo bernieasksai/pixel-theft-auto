@@ -92,6 +92,9 @@ function svValid(s){
        !Array.isArray(p.weapons)||!p.weapons.length)return false;
     if(!p.weapons.every(weapon))return false;
   }
+  // Attachment reconciliation counts down to each saved ownership total.
+  const own=p.career?.inv8?.own;
+  if(own&&(!obj(own)||!Object.values(own).every(n=>Number.isSafeInteger(n)&&n>=0&&n<=2147483647)))return false;
   if(!list(p.ammo)||!list(p.owned)||!list(p.apts)||!list(p.banklog)||!list(p.wardrobe)||
      !list(p.inv)||(p.inv&&!p.inv.every(obj))||!number(p.armor)||!number(p.skillPts))return false;
   if(p.ammo&&!p.ammo.every(ammo))return false;
@@ -107,7 +110,7 @@ function svValid(s){
 // No separate writes for time, weather, gear, messages or randomness. A failed
 // serialization or setItem leaves the previously committed slot untouched.
 function svCanSave(){
-  return !SV.starting&&!SV.blocked&&!MP.act&&NET.role!=='client'&&!NET.headless&&
+  return !SV.starting&&!SV.blocked&&!MP.act&&NET.role!=='client'&&!(NET.role==='host'&&NET.headless)&&
     !(MPS.role==='host'&&MPS.nohost);
 }
 function svWrite(messagesOnly=false){

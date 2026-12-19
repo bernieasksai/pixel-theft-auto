@@ -100,6 +100,7 @@ class SaveTests(BrowserCase):
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate("[player.money, bank, player.ammo[3], DN.day, DN.min]"),
                          [223, 47, 38, 4, 57])
+        self.assertTrue(page.evaluate("player.owned[3]"))
         self.assertEqual(page.evaluate("slot.writes"), [4])
         self.assertEqual(page.evaluate("localStorage.getItem(SAVE_KEY)"), old)
         self.assertTrue(page.evaluate("slot.denyV4 = false; saveGame()"))
@@ -289,3 +290,35 @@ class SaveTests(BrowserCase):
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate("[WX.st,WX.left,WX.seed,WX.nextBolt,WX.light]"),
                          ["storm", 0.123, 4000000100, 2.12, 0.8])
+
+    def test_legacy_message_clock_and_top_level_read_status_are_recovered(self):
+        page = self.open_game()
+        page.evaluate("""() => {
+            const date = new Date(2025, 4, 1, 13, 17).getTime();
+            const msg9 = [{text0:'OLD MESSAGE', read:false, date}];
+            localStorage.setItem(SAVE_KEY, JSON.stringify({v:3, money:25, tod:900, tday:9, msg9}));
+        }""")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate("imp9Pack().map(m => [m.read,m.day,m.minute])"), [[False, 9, 797]])
+        page.evaluate("""() => {
+            const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
+            // A prior release wrote this newer flag outside the v4 profile.
+            saved.msg9 = [{...saved.profile.msgs[0], read:true}];
+            localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
+        }""")
+        page.reload()
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate("imp9Pack().map(m => [m.read,m.day,m.minute])"), [[True, 9, 797]])
+
+    def test_art_and_benchmark_slots_remain_separate(self):
+        page = self.start()
+        original = self.seed(page)
+        base = page.url
+        for query, key in (("&showcase=swim", "pixeltheftauto_art_tour"),
+                           ("&bench=1", "pta_drive_trial")):
+            with self.subTest(query=query):
+                page.goto(base + query)
+                page.evaluate("startGame(true); saveGame()")
+                self.assertEqual(page.evaluate("SAVE_KEY"), key)
+                self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem(SAVE_KEY)).v"), 4)
+                self.assertEqual(page.evaluate("localStorage.getItem('pixeltheftauto_v2')"), original)

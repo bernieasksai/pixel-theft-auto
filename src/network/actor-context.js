@@ -44,8 +44,10 @@ function mpSwapFields(a,b){const ta=Object.assign({},a),tb=Object.assign({},b);
 function mpMapFix(){for(const q of players)if(q&&q.eid)EID.map.set(q.eid,q);}
 const MP_IN_STALE=400;// ms: a remote's held buttons expire when no input packet arrived for this long (link stalled / tab frozen)
 function mpInStale(m){return m&&m.t!=null&&performance.now()-m.t>MP_IN_STALE;}
-function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;if(mpInStale(m)){MP.stats.staleIn=(MP.stats.staleIn|0)+1;return;}keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.fire;keys.ShiftLeft=!!m.sprint;
-    if(m.aimOk&&!player.inCar)player.a=m.aim;return;}
+function mpPlayerKeys(){const m=player.mpIn;if(m){for(const k in keys)keys[k]=false;if(mpInStale(m)){MP.stats.staleIn=(MP.stats.staleIn|0)+1;return;}keys.KeyW=!!m.up;keys.KeyS=!!m.dn;keys.KeyA=!!m.lf;keys.KeyD=!!m.rt;keys.Space=!!m.press;keys.ShiftLeft=!!m.sprint;
+    mouse.down=!!m.fire;
+    if(m.aimOk)mouse.remoteAim=m.aim;
+    return;}
   const P=KB.phys,K=MP.keys;for(const k in keys)keys[k]=false;
   keys.KeyW=!!P[K.up];keys.KeyS=!!P[K.down];keys.KeyA=!!P[K.left];keys.KeyD=!!P[K.right];keys.Space=!!P[K.fire];keys.ShiftLeft=!!P[K.sprint];}
 // run fn with q (a non-local player object) as `player`. input=true also gives it its own keys.
@@ -55,12 +57,12 @@ function mpBase(){return !MP.act||(MP.headWin&&MP.act===MP.headWin);}
 function mpRun(q,fn,input){const nest=MP.nestOk;MP.nestOk=false;if(!q||q===player)return fn();
   // q===MP.act means 'already in q's window' - except for a nested call whose actor's data is NOT in `player` (the attacker is the outer window): that one swaps back out
   const unwind=q===MP.act&&nest&&q.eid!==player.eid;if(q===MP.act&&!unwind)return fn();if(MP.act&&!unwind&&!(nest&&q.eid!==player.eid)&&!(MP.headWin&&MP.act===MP.headWin&&q.eid!==player.eid))return fn();const prevAct=MP.act,prevOuter=MP.outer;MP.outer=prevAct;
-  const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
+  const fx=focus.x,fy=focus.y,cx=cam.x,cy=cam.y,mn=menu,po=phone.open,fd=fade,sh=shakeA,fl=flashT,md=mouse.down,ml=mouse.last,ma=mouse.remoteAim,ks=input?Object.assign({},keys):null,dist=district,dT=districtT;
   const pix=players.indexOf(player)<0?players.indexOf(q):-1;mpSwapFields(player,q);q.mpG=mpGetG();mpSetG(player.mpG);delete player.mpG;if(pix>=0)players[pix]=player;mpMapFix();
-  MP.act=unwind?(prevOuter||null):q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;if(input)mpPlayerKeys();
+  MP.act=unwind?(prevOuter||null):q;MP.stats.win++;const b=player.inCar||player;focus.x=b.x;focus.y=b.y;menu=null;phone.open=false;fade=null;mouse.down=false;mouse.last=-99;mouse.remoteAim=null;if(input)mpPlayerKeys();
   try{return fn();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);console.error(e);}
   finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=prevAct||null;MP.outer=prevOuter;
-    focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;district=dist;districtT=dT;
+    focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;mouse.remoteAim=ma;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
 function mpHeadHits(){const L=MP.headHits||[];MP.headHits=[];for(const [eid,dmg] of L){const q=mpByEid(eid);if(!q||!q.active)continue;
   mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});MP.stats.headHits=(MP.stats.headHits|0)+1;}}

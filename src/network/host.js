@@ -16,8 +16,8 @@ function netSetSlot(q,slot){q.mpSlot=slot;q.mpName='P'+(slot+1);q.mpCol=NET_SLOT
 function netNewRemote(P){const src=player,q={};
   for(const k in src){const v=src[k];if(k==='inCar'||k==='pick'||k==='eid'||k==='local'||k==='mpG'||k==='mpUid'||k==='mpIn'||k==='mpInL')continue;try{q[k]=(v&&typeof v==='object')?structuredClone(v):v;}catch(e){q[k]=v;}}
   const slot=netFreeSlot();if(slot<0)return null;
-  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
-    mpIn:{up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
+  Object.assign(q,{inCar:null,pick:null,money:0,inv:[],active:true,hp:hpMax(),armor:0,wp:3,ammo:[Infinity,0,0,48,0,0,0],owned:[false,false,false,true],shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],mpSlot:slot,mpPeer:P.id,
+    mpIn:{up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0}});
   const base=localPlayer?plBody(localPlayer):{x:(5*P_+.5)*T,y:(4*P_+6.5)*T};const s=ringTileAt(base.x,base.y)||base;q.x=s.x;q.y=s.y;
   q.mpG=mpFreshG();eidAlloc(q);players.push(q);
   if(localPlayer){player.mpName='P1';player.mpCol=NET_SLOTCOL[0];player.mpSlot=0;}
@@ -40,12 +40,12 @@ function netHostRecv(P,buf){if(P.rej||P.dropped||NETH.peers.get(P.id)!==P)return
     if(!P.q&&P.token&&NETH.left.has(P.token)){const L=NETH.left.get(P.token);let slot=L.q.mpSlot;
       const clash=players.some(x=>x&&x.mpPeer&&x.mpSlot===slot)||(localPlayer&&slot===0)||[...NETH.left.entries()].some(([k,v])=>k!==P.token&&v.q.mpSlot===slot);
       if(clash){slot=netFreeSlot(L.q);if(slot<0){netHostReject(P,1);return;}netSetSlot(L.q,slot);}
-      NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
+      NETH.left.delete(P.token);const q=L.q;q.mpPeer=P.id;q.mpIn={up:0,dn:0,lf:0,rt:0,press:0,fire:0,sprint:0,aimOk:0,aim:0,ec:0,rc:0,wc:0};delete q.mpInL;eidAlloc(q);players.push(q);P.q=q;NETH.stats.rejoins++;}
     if(!P.q&&P.cap!=null&&[...NETH.peers.values()].filter(o=>o!==P&&!o.rej).length>=P.cap){netHostReject(P,1);return;}
     if(!P.q){P.q=netNewRemote(P);if(!P.q){netHostReject(P,1);return;}}P.ack=0;P.hist.clear();P.ready=true;const w=new NW(32);w.u8(NM.welcome);w.u8(NET.ver);w.u8(P.q.mpSlot);w.vu(P.q.eid);w.u32(_simSeed);w.u32(NETH.tick);w.u8((MP.mode==='pvp'?1:0)|(MP.ff?2:0)|(localPlayer?0:4));w.str(NET.room||'');w.str(BUILD_ID);w.str(GAME_VERSION);P.ep.send(w.out(),{reliable:true});}   // v5: welcome carries the host's build ID + version
   else if(t===NM.input&&P.q&&P.q.mpPeer===P.id){const seq=r.u16(),ack=r.u32(),b=r.u8(),aim=r.u16(),ec=r.u8(),rc=r.u8(),wc=r.u8();
     if(P.seq>=0&&((seq-P.seq)&65535)>=32768)return;if(P.seq>=0)P.lostIn+=Math.min(60,((seq-P.seq)&65535)-1);P.gotIn++;P.seq=seq;if(ack&&P.hist.has(ack))P.ack=ack;else if(ack===0)P.ack=0;
-    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,fire:b&32,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
+    const m=P.q.mpIn||(P.q.mpIn={});Object.assign(m,{up:b&1,dn:b&2,lf:b&4,rt:b&8,sprint:b&16,press:b&32,fire:b&128,aimOk:b&64,aim:aim/65536*TAU,ec,rc,wc,t:performance.now()});}}
 function netInterest(P){const q=P.q,b=plBody(q),hw=P.view.w/2+NETH.margin,hh=P.view.h/2+NETH.margin,inside=!!(q.mpG&&q.mpG.interior);const out=[];
   if(inside||!q.active&&!(q.mpG&&q.mpG.state==='dead'))return out;
   const inR=e=>Math.abs(e.x-b.x)<hw&&Math.abs(e.y-b.y)<hh;

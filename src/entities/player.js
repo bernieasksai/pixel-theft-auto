@@ -8,9 +8,9 @@ function moveOnFoot(dt,collide){const p=player,k=inputDir();let mx=(k.rt?1:0)-(k
 function updatePlayer(dt){const p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT-dt);p.swingT=Math.max(0,p.swingT-dt);updateBuffs(dt);
   const mw=mouseWorld(),useM=gtime-mouse.last<3,L=phone.open||menu;
   if(p.inCar){const c=p.inCar,k=inputDir();c.th=(k.up?1:0)-(k.dn?1:0);c.st=(k.rt?1:0)-(k.lf?1:0);c.hb=!L&&!!keys.Space;p.x=c.x;p.y=c.y;p.vx=c.vx;p.vy=c.vy;
-    if(!L&&mouse.down&&p.shootT<=0&&!WEAPONS[p.wp].melee){const a=Math.atan2(mw.y-c.y,mw.x-c.x);shootPlayer(c.x+Math.cos(a)*(c.W/2+4),c.y+Math.sin(a)*(c.W/2+4),a,c);}}
+    if(!L&&mouse.down&&p.shootT<=0&&!WEAPONS[p.wp].melee){const a=mouse.remoteAim??(MP.act?c.a:Math.atan2(mw.y-c.y,mw.x-c.x));shootPlayer(c.x+Math.cos(a)*(c.W/2+4),c.y+Math.sin(a)*(c.W/2+4),a,c);}}
   else{const m=moveOnFoot(dt,()=>{resolveCircleTiles(p,4.5);pushOutOfCars(p,4.5);resolveCircleTiles(p,4.5);p.x=clamp(p.x,8,WORLD-8);p.y=clamp(p.y,8,WORLD-8);});
-    if(useM)p.a=Math.atan2(mw.y-p.y,mw.x-p.x);else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
+    if(mouse.remoteAim!=null)p.a=mouse.remoteAim;else if(useM)p.a=Math.atan2(mw.y-p.y,mw.x-p.x);else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
     if(!L&&(mouse.down||keys.Space)&&p.shootT<=0)shootPlayer(p.x+Math.cos(p.a)*9,p.y+Math.sin(p.a)*9,p.a,null);
     for(const o of peds){if(o.dead)continue;const dx=o.x-p.x,dy=o.y-p.y,d=Math.hypot(dx,dy);if(d<9&&d>0){o.x=p.x+dx/d*9;o.y=p.y+dy/d*9;}}}
   for(let i=pickups.length-1;i>=0;i--){const k=pickups[i];if(Math.hypot(k.x-p.x,k.y-p.y)>(p.inCar?22:15))continue;let took=true;
@@ -18,7 +18,7 @@ function updatePlayer(dt){const p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT
     else if(k.type==='health'){if(p.hp>=hpMax())took=false;else{heal(40);msg('HEALTH','#f77',1.2);}}
     else if(k.type==='smg'){p.ammo[4]+=90;p.owned=p.owned||[];p.owned[4]=true;msg('S-UZI +90','#ff8',1.4);}
     else if(k.type==='shotgun'){p.ammo[5]+=16;p.owned=p.owned||[];p.owned[5]=true;msg('SHOTGUN +16','#ff8',1.4);}
-    else if(k.type==='pistol'){p.ammo[3]+=24;msg('PISTOL AMMO +24','#ff8',1.4);}
+    else if(k.type==='pistol'){giveAmmo(3,24);msg('PISTOL AMMO +24','#ff8',1.4);}
     if(took){pickups.splice(i,1);sfx('pick');}}
   computePrompts();if(p.hp<=0)wasted();}
 function computePrompts(){prompts.used=false;prompts.E=null;prompts.R=null;const p=player;if(!p.active||state!=='play'||fade)return;

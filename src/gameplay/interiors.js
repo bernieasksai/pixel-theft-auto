@@ -64,7 +64,7 @@ function interiorAttack(){const r=interior,p=player,w=WEAPONS[p.wp];p.shootT=w.r
   if(!w.melee&&!r.alarmed){r.alarmed=true;addHeat(30);for(const n of r.npcs)if(n.role==='guard'||n.role==='bouncer')n.hostile=true;}}
 function updateInterior(dt){const r=interior,p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT-dt);p.swingT=Math.max(0,p.swingT-dt);updateBuffs(dt);
   const m=moveOnFoot(dt,()=>roomCollide(r));const L=phone.open||menu;
-  if(gtime-mouse.last<3){const mw=interiorMouse();p.a=Math.atan2(mw.y-p.y,mw.x-p.x);}else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
+  if(mouse.remoteAim!=null)p.a=mouse.remoteAim;else if(gtime-mouse.last<3){const mw=interiorMouse();p.a=Math.atan2(mw.y-p.y,mw.x-p.x);}else if(m.l>0)p.a=Math.atan2(m.my,m.mx);
   if(!L&&(mouse.down||keys.Space)&&p.shootT<=0)interiorAttack();
   for(const n of r.npcs){if(n.dead)continue;if(npc3(n,r,dt))continue;
     if(n.role==='dancer'){n.walk+=dt;continue;}

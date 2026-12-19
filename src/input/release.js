@@ -16,17 +16,16 @@ function releaseAllInput(){
   return true;}
 function reconcileModifiers(e){
   if(!e)return;
-  const phys=typeof KB!=='undefined'&&KB?KB.phys:null;
-  const off=(a,b)=>{keys[a]=false;keys[b]=false;if(phys){phys[a]=false;phys[b]=false;}};
-  const on=(a,b)=>{if(!keys[a]&&!keys[b]){keys[a]=true;if(phys)phys[a]=true;}};
-  const sync=(a,b,v)=>{if(v)on(a,b);else off(a,b);};
-  if('shiftKey' in e)sync('ShiftLeft','ShiftRight',!!e.shiftKey);
-  if('ctrlKey' in e)sync('ControlLeft','ControlRight',!!e.ctrlKey);
-  if('altKey' in e)sync('AltLeft','AltRight',!!e.altKey);
-  if(typeof e.getModifierState==='function'){
-    if(!e.getModifierState('Meta')&&!e.getModifierState('OS')){
-      keys.MetaLeft=keys.MetaRight=keys.OSLeft=keys.OSRight=false;
-      if(phys)phys.MetaLeft=phys.MetaRight=phys.OSLeft=phys.OSRight=false;}}
+  // A modifier flag says nothing about left vs right or its binding.
+  // Only clear missed keyups here, leaving keydown translation to kbDown.
+  const release=(a,b)=>{
+    if(KB.phys[a])kbUp({code:a});
+    if(KB.phys[b])kbUp({code:b});
+  };
+  if(e.shiftKey===false)release('ShiftLeft','ShiftRight');
+  if(e.ctrlKey===false)release('ControlLeft','ControlRight');
+  if(e.altKey===false)release('AltLeft','AltRight');
+  if(e.metaKey===false)release('MetaLeft','MetaRight');
 }
 function healMouseButtons(e){
   if(!e||e.buttons==null)return;

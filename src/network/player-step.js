@@ -6,8 +6,6 @@ function mpAddP2(){if(!MP.on||!localPlayer||players.length>=MP.max)return null;c
   const s=ringTile(30,90,t=>t===SIDE)||{x:player.x+24,y:player.y};q.x=s.x;q.y=s.y;
   q.mpG=mpFreshG();
   player.mpName='P1';player.mpCol='#ffe040';eidAlloc(q);players.push(q);
-  // P2 owns the arrow keys + right shift; take them off P1 for this session only (not saved)
-  try{for(const id of ['up','down','left','right','sprint'])KB.b[id]=KB.b[id].map(c=>c&&(/^Arrow/.test(c)||c==='ShiftRight')?null:c);kbRebuild();}catch(e){}
   try{if(typeof PTA!=='undefined'&&PTA.pause)PTA.pause.freezeSim=false;}catch(e){}
   return q;}
 addEventListener('keydown',e=>{if(!MP.on||players.length<2||state!=='play')return;const K=MP.keys;if(e.code===K.enter||e.code===K.weap||e.code===K.fire||e.code===K.rob||e.code===K.view)e.preventDefault();if(e.code===K.view&&!e.repeat)MP.view=MP.view?0:1;},true);
@@ -27,12 +25,12 @@ function mpTagNear(x,y,eid,fn){const near=[];for(const p of peds)if(!p.dead&&!p.
 // one tick for a non-local player: input, interior, death timer, wanted, stealth calls, dispatcher, 911 queue.
 // drive=true: nobody local is outdoors, so this player's window also steps the outdoor world.
 // button presses for the current actor: remote players send press counters (loss-proof), the debug P2 uses KB.phys edges
-function mpEdges(){const m=player.mpIn;if(m){const L=player.mpInL||(player.mpInL={ec:m.ec,rc:m.rc,wc:m.wc});const r={ed:m.ec!==L.ec,rb:m.rc!==L.rc,wp:m.wc!==L.wc};L.ec=m.ec;L.rc=m.rc;L.wc=m.wc;return r;}
+function mpEdges(){const m=player.mpIn;if(m){const L=player.mpInL||(player.mpInL={ec:m.ec,rc:m.rc,wc:m.wc});const r={ed:m.ec!==L.ec,rb:m.rc!==L.rc,wp:m.wc!==L.wc};L.ec=m.ec;L.rc=m.rc;L.wc=m.wc;return mpInStale(m)?{}:r;}
   const P=KB.phys,K=MP.keys;const r={ed:!!P[K.enter]&&!MP.prev.enter,wp:!!P[K.weap]&&!MP.prev.weap,rb:!!P[K.rob]&&!MP.prev.rob};MP.prev.enter=!!P[K.enter];MP.prev.weap=!!P[K.weap];MP.prev.rob=!!P[K.rob];return r;}
 // enter/exit/use, rob, next weapon for the current actor (outdoors); returns the edges
 function mpActs(E){if(state!=='play'||!player.active||interior)return;
   if(E.ed){if(player.inCar)exitCar();else{const a=prompts.E;if(a&&a.act)a.act();else tryEnter();}}else if(E.rb){const a=prompts.R;if(a&&a.act)a.act();}
-  if(E.wp){for(let i=1;i<=7;i++){const n=(player.wp+i)%7;if(player.ammo[n]>0){player.wp=n;break;}}}}
+  if(E.wp)cycleWeapon();}
 function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,rb=E.rb;
   if(interior){if(state==='play'){if(ed||rb){computePrompts();const k=ed?'E':'R';const a=prompts[k];if(a&&a.act)a.act();}
       if(interior){updateInterior(dt);const ns=calcStars();if(ns>stars)msg('WANTED LEVEL '+ns,'#f66',1.6);stars=Math.max(stars,ns);}}
@@ -40,7 +38,8 @@ function mpTickOther(q,dt,drive){mpRun(q,()=>{const h0=heat,E=mpEdges(),ed=E.ed,
   else if(state==='dead'){deadT-=dt;if(deadT<=0)mpRespawnActor();}
   else if(state==='play'&&player.active){mpActs(E);
     if(!interior)mpTagNear(player.x,player.y,player.eid,()=>updatePlayer(dt));}
-  if(drive){updateWorld(dt);updateCams(dt);updateV3(dt);}
+  if(drive){updateWorld(dt);updateCams(dt);}
+  updateActorV3(dt);
   if(!interior)updateWanted(dt);
   try{stTick(dt);}catch(e){console.error(e);}try{w9Tick(dt,h0);}catch(e){console.error(e);}
   if(!drive&&typeof V4READY!=='undefined'&&V4READY)try{alTickPlayer(dt);}catch(e){console.error(e);}},true);}
@@ -70,11 +69,35 @@ hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players
     MP.headHits=[];MP.headWin=pr;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=null;}mpHeadHits();for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
     MP.stats.headless=(MP.stats.headless|0)+1;return r;}
   if(phone.open&&phone.app==='inv8'&&typeof openInv8==='function'){phone.open=false;openInv8();}   // v9p.invHop runs inside, where the phone is already hidden: open INVENTORY here
-  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',mis0=mission;let r;
-  if(ph||mn||ps){const ks=Object.assign({},keys),md=mouse.down;for(const k in keys)keys[k]=false;mouse.down=false;if(ph)phone.open=false;if(mn)menu=null;if(ps)state='play';
-    try{r=o.apply(this,arguments);}finally{Object.assign(keys,ks);mouse.down=md;if(ph&&state!=='dead')phone.open=true;if(mn&&menu===null&&state!=='dead'){menu=mn;try{if(mission!==mis0||!menuCarOk(mn))refreshMenu();}catch(e){}}   // the job changed while the menu was parked (another player wrecked the marked car): rebuild it
-    if(ps&&state==='play')state='pause';}}
-  else r=o.apply(this,arguments);
+  // Preserve the UI and suppress only its owner's inputs. Handle touch
+  // repeat before hiding the menus, so it cannot trigger world actions.
+  if(phone.open||menu||INV8.open||state==='pause')touchPre();
+  const ph=phone.open&&!fade,mn=fade?null:menu,ps=state==='pause',bag=INV8.open,mis0=mission;
+  let r;
+  if(ph||mn||ps||bag){
+    const ks=Object.assign({},keys),md=mouse.down,ml=mouse.last;
+    for(const k in keys)keys[k]=false;
+    MP.blockInput=true;mouse.down=false;mouse.last=-99;
+    if(ph)phone.open=false;
+    if(mn)menu=null;
+    if(bag)INV8.open=false;
+    if(ps)state='play';
+    try{r=o.apply(this,arguments);}
+    finally{
+      MP.blockInput=false;Object.assign(keys,ks);mouse.down=md;mouse.last=ml;
+      if(ph&&state!=='dead')phone.open=true;
+      if(bag&&state!=='dead')INV8.open=true;
+      if(mn&&menu===null&&state!=='dead'){
+        menu=mn;
+        // Another player can finish a job or wreck the car while this menu is parked.
+        if(mn.buybackShop&&mn.buybackCount!==(BB9?.items.length||0)){
+          refreshMenu(false);
+          if(menu)menu.fresh=1;
+        }else if(mission!==mis0||!menuCarOk(mn))refreshMenu();
+      }
+      if(ps&&state==='play')state='pause';
+    }
+  }else r=o.apply(this,arguments);
   // the local player inside (or fading) doesn't stop the outdoor world: an outdoor player's window steps it
   const others=mpOthers();let drv=null;
   if(interior||fade)drv=others.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||null;

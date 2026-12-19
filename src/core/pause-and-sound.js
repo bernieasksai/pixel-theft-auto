@@ -44,8 +44,21 @@ hookWrap('onPress','v9ps.onPress',(o=>function(code){
   }
   return o.apply(this,arguments);
 }));
-// freeze the whole update chain (weather, wanted, day/night, touch-repeat, ...)
-hookWrap('update','v9ps.pause',(o=>function(dt){if(isSimPaused())return;return o.apply(this,arguments);}));
+// Decide before entering any gameplay hook. The multiplayer driver parks
+// local overlays outside this gate so world and network ticks can continue.
+hookWrap('update','v9ps.pause',(o=>function(dt){
+  if(state==='title'){titleT+=dt;return;}
+  if(isSimPaused())return;
+  if(state==='play'&&!fade&&!MP.act&&(phone.open||menu||INV8.open)){
+    if(phone.open){
+      phone.pausedT=(phone.pausedT||0)+dt;
+      if(phone.app==='inv8')openInv8();
+    }
+    touchPre(); // allow menu repeats without advancing gameplay
+    return;
+  }
+  return o.apply(this,arguments);
+}));
 // shops / phone / bank / fines: a second lock so a missed click path cannot spend
 if(typeof activateMenuItem==='function')hookWrap('activateMenuItem','v9ps.activateMenuItem',(o=>function(){if(isSimPaused())return;return o.apply(this,arguments);}));
 if(typeof menuKey==='function')hookWrap('menuKey','v9ps.menuKey',(o=>function(code){if(isSimPaused())return;return o.apply(this,arguments);}));

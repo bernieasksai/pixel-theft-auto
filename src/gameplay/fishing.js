@@ -180,7 +180,7 @@ function v6Land(F){const c=F.catch,f=c.f,L=FL(),p=player,prevN=L.n[f.id]||0,prev
 hookWrap('update','v5f.v6Tick',(o=>function(dt){o(dt);try{v6Tick(dt);}catch(e){console.error(e);F6=null;}}));
 hookWrap('onPress','v5f.onPress',(o=>function(code){if(code==='FishKey'){if(state==='play'&&!menu&&!phone.open&&!fade)F6K.tap=true;return;}return o(code);}));
 hookWrap('hurtPlayer','v5f.hurtPlayer',(o=>function(d){o(d);if(F6&&d>.5&&state==='play'&&F6.st!=='card')v6Cancel('OUCH - FISHING INTERRUPTED');}));
-hookWrap('moveOnFoot','v5f.moveOnFoot',(o=>function(dt,collide){if(F6&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=TS.joy;if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);}));
+hookWrap('moveOnFoot','v5f.moveOnFoot',(o=>function(dt,collide){if(F6&&F6.mode==='foot'&&!player.inCar){const k=inputDir(),j=localStick();if(k.up||k.dn||k.lf||k.rt||(TOUCHUI&&j&&j.l>.55)){if(F6.st==='card')F6=null;else v6Cancel('');}else return{l:0,mx:0,my:0,k};}return o(dt,collide);}));
 hookWrap('computePrompts','v5f.computePrompts',(o=>function(){o();const p=player;if(!p.active||state!=='play'||fade||interior)return;
   if(F6){prompts.E={d:0,label:F6.st==='card'?'Done':'Stop fishing',act:()=>{if(F6&&F6.st==='card')F6=null;else v6Cancel('REELED IN');}};prompts.R=null;return;}
   if(!p.inCar){const d=Math.hypot(p.x-BAIT6.spot.x,p.y-BAIT6.spot.y);if(d<20&&(!prompts.E||d<prompts.E.d))prompts.E={d,label:'Bait & Tackle - buy bait, sell your catch',act:openBait6};}}));

@@ -77,9 +77,13 @@ function kbReset(){KB.b=kbDefaults();KB.cap=null;kbRebuild();kbSave();KB.note='A
 function kbStartCapture(id,slot){KB.cap={id,slot,t:performance.now()};KB.note='';}
 function kbCancel(why){KB.cap=null;KB.note=why||'Cancelled - nothing changed.';}
 // ---------------- keyboard event translation ----------------
+// P2's physical keys are reserved for the shared keyboard session only.
+// Never remove those alternatives from the preferences written by kbSave().
+function p2OwnsKey(code){return coopKb()&&Object.values(MP.keys).includes(code);}
 function kbUiCtx(){return state!=='play'||!!menu||!!phone.open||!!fade;}
 function kbDown(e){const code=e.code;if(!code)return;
   if(KB.cap){e.preventDefault();if(e.repeat)return;if(code==='Escape')kbCancel();else if(kbAssign(KB.cap.id,KB.cap.slot,code))KB.cap=null;else KB.cap=null;KB.swallow[code]=1;KB.phys[code]=true;return;}
+  if(p2OwnsKey(code)){e.preventDefault();KB.phys[code]=true;return;}
   const acts=KB.map[code]||[];
   if(acts.length||code==='Space'||code==='Tab'||/^Arrow/.test(code)||code==='Backspace')e.preventDefault();
   if(KB.phys[code])return;KB.phys[code]=true;
@@ -88,9 +92,9 @@ function kbDown(e){const code=e.code;if(!code)return;
   if(!acts.length){if(code==='Enter'||code==='NumpadEnter')onPress('Enter');return;}// legacy: Enter = interact
   for(const id of acts){const c=KB_BY[id].canon,was=keys[c];keys[c]=true;if(!was||c==='WeapPrev')onPress(c);}}
 function kbUp(e){const code=e.code;if(!code)return;KB.phys[code]=false;if(KB.swallow[code]){delete KB.swallow[code];return;}
-  for(const id of KB.map[code]||[]){const c=KB_BY[id].canon;keys[c]=KB.b[id].some(k=>k&&KB.phys[k])||!!(GP.held&&GP.held[c]);}}
+  for(const id of KB.map[code]||[]){const c=KB_BY[id].canon;keys[c]=kbHeldCanon(c)||!!GP.held[c];}}
 addEventListener('blur',()=>{KB.phys={};KB.swallow={};});
-hookWrap('onPress','v4k.onPress',(o=>function(code){if(code==='WeapPrev'){if(state==='play'&&!menu&&!phone.open&&!fade){const p=player;for(let i=1;i<=7;i++){const n=(p.wp-i+70)%7;if(p.ammo[n]>0){p.wp=n;return;}}}return;}return o(code);}));
+hookWrap('onPress','v4k.onPress',(o=>function(code){if(code==='WeapPrev'){if(state==='play'&&!menu&&!phone.open&&!fade){cycleWeapon(-1);}return;}return o(code);}));
 // ---------------- phone screens ----------------
 function kbSysIdx(){const v=phoneViewBase('system');return Math.max(0,v.items.findIndex(it=>/^Controls/.test(it.label)));}
 const phoneViewBase=a=>{const s=phone.app;phone.app=a;const v=phoneView();phone.app=s;return v;};
@@ -150,6 +154,6 @@ function gpPoll(){const list=navigator.getGamepads?navigator.getGamepads():[];le
   if(state==='play'&&!ui){if(rl>.3){const [sx,sy]=playerScreen(),d=170*DPRS;mouse.x=sx+rx/rl*d;mouse.y=sy+ry/rl*d;mouse.last=gtime;}
     if(fire!==GP.fire){mouse.down=fire;GP.fire=fire;}}else if(GP.fire){mouse.down=false;GP.fire=false;}
   GP.prevB=gp.buttons.map((b,i)=>bt(i));}
-function kbHeldCanon(c){for(const a of KB_ACTIONS)if(a.canon===c)return KB.b[a.id].some(k=>k&&KB.phys[k]);return false;}
+function kbHeldCanon(c){for(const a of KB_ACTIONS)if(a.canon===c)return KB.b[a.id].some(k=>k&&KB.phys[k]&&!KB.swallow[k]&&!p2OwnsKey(k));return false;}
 (function gpLoop(){try{if(GP.on||navigator.getGamepads&&[...(navigator.getGamepads()||[])].some(g=>g&&g.connected))gpPoll();}catch(e){}requestAnimationFrame(gpLoop);})();
 window.__game.kb={KB,KB_ACTIONS,assign:kbAssign,clear:kbClear,reset:kbReset,resetAction:kbResetAction,load:kbLoad,KN,KL,titleKeyLines,hintBarText,get cap(){return KB.cap;},GP,gpPoll};

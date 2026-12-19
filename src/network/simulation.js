@@ -21,6 +21,9 @@ hookWrap('notify','v9net.notify',(o=>function(text,cat,pri,opt){if(NET.role==='h
 hookWrap('onPress','v9net.onPress',(o=>function(code){if(NET.role!=='client'||state==='title'||state==='over')return o.apply(this,arguments);
   if(state==='pause'){if(code==='KeyP'||code==='Escape'||code==='KeyM')return o.apply(this,arguments);return;}   // paused: no E/R/Q actions reach the host
   if(code==='KeyE'||code==='Enter'){NETC.ec=(NETC.ec+1)&255;return;}if(code==='KeyR'){NETC.rc=(NETC.rc+1)&255;return;}if(code==='KeyQ'||code==='Tab'){NETC.wc=(NETC.wc+1)&255;return;}
+  if(code==='WeapPrev'){cycleWeapon(-1);return;}
+  const slot=WKEY_IDX[code];
+  if(slot!=null&&slot<WEAPONS.length&&own8(slot)){queueWeaponSlot(slot);return;}
   if(code==='KeyM')return o.apply(this,arguments);
   if(state==='pause'&&(code==='KeyP'||code==='Escape'))return o.apply(this,arguments);}));   // a joiner paused by the screen locking / tab hiding must be able to resume (PLAY / tap / P)
 // client: draw the other players on foot, and labels / net banner (big text)

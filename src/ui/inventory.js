@@ -180,7 +180,7 @@ function invKey8(code){
 hookWrap('onPress','v8i.onPress',(o=>function(code){if(INV8.open){try{invKey8(code);}catch(e){V8.err='key:'+e;console.error(e);}return;}
   if(code==='KeyI'&&(state==='play'||state==='pause')&&!menu&&!phone.open&&!fade){openInv8();return;}
   return o.apply(this,arguments);}));
-hookWrap('update','v8i.invOpen',(o=>function(dt){if(INV8.open&&state==='play'){return;}return o.apply(this,arguments);}));
+hookWrap('update','v8i.invOpen',(o=>function(dt){if(INV8.open&&state==='play'&&!MP.act){return;}return o.apply(this,arguments);}));
 hookWrap('render','v8i.render',(o=>function(){o.apply(this,arguments);
   try{if(state!=='title'){if(INV8.open)drawInv8();else{drawPauseInv8();drawGearChip8();}}}catch(e){if(!V8.err){V8.err='draw:'+e;console.error(e);}}}));
 function hit8(x,y){for(let i=INV8.rects.length-1;i>=0;i--){const r=INV8.rects[i];if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;}return null;}

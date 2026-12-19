@@ -20,8 +20,15 @@ function swSwing9(heavy){const p=player,w=WEAPONS[p.wp],rng=w.range+(heavy?7:0),
   for(const q of tg)swHit9(q,mul,rng+5);if(!tg.length){p.swingT=.18;sfx('swing',p.x,p.y);}
   V9.sw.trail={t:0,T:heavy?.26:.16,a:p.a,arc,r:rng,heavy,x:p.x,y:p.y};p.shootT=heavy?w.rate*1.6:w.rate;V9.stats[heavy?'heavy':'quick']++;try{stMakeNoise(heavy?.25:.15);}catch(e){}}
 hookWrap('shootPlayer','v9m.shootPlayer',(o=>function(x,y,a,car){const p=player;if(!car&&(p.wp===WI_KATANA||p.wp===WI_MACHETE||p.wp===WI_SAW))return;if(car&&p.wp>=7)return;return o.apply(this,arguments);}));
-// p0b: the only cycleWeapon (cycles every weapon slot); the old v2a.js 7-slot copy was removed
-function cycleWeapon(){const p=player,N_=WEAPONS.length;for(let i=1;i<=N_;i++){const n=(p.wp+i)%N_;if(p.ammo[n]>0){p.wp=n;return;}}}
+function nextWeaponSlot(from,dir=1){
+  const n=WEAPONS.length;
+  for(let i=1;i<=n;i++){
+    const slot=(from+dir*i+n)%n;
+    if(own8(slot))return slot;
+  }
+  return 0;
+}
+function cycleWeapon(dir=1){player.wp=nextWeaponSlot(player.wp,dir);}
 function sawSnd9(){if(!AC)return;try{sNoise(.11,180+R()*60,.32,'lowpass');sTone(95,110,.1,.12,'sawtooth');}catch(e){}}
 function sawTick9(dt,x0,y0){const p=player,S_=V9.saw,held=!!(mouse.down||keys.Space)&&state==='play'&&!menu&&!phone.open;
   S_.rev=p.wp===WI_SAW&&!p.inCar&&p.active&&held&&p.ammo[WI_SAW]>0&&!interior;if(!S_.rev)return;

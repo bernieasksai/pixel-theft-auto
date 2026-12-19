@@ -24,14 +24,22 @@ function netClientRecv(buf){NETC.lastAny=performance.now();const r=new NR(buf),t
   if(r.n+4<=r.b.length){const hs=r.u32();let h=0;for(const [id,e] of S.ents)h=(h+netH(id,e.key))>>>0;S.hashOk=h===hs;if(h===hs)NETC.hashOk++;else{NETC.desync++;NETC.bad=1;}}
   if(S.pr){try{prompts.E=S.pr.E?{label:S.pr.E,act:null,net:1}:null;prompts.R=S.pr.R?{label:S.pr.R,act:null,net:1}:null;}catch(e){}}
   NETC.states.set(tick,S);if(NETC.states.size>64)NETC.states.delete(NETC.states.keys().next().value);NETC.last=tick;NETC.bad=0;NETC.stats.snaps++;if(!baseT)NETC.stats.full++;}
-function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||state!=='play'||!!NET.uiOpen;const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
-  const k=L?{}:Object.assign({},inputDir()),useM=gtime-mouse.last<3;if(!L)netTouchDir(k);let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&(keys.Space||mouse.down)?32:0);
-  let aim=0;if(useM&&!L){const mw=mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
+function netClientSend(){if(!NETC.ep||!NETC.welcomed)return;const L=phone.open||menu||INV8.open||state!=='play'||!!NET.uiOpen;const w=new NW(16);w.u8(NM.input);w.u16(NETC.seq=(NETC.seq+1)&65535);w.u32(NETC.bad?0:NETC.last);
+  // Keep the 13-byte input record. Bit 5 remains Space (attack / handbrake),
+  // bit 6 marks aim and bit 7 independently carries mouse, trigger or stick fire.
+  const k=L?{}:Object.assign({},inputDir()),useM=gtime-mouse.last<3;if(!L)netTouchDir(k);let b=(k.up?1:0)|(k.dn?2:0)|(k.lf?4:0)|(k.rt?8:0)|(!L&&(keys.ShiftLeft||keys.ShiftRight)?16:0)|(!L&&keys.Space?32:0)|(!L&&mouse.down?128:0);
+  let aim=0;if(useM&&!L){const mw=interior?interiorMouse():mouseWorld(),bd=player.inCar||player;aim=NA16(Math.atan2(mw.y-bd.y,mw.x-bd.x));b|=64;}
   if(L&&NETC.sEc!=null){NETC.ec=NETC.sEc;NETC.rc=NETC.sRc;NETC.wc=NETC.sWc;}else{NETC.sEc=NETC.ec;NETC.sRc=NETC.rc;NETC.sWc=NETC.wc;}   // presses made while paused / in a menu are dropped, not delivered later
   w.u8(b);w.u16(aim);w.u8(NETC.ec);w.u8(NETC.rc);w.u8(NETC.wc);const o=w.out();NETC.ep.send(o,{reliable:false});NETC.tx.push([performance.now(),o.byteLength]);while(NETC.tx.length&&performance.now()-NETC.tx[0][0]>2000)NETC.tx.shift();}
 // a joiner on touch: the move stick becomes digital WASD (on foot: 8 directions; driving: throttle / reverse / steer relative to the car)
 function netTouchDir(k){if(typeof TOUCHUI==='undefined'||!TOUCHUI||typeof TS==='undefined')return;const j=TS.joy;if(!j||j.l<.25)return;
-  const c=player.inCar;if(c&&!interior){const want=Math.atan2(j.vy,j.vx),d=Math.atan2(Math.sin(want-c.a),Math.cos(want-c.a));if(Math.abs(d)<2.2)k.up=true;else k.dn=true;const dd=Math.abs(d)<2.2?d:-Math.sign(d)*(Math.PI-Math.abs(d));if(dd>.18)k.rt=true;else if(dd<-.18)k.lf=true;return;}
+  const c=player.inCar;if(c&&!interior){
+    if(TS.pref.steer==='tank'){
+      if(j.vy<-.25)k.up=true;else if(j.vy>.25)k.dn=true;
+      if(j.vx>STEER_DEF.dz)k.rt=true;else if(j.vx<-STEER_DEF.dz)k.lf=true;
+      return;
+    }
+    const want=Math.atan2(j.vy,j.vx),d=Math.atan2(Math.sin(want-c.a),Math.cos(want-c.a));if(Math.abs(d)<2.2)k.up=true;else k.dn=true;const dd=Math.abs(d)<2.2?d:-Math.sign(d)*(Math.PI-Math.abs(d));if(dd>.18)k.rt=true;else if(dd<-.18)k.lf=true;return;}
   const a=Math.atan2(j.vy,j.vx),s8=Math.round(a/(Math.PI/4));const dx=Math.round(Math.cos(s8*Math.PI/4)),dy=Math.round(Math.sin(s8*Math.PI/4));if(dx>0)k.rt=true;if(dx<0)k.lf=true;if(dy>0)k.dn=true;if(dy<0)k.up=true;}
 function netSmooth(o,x,y,dt){const d=Math.hypot(x-o.x,y-o.y);if(d>80||o._new){o.x=x;o.y=y;o._new=false;return;}const k=Math.min(1,dt*18);o.x+=(x-o.x)*k;o.y+=(y-o.y)*k;}
 function netAngle(o,a,dt){const d=Math.atan2(Math.sin(a-o.a),Math.cos(a-o.a));o.a+=Math.abs(d)>1.5?d:d*Math.min(1,dt*18);}
