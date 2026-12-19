@@ -105,8 +105,13 @@ function r7TaskCar(x,y,r0,r1){let c=r7Parked(x,y,r0,r1);
   if(!c&&typeof W4!=='undefined'){const L=W4.stalls.filter(st=>st.kind==='curb'&&!st.car&&!st.res&&(d=>d>r0&&d<r1)(Math.hypot(st.x-x,st.y-y))&&!carNear(st.x,st.y,22));
     if(L.length){const st=L[Math.floor(r7()*L.length)];c=makeCar(r7p(['sedan','sedan','sport','van','taxi']),st.x,st.y,st.a);cars.push(c);}}
   if(!c&&lotSlots.length){const L=lotSlots.filter(sl=>(d=>d>r0&&d<r1)(Math.hypot(sl.x-x,sl.y-y))&&!carNear(sl.x,sl.y,22));if(L.length){const sl=L[Math.floor(r7()*L.length)];c=makeCar(r7p(['sedan','sport','van']),sl.x,sl.y,sl.a);cars.push(c);}}
-  if(!c)return null;if(c.curb&&typeof w4Detach==='function')w4Detach(c);c.r7keep=!c.keep;c.keep=true;c.vx=c.vy=0;return c;}
-function r7Release(c){if(c&&c.r7keep){c.keep=false;c.r7keep=false;}}
+  if(!c)return null;if(c.curb&&typeof w4Detach==='function')w4Detach(c);c.r7keep=true;c.vx=c.vy=0;return c;}
+// Task cars can also be upgraded or owned. Only release the task's hold.
+// Lieutenants are created specifically for this task and have no other hold.
+function r7Release(task){
+  if(task.car){task.car.r7hot=false;task.car.r7keep=false;}
+  if(task.ped){task.ped.r7target=false;task.ped.keep=false;}
+}
 function r7MakeOffers(){const ck=r7p(['ticket','stolen','snitch']),sg=r7p(GANGS7);const cop={kind:ck,gang:ck==='snitch'?sg.id:null};
   cop.title=ck==='ticket'?'COP FAVOR: Ticket a parked car':ck==='stolen'?'COP FAVOR: Return a stolen car':'COP FAVOR: Tip off a gang stash';
   const gangs={};for(const g of GANGS7)gangs[g.id]={kind:r7p(['deliver','hit']),gang:g.id};V7.offers={cop,gangs};}
@@ -122,8 +127,8 @@ function r7Accept(o){if(V7.task){msg('FINISH OR CANCEL YOUR CURRENT TASK FIRST',
   else if(o.kind==='hit'){const g=GANG7_BY[o.gang],rv=GANG7_BY[g.rival];if(R.g[g.id]<=-40){msg(g.name.toUpperCase()+' WON\'T WORK WITH YOU','#f88',2);return;}
     const s=r7Spot((x,y)=>{const f=turf7(x,y);return f&&f.id===rv.id;},tg.x,tg.y,300,2600);if(!s){msg('NO TARGET FOUND','#fc8',2);return;}T7={kind:'hit',giver:g.id,gang:g.id,rival:rv.id,obj:'Take down the '+rv.short+' lieutenant',x:s.x,y:s.y,ped:null};}
   if(!T7)return;T7.t=0;V7.task=T7;phone.open=false;msg(T7.obj.toUpperCase(),'#ffd23a',2.6);sfx('phone');}
-function r7Cancel(why){if(!V7.task)return;const T7=V7.task;if(T7.car){T7.car.r7hot=false;r7Release(T7.car);}if(T7.ped&&!T7.ped.dead){T7.ped.r7target=false;}V7.task=null;if(why)msg(why,'#fc8',2);}
-function r7Done(){const T7=V7.task,R=RP();V7.task=null;if(T7&&T7.car){T7.car.r7hot=false;r7Release(T7.car);}r7MakeOffers();V7.offerT=150;
+function r7Cancel(why){if(!V7.task)return;r7Release(V7.task);V7.task=null;if(why)msg(why,'#fc8',2);}
+function r7Done(){const T7=V7.task,R=RP();r7Release(T7);V7.task=null;r7MakeOffers();V7.offerT=150;
   if(T7.giver==='cops'){V7.stats.favors++;const g=GW7.gain[T7.kind]||6,cash={ticket:60,stolen:200,snitch:150}[T7.kind]||50;addMoney(cash);gainXP(8);
     gwAdd(g,T7.kind==='ticket'?'TICKET WRITTEN':T7.kind==='stolen'?'STOLEN CAR RETURNED':'GANG TIP-OFF');
     if(T7.kind==='snitch'){const gg=GANG7_BY[T7.gang];gAdd(T7.gang,-15,'THEY HEARD WHO TALKED');msg('THE '+gg.name.toUpperCase()+' WILL HEAR WHO TALKED...','#f98',2.6);}

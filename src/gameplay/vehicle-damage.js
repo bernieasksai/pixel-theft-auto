@@ -1,10 +1,10 @@
 // ---------- combat ----------
 function damageCar(c,amt,byPlayer){if(c.wreck)return;c.hp-=amt;if(byPlayer)c.byPlayer=true;
   if(c.hp<=0&&c.fire<=0){c.hp=0;c.fire=2.8;if(c.driver==='ai'||c.driver==='cop')ejectDriver(c);if(c===player.inCar)msg('GET OUT!!','#ff4040',2.5);}}
-function ejectDriver(c){const f=Math.cos(c.a),s=Math.sin(c.a),cop=c.driver==='cop';let x=c.x+s*(c.W/2+7),y=c.y-f*(c.W/2+7);
+function ejectDriver(c){pk9ReleaseActor(c);const f=Math.cos(c.a),s=Math.sin(c.a),cop=c.driver==='cop';let x=c.x+s*(c.W/2+7),y=c.y-f*(c.W/2+7);
   if(solid(tileW(x,y))){x=c.x-s*(c.W/2+7);y=c.y+f*(c.W/2+7);}const p=makePed(x,y,cop);
   if(!cop){p.state='flee';p.fx=player.x;p.fy=player.y;p.t=rr(4,7);}peds.push(p);c.driver=null;if(c.ai)c.ai.mode='none';return p;}
-function explode(c){c.wreck=true;c.fire=0;c.hp=0;c.vx*=.3;c.vy*=.3;c.av+=rr(-4,4);
+function explode(c){pk9ReleaseActor(c);c.wreck=true;c.fire=0;c.hp=0;c.vx*=.3;c.vy*=.3;c.av+=rr(-4,4);
   sfx('boom',c.x,c.y);const dd=Math.hypot(c.x-focus.x,c.y-focus.y);shakeA=Math.max(shakeA,clamp(14-dd/40,0,14));if(dd<300)flashT=.15;
   explosions.push({x:c.x,y:c.y,t:0});scorches.push({x:c.x,y:c.y,r:rr(18,24)});if(scorches.length>25)scorches.shift();
   for(let i=0;i<30;i++){const a=R()*TAU,s=rr(20,160);addP(c.x,c.y,Math.cos(a)*s,Math.sin(a)*s,rr(.4,1),rr(4,9),pick(['#ffd040','#ff8020','#ff4010','#fff0a0']),true,10);}

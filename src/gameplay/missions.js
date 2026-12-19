@@ -14,7 +14,7 @@ function startMission(o){if(mission){msg('FINISH YOUR CURRENT JOB FIRST','#f88')
   else if(o.type==='steal'){let slot=null;const sl=lotSlots.filter(s=>{const d=Math.hypot(s.x-player.x,s.y-player.y);return d>500&&d<1500;});
     slot=sl.length?pick(sl):(()=>{const q=randSidewalk(player.x,player.y,600,1200);return{x:q.x,y:q.y,a:0};})();
     cars=cars.filter(c=>c===player.inCar||Math.hypot(c.x-slot.x,c.y-slot.y)>30);
-    const c=makeCar(o.car,slot.x,slot.y,slot.a);c.color=o.col;c.roof=shade(o.col,1.15);c.dark=shade(o.col,.7);c.keep=true;c.missionCar=true;cars.push(c);m.car=c;m.obj='Steal the marked car';m.target=c;}
+    const c=makeCar(o.car,slot.x,slot.y,slot.a);c.color=o.col;c.roof=shade(o.col,1.15);c.dark=shade(o.col,.7);c.missionCar=true;cars.push(c);m.car=c;m.obj='Steal the marked car';m.target=c;}
   else if(o.type==='hit'){const q=randSidewalk(player.x,player.y,700,1300);const t=makePed(q.x,q.y,false);Object.assign(t,{kind:'target',shirt:'#f0f0f0',pants:'#e0e0e0',hair:'#222',gun:true,hp:90,keep:true,cash:400,brave:true});
     peds.push(t);m.ped=t;m.thugs=[];for(let i=0;i<2;i++){const th=makePed(q.x+rr(-18,18),q.y+rr(-18,18),false);Object.assign(th,{kind:'thug',shirt:'#1a1a1a',pants:'#101010',hair:'#000',gun:true,hp:60,keep:true,cash:ri(30,80)});peds.push(th);m.thugs.push(th);}
     m.target=t;m.obj='Kill '+o.name;}

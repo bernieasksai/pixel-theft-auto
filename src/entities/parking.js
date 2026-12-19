@@ -27,6 +27,18 @@ function pk9Build(){const L=[];if(typeof lotSlots==='undefined'||!lotSlots.lengt
     if(!sides.length)continue;L.push({ox,oy,ay,cx:(ox+4)*T,cy:(oy+4)*T,sides,slots:sl.map(s=>({s,row:Math.floor(s.y/T)-oy}))});}
   PK9.stats.lots=L.length;return L;}
 function pk9Lots(){if(!PK9.lots||PK9._n!==lotSlots.length){PK9.lots=pk9Build();PK9._n=lotSlots.length;}return PK9.lots;}
+// Both legs of a parking maneuver can be interrupted. Keep the reservation
+// on the vehicle too, so dropping its AI on takeover cannot orphan the stall.
+function pk9Reserve(st,c){st.pkRes=c;c.pkStall=st;}
+function pk9Release(st,c){
+  if(st&&st.pkRes===c)st.pkRes=null;
+  if(c.pkStall===st)c.pkStall=null;
+}
+function pk9ReleaseActor(e){
+  if(e.pkGo)pk9Release(e.pkGo.st,e.pkGo.c);
+  const stall=e.pkStall||(e.ai&&e.ai.pk&&e.ai.pk.st);
+  if(stall)pk9Release(stall,e);
+}
 const pk9Free=sl=>!carNear(sl.x,sl.y,22)&&!sl.pkRes;
 function pk9Active(){let n=0;for(const c of cars)if(c.ai&&c.ai.pk)n++;for(const p of peds)if(p.pkGo)n++;return n;}
 function pk9Spawn(sl,type){const c=makeCar(type||pick(['sedan','sedan','sport','van','taxi','sedan']),sl.x,sl.y,sl.a);c.driver=null;c.lotCar=true;try{alRoll(c);}catch(e){}cars.push(c);PK9.stats.seeded++;return c;}
@@ -41,13 +53,14 @@ function pk9Blocked(c,back){const f=back?-1:1,ax=c.x+Math.cos(c.a)*f*(c.L/2+10),
   for(const p of peds){if(p.dead||p.pkGo)continue;if(Math.abs(p.x-ax)<12&&Math.abs(p.y-ay)<12)return true;}
   for(const pl of players)if(plAlive(pl)&&!pl.inCar&&Math.abs(pl.x-ax)<12&&Math.abs(pl.y-ay)<12)return true;return false;}
 function pk9ToTraffic(c,dir){c.ai={mode:'traffic',dir:dir!=null?dir:0,cruise:rr(95,140),blockT:0,panic:0,stuck:0,rev:0,navT:0,nav:null};if(dir!=null)c.a=dir*PI/2;trafficInit(c);}
-function pk9Abort(c,why){const P=c.ai.pk;if(P&&P.st)P.st.pkRes=null;PK9.stats.abort++;(PK9.log=PK9.log||[]).push([why,P&&P.ph,P&&P.wi,Math.round(gtime)]);if(PK9.log.length>20)PK9.log.shift();
+function pk9Abort(c,why){const P=c.ai.pk;const reserved=P&&P.st&&P.st.pkRes===c;pk9ReleaseActor(c);PK9.stats.abort++;(PK9.log=PK9.log||[]).push([why,P&&P.ph,P&&P.wi,Math.round(gtime)]);if(PK9.log.length>20)PK9.log.shift();
   if(c.driver==='ai'&&outOfSightAll(c.x,c.y,60)){const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);return;}
-  if(c.driver==='ai'){if(P&&P.ph==='in'&&P.wi>=3){pk9Done(c);return;}pk9ToTraffic(c,P&&P.dir);}else c.ai=null;}
-function pk9Done(c){const P=c.ai.pk,st=P.st;c.x=st.x;c.y=st.y;c.a=P.fa;c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.driver=null;c.ai=null;c.lotCar=true;st.pkRes=null;st.a=P.fa;
+  if(c.driver==='ai'){if(reserved&&P.ph==='in'&&P.wi>=3){pk9Done(c);return;}pk9ToTraffic(c,P&&P.dir);}else c.ai=null;}
+function pk9Done(c){const P=c.ai.pk,st=P.st;c.x=st.x;c.y=st.y;c.a=P.fa;c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.driver=null;c.ai=null;c.lotCar=true;pk9Release(st,c);st.a=P.fa;
   const sd=R()<.5?1:-1,nx=Math.sin(c.a)*sd,ny=-Math.cos(c.a)*sd,p=makePed(c.x+nx*(c.W/2+6),c.y+ny*(c.W/2+6),false);p.exitT=.75;p.a=Math.atan2(ny,nx);peds.push(p);
   c.doorT=1.1;c.doorSide=sd;PK9.stats.parkDone++;sfx('door',c.x,c.y);}
 function pk9Drive(c,dt){const P=c.ai.pk;P.t+=dt;
+  if(P.ph==='in'&&P.st.pkRes!==c)return pk9Abort(c,'stall');
   if(P.ph==='back'){const tx=P.bx,ty=P.by,d=Math.hypot(tx-c.x,ty-c.y);if(pk9Blocked(c,true)){P.wait+=dt;if(P.wait>PK9.waitMax)return pk9Abort(c,'wait');return;}P.wait=0;
     const m=Math.min(d,PK9.spdBack*dt);if(d>.5){c.x+=(tx-c.x)/d*m;c.y+=(ty-c.y)/d*m;}const u=1-clamp(d/P.bd,0,1);c.a=P.a0+angDiff(P.ea,P.a0)*u;
     if(d<1){P.ph='go';P.wi=0;}return;}
@@ -67,7 +80,7 @@ function pk9TryIn(){if(pk9Active()>=PK9.maxActive||R()>PK9.inP)return false;
         const al=(lot.ay-c.y)*Math.sin(c.a);if(al<45||al>320||Math.hypot(c.vx,c.vy)>170)continue;cand.push({c,lot,sd});}}}
   if(!cand.length)return false;const k=cand[Math.floor(R()*cand.length)],{c,lot,sd}=k;
   const free=lot.slots.filter(o=>pk9Free(o.s));if(!free.length)return false;const o=free[Math.floor(R()*free.length)],st=o.s;
-  const fa=o.row<4?-PI/2:PI/2;st.pkRes=c;const old=c.ai;
+  const fa=o.row<4?-PI/2:PI/2;pk9Reserve(st,c);const old=c.ai;
   c.ai={mode:'pk',dir:old.dir,L:old.L,cruise:old.cruise,pk:{ph:'in',st,fa,t:0,wait:0,wi:0,spd:Math.min(Math.hypot(c.vx,c.vy),PK9.spdIn+20),dir:old.dir,
     wp:[[c.x,lot.ay],[sd.inX,lot.ay],[st.x,lot.ay],[st.x,st.y]]}};c.vx=c.vy=c.vf=0;PK9.stats.parkIn++;return true;}
 // ---- a ped walks to a parked lot car and drives it away
@@ -78,9 +91,9 @@ function pk9TryOut(){if(pk9Active()>=PK9.maxActive||R()>PK9.outP)return false;co
   if(!cand.length)return false;const {c,lot,o}=cand[Math.floor(R()*cand.length)],sd=lot.sides[Math.floor(R()*lot.sides.length)];
   let p=null,bd=260;for(const q of peds){if(q.dead||q.cop||q.kind&&q.kind!=='ped'||q.gang||q.hostile||q.state!=='wander'||q.mugV||q.pkGo||q.down>0||q.off||q.medic)continue;const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;p=q;}}
   if(!p){const sx=sd.inX,sy=lot.ay+(R()<.5?-1:1)*T*.5;if(!outOfSightAll(sx,sy,30))return false;p=makePed(sx,sy,false);peds.push(p);}
-  o.s.pkRes=c;p.pkGo={c,st:o.s,lot,sd,row:o.row,t:0};PK9.stats.leave++;return true;}
+  pk9Reserve(o.s,c);p.pkGo={c,st:o.s,lot,sd,row:o.row,t:0};PK9.stats.leave++;return true;}
 function pk9PedGo(p,dt){const G=p.pkGo,c=G.c;G.t+=dt;
-  if(p.dead||p.down>0||p.state==='flee'||p.hostile||G.t>30||!cars.includes(c)||c.driver||c.wreck||Math.abs(c.x-G.st.x)>6||Math.abs(c.y-G.st.y)>6){G.st.pkRes=null;p.pkGo=null;return false;}
+  if(G.st.pkRes!==c||p.dead||p.down>0||p.state==='flee'||p.hostile||G.t>30||!cars.includes(c)||c.driver||c.wreck||Math.abs(c.x-G.st.x)>6||Math.abs(c.y-G.st.y)>6){pk9Release(G.st,c);p.pkGo=null;return false;}
   const nx=Math.sin(c.a),ny=-Math.cos(c.a),door=[c.x+nx*(c.W/2+5),c.y+ny*(c.W/2+5)];
   if(walkTo(p,door[0],door[1],38,dt,2.5)){c.doorT=1.1;c.doorSide=1;p._pkIn=true;sfx('door',c.x,c.y);
     // in the car: back out into the aisle facing the exit side, drive out, join traffic on the near lane
@@ -88,10 +101,12 @@ function pk9PedGo(p,dt){const G=p.pkGo,c=G.c;G.t+=dt;
     let dir=s.s<0?3:1;if(!s.L.lanes[dir])dir=s.s<0?1:3;const lanes=s.L.lanes[dir]||[];const pos=(s.tx+.5)*T,oo=Math.floor(pos/T)-s.L.i*P;
     const lo=lanes.length?lanes.reduce((b,v)=>Math.abs(v-oo)<Math.abs(b-oo)?v:b,lanes[0]):oo,lx=lanes.length?laneXY(s.L,lo):pos;
     c.driver='ai';c.lotCar=false;c.ai={mode:'pk',dir,pk:{ph:nose?'go':'back',st:G.st,t:0,wait:0,wi:0,spd:0,dir,a0:c.a,ea:nose?c.a:ea,bx:c.x,by:lot.ay,bd:Math.max(1,Math.abs(lot.ay-c.y)),
-      wp:[[s.inX,lot.ay],[s.ex+s.s*T*.5,lot.ay],[lx,lot.ay+DY[dir]*30],[lx,lot.ay+DY[dir]*90]]}};G.st.pkRes=null;p.pkGo=null;p._rm=true;return true;}
+      wp:[[s.inX,lot.ay],[s.ex+s.s*T*.5,lot.ay],[lx,lot.ay+DY[dir]*30],[lx,lot.ay+DY[dir]*90]]}};pk9Release(G.st,c);p.pkGo=null;p._rm=true;return true;}
   return true;}
 updateCar=hookify('updateCar',updateCar);
-hookWrap('updateCar','v9pk.updateCar',(o=>function(c,dt){const ai=c.ai;if(ai&&ai.pk){
+hookWrap('updateCar','v9pk.updateCar',(o=>function(c,dt){const ai=c.ai;
+  if(c.pkStall&&(c.towed||c.wreck||c.fire>0||c.driver==='player'))pk9ReleaseActor(c);
+  if(ai&&ai.pk){
     if(c.driver!=='ai'||c.wreck||c.fire>0||c.hp<(ai.pk.hp0==null?(ai.pk.hp0=c.hp):ai.pk.hp0)-8||c.towed){pk9Abort(c,'hit');return o(c,dt);}
     pk9Drive(c,dt);if(c.ai&&c.ai.pk){c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.hb=false;}}
   return o(c,dt);}));

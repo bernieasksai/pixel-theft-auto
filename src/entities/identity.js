@@ -7,12 +7,18 @@
 //  old inView checks exactly.  Other players get a same-size virtual view
 //  centred on them.  HUD and the camera stay on localPlayer.
 // ======================================================================
-const EID={next:1,map:new Map(),stats:{alloc:0,stamp:0}};
-function eidAlloc(e){if(!e)return 0;if(e.eid){EID.map.set(e.eid,e);if(e.eid>=EID.next)EID.next=e.eid+1;return e.eid;}
+const EID={next:1,map:new Map(),remote:false,stats:{alloc:0,stamp:0}};
+// Guests receive the host ID at creation. Local scenery in a guest's interior
+// must never claim an ID the host could later use in an outdoor snapshot.
+function eidAlloc(e,hostId){
+  if(!e)return 0;
+  if(hostId&&hostId!==e.eid){eidDrop(e);e.eid=hostId;}
+  if(e.eid){EID.map.set(e.eid,e);if(e.eid>=EID.next)EID.next=e.eid+1;return e.eid;}
+  if(EID.remote)return 0;
   const id=EID.next++;e.eid=id;EID.map.set(id,e);EID.stats.alloc++;return id;}
 function eidGet(id){return id?EID.map.get(id)||null:null;}
-function eidDrop(e){if(e&&e.eid)EID.map.delete(e.eid);}
-function eidReset(){EID.next=1;EID.map.clear();}
+function eidDrop(e){if(e&&e.eid&&EID.map.get(e.eid)===e)EID.map.delete(e.eid);}
+function eidReset(remote=false){EID.next=1;EID.map.clear();EID.remote=remote;}
 function eidStampAll(){if(typeof player!=='undefined')eidAlloc(player);
   if(typeof players!=='undefined')for(const p of players)eidAlloc(p);
   for(const a of[typeof cars!=='undefined'?cars:null,typeof peds!=='undefined'?peds:null,typeof pickups!=='undefined'?pickups:null,typeof bullets!=='undefined'?bullets:null,typeof explosions!=='undefined'?explosions:null])
@@ -49,9 +55,9 @@ function plInit(fresh){if(fresh||!players.length){players.length=0;players.push(
   eidAlloc(player);eidStampAll();}
 
 makeCar=hookify('makeCar',makeCar);
-hookWrap('makeCar','v9id.makeCar',(o=>function(){const c=o.apply(this,arguments);eidAlloc(c);return c;}));
+hookWrap('makeCar','v9id.makeCar',(o=>function(type,x,y,a,hostId){const c=o(type,x,y,a);eidAlloc(c,hostId);return c;}));
 makePed=hookify('makePed',makePed);
-hookWrap('makePed','v9id.makePed',(o=>function(){const p=o.apply(this,arguments);eidAlloc(p);return p;}));
+hookWrap('makePed','v9id.makePed',(o=>function(x,y,cop,hostId){const p=o(x,y,cop);eidAlloc(p,hostId);return p;}));
 if(typeof makeBoat==='function')makeBoat=hookify('makeBoat',makeBoat);
 if(typeof makeBoat==='function')hookWrap('makeBoat','v9id.makeBoat',(o=>function(){const c=o.apply(this,arguments);eidAlloc(c);return c;}));
 if(typeof fire==='function')hookWrap('fire','v9id.fire',(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)eidAlloc(bullets[i]);return r;}));

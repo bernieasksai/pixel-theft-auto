@@ -35,19 +35,29 @@ function netTouchDir(k){if(typeof TOUCHUI==='undefined'||!TOUCHUI||typeof TS==='
   const a=Math.atan2(j.vy,j.vx),s8=Math.round(a/(Math.PI/4));const dx=Math.round(Math.cos(s8*Math.PI/4)),dy=Math.round(Math.sin(s8*Math.PI/4));if(dx>0)k.rt=true;if(dx<0)k.lf=true;if(dy>0)k.dn=true;if(dy<0)k.up=true;}
 function netSmooth(o,x,y,dt){const d=Math.hypot(x-o.x,y-o.y);if(d>80||o._new){o.x=x;o.y=y;o._new=false;return;}const k=Math.min(1,dt*18);o.x+=(x-o.x)*k;o.y+=(y-o.y)*k;}
 function netAngle(o,a,dt){const d=Math.atan2(Math.sin(a-o.a),Math.cos(a-o.a));o.a+=Math.abs(d)>1.5?d:d*Math.min(1,dt*18);}
+function netClientRemove(o){
+  const list=o._k===1?cars:o._k===2?peds:o._k===3?bullets:pickups;
+  const i=list.indexOf(o);
+  if(i>=0)list.splice(i,1);
+  NETC.by.delete(o.eid);
+  eidDrop(o);
+}
 function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;const fresh=S.tick!==NETC.applied;NETC.applied=S.tick;
   if(typeof DN!=='undefined'&&Math.abs(DN.min-S.dn)>1){DN.min=S.dn;try{dnRefresh();}catch(e){}}
-  const by=NETC.by,keep=new Set();
-  for(const [id,e] of S.ents){keep.add(id);let o=by.get(id);
-    if(!o||o._k!==e.k){if(e.k===1){o=makeCar(e.type||'sedan',e.x,e.y,e.a);o.color=e.color;o.roof=shade(e.color,1.15);o.dark=shade(e.color,.7);cars.push(o);}
-      else if(e.k===2){o=makePed(e.x,e.y,e.cop);Object.assign(o,{kind:e.kindS==='player'?'ped':e.kindS,skin:e.skin,shirt:e.shirt,pants:e.pants,hair:e.hair,state:'wander'});peds.push(o);}
-      else if(e.k===3){o={x:e.x,y:e.y,vx:e.vx,vy:e.vy,life:.7,dmg:0,owner:'net'};bullets.push(o);}
-      else{o={x:e.x,y:e.y,type:e.type,t:0,val:0};pickups.push(o);}o._k=e.k;o.eid=id;o._new=true;by.set(id,o);}
+  const by=NETC.by;
+  if(player.eid!==NETC.eid)eidAlloc(player,NETC.eid);
+  for(const [id,e] of S.ents){let o=by.get(id);
+    if(!o||o._k!==e.k){
+      if(o)netClientRemove(o);
+      if(e.k===1){o=makeCar(e.type||'sedan',e.x,e.y,e.a,id);o.color=e.color;o.roof=shade(e.color,1.15);o.dark=shade(e.color,.7);cars.push(o);}
+      else if(e.k===2){o=makePed(e.x,e.y,e.cop,id);Object.assign(o,{kind:e.kindS==='player'?'ped':e.kindS,skin:e.skin,shirt:e.shirt,pants:e.pants,hair:e.hair,state:'wander'});peds.push(o);}
+      else if(e.k===3){o={x:e.x,y:e.y,vx:e.vx,vy:e.vy,life:.7,dmg:0,owner:'net'};eidAlloc(o,id);bullets.push(o);}
+      else{o={x:e.x,y:e.y,type:e.type,t:0,val:0};eidAlloc(o,id);pickups.push(o);}o._k=e.k;o._new=true;by.set(id,o);}
     if(e.k===1){netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.hp=e.hp*o.maxHp;o.wreck=e.wreck;o.siren=e.siren;o.driver=[null,'ai','cop','player'][e.drv];o.braking=e.braking;o.fire=e.fire?1:0;o.lvl=e.lvl;if(!o.ai)o.ai={mode:'cruise',tgtEid:0};o.ai.mode=o.driver==='cop'&&o.siren?'chase':'cruise';}
     else if(e.k===2){const mv=Math.hypot(e.x-o.x,e.y-o.y)>.3;netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.dead=e.dead;o.cop=e.cop;o.hostile=e.hostile;o.down=e.down?1:0;o.swim=e.swim;o.gun=e.gun;o.lvl=e.lvl;o.state=e.dead?'dead':'wander';if(mv)o.walk=(o.walk||0)+dt*20;}
     else if(e.k===3){if(fresh){o.x=e.x;o.y=e.y;o.vx=e.vx;o.vy=e.vy;}else{o.x+=o.vx*dt;o.y+=o.vy*dt;}}
     else{o.x=e.x;o.y=e.y;o.t=(o.t||0)+dt;}}
-  for(const [id,o] of by)if(!keep.has(id)){by.delete(id);const L=o._k===1?cars:o._k===2?peds:o._k===3?bullets:pickups;const i=L.indexOf(o);if(i>=0)L.splice(i,1);}
+  for(const [id,o] of by)if(!S.ents.has(id))netClientRemove(o);
   // own player
   const s=S.self,p=player;if(s.inside&&s.poi!==65535){const o=pois[s.poi];if(o&&(!interior||interior.poi!==o)){try{interior=buildRoom(o);interior.ret={x:o.spot.x,y:o.spot.y};}catch(e){interior=null;}}}else if(interior)interior=null;
   const mine=s.car?by.get(s.car):null;if(p.inCar!==mine){if(p.inCar&&p.inCar.driver==='player')p.inCar.driver=null;p.inCar=mine||null;}
@@ -57,14 +67,17 @@ function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;cons
   Object.assign(p,{active:s.active||s.dead,hp:s.hp,armor:s.armor,money:s.money,wp:s.wp,stam:s.stam});p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;if(s.am){p.owned=p.owned||[];for(let i=1;i<s.am.length;i++){p.ammo[i]=s.am[i];p.owned[i]=s.own[i];}p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;}heat=s.heat;stars=s.stars;xp=s.xp;
   if(s.dead){if(state!=='dead'){state='dead';deadMsg=s.busted?'BUSTED':'WASTED';deadT=3.5;}}else if(state==='dead')state='play';
   // other players
-  const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);g._new=true;NETC.others.set(o.eid,g);}
+  const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);eidAlloc(g,o.eid);g._new=true;NETC.others.set(o.eid,g);}
     const car=o.car?by.get(o.car):null;g.inCar=car||null;netSmooth(g,o.x,o.y,dt);if(!car)netAngle(g,o.a,dt);if(Math.hypot(o.x-(g._lx||0),o.y-(g._ly||0))>.3)g.walk=(g.walk||0)+dt*20;g._lx=o.x;g._ly=o.y;
     g.swim=o.swim&&!o.inside&&!o.inCar;swimArt.track(g,dt);
     g.active=o.active&&!o.inside;g.mpDead=o.dead;g.mpStars=o.stars;g.mpInside=o.inside;}
-  for(const id of [...NETC.others.keys()])if(!seen.has(id))NETC.others.delete(id);}
+  for(const [id,g] of NETC.others)if(!seen.has(id)){eidDrop(g);NETC.others.delete(id);}}
 function netGhost(slot){const g={};for(const k of['skin','pants','hair','outfit','hat','lvl'])if(player[k]!==undefined)g[k]=player[k]&&typeof player[k]==='object'?JSON.parse(JSON.stringify(player[k])):player[k];
   return Object.assign(g,{x:0,y:0,a:0,walk:0,hp:100,active:true,dead:false,shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],kind:'ped'});}
 function netClientStart(ep){if(NETC.on)return;NETC.on=true;netClientSetEp(ep||NET.parentLink('c1'));
+  // Discard the locally seeded world before accepting the host's IDs. A
+  // reconnect only replaces the endpoint and keeps visible entities in place.
+  eidReset(true);EID_BUL.clear();player.eid=0;player.inCar=null;
   player.shirt=NET_SLOTCOL[1];player.mpName='P2';player.mpCol=NET_SLOTCOL[1];cars=[];peds=[];bullets=[];pickups=[];}
 // (re)attach the client to a transport endpoint: a fresh hello, full snapshot next
 function netClientSetEp(ep){NETC.ep=ep;NETC.welcomed=false;NETC.helloT=-99;NETC.states.clear();NETC.last=0;NETC.bad=0;NETC.reject=0;

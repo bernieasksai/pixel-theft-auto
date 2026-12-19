@@ -40,4 +40,4 @@ function tryEnter(){let best=null,bd=14;for(const c of cars){if(c.wreck)continue
   if(drv==='ai'||drv==='cop'){ejectDriver(c);addHeat(drv==='cop'?90:22);msg(drv==='cop'?'COP CAR JACKED!':'CAR JACKED!','#ff8');}
   else if(c.type==='police')addHeat(40);
   if(!c.everPlayer){c.everPlayer=true;c.stolen=true;career.cars++;gainXP(3);}
-  c.driver='player';c.ai=null;player.inCar=c;sfx('door');msg(CAR_TYPES[c.type].name,'#9cf',1.5);}
+  pk9ReleaseActor(c);c.driver='player';c.ai=null;player.inCar=c;sfx('door');msg(CAR_TYPES[c.type].name,'#9cf',1.5);}

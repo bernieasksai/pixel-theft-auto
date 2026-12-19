@@ -883,10 +883,10 @@ function spawnPickup(r0,r1){const s=ringTile(r0,r1,t=>t===SIDE||t===ALLEY);if(!s
 // ---------- combat ----------
 function damageCar(c,amt,byPlayer){if(c.wreck)return;c.hp-=amt;if(byPlayer)c.byPlayer=true;
   if(c.hp<=0&&c.fire<=0){c.hp=0;c.fire=2.8;if(c.driver==='ai'||c.driver==='cop')ejectDriver(c);if(c===player.inCar)msg('GET OUT!!','#ff4040',2.5);}}
-function ejectDriver(c){const f=Math.cos(c.a),s=Math.sin(c.a),cop=c.driver==='cop';let x=c.x+s*(c.W/2+7),y=c.y-f*(c.W/2+7);
+function ejectDriver(c){pk9ReleaseActor(c);const f=Math.cos(c.a),s=Math.sin(c.a),cop=c.driver==='cop';let x=c.x+s*(c.W/2+7),y=c.y-f*(c.W/2+7);
   if(solid(tileW(x,y))){x=c.x-s*(c.W/2+7);y=c.y+f*(c.W/2+7);}const p=makePed(x,y,cop);
   if(!cop){p.state='flee';p.fx=player.x;p.fy=player.y;p.t=rr(4,7);}peds.push(p);c.driver=null;if(c.ai)c.ai.mode='none';return p;}
-function explode(c){c.wreck=true;c.fire=0;c.hp=0;c.vx*=.3;c.vy*=.3;c.av+=rr(-4,4);
+function explode(c){pk9ReleaseActor(c);c.wreck=true;c.fire=0;c.hp=0;c.vx*=.3;c.vy*=.3;c.av+=rr(-4,4);
   sfx('boom',c.x,c.y);const dd=Math.hypot(c.x-focus.x,c.y-focus.y);shakeA=Math.max(shakeA,clamp(14-dd/40,0,14));if(dd<300)flashT=.15;
   explosions.push({x:c.x,y:c.y,t:0});scorches.push({x:c.x,y:c.y,r:rr(18,24)});if(scorches.length>25)scorches.shift();
   for(let i=0;i<30;i++){const a=R()*TAU,s=rr(20,160);addP(c.x,c.y,Math.cos(a)*s,Math.sin(a)*s,rr(.4,1),rr(4,9),pick(['#ffd040','#ff8020','#ff4010','#fff0a0']),true,10);}
@@ -956,7 +956,7 @@ function exitCar(){const c=player.inCar,f=Math.cos(c.a),s=Math.sin(c.a);
 
 // ---------- world update ----------
 function manage(){manageExtras();const vr=Math.hypot(LW,LH)/2/S,r0=vr+30,r1=r0+300,dr=r1+260;
-  cars=cars.filter(c=>{if(c===player.inCar||(c.keep&&!c.wreck))return true;const d=Math.hypot(c.x-focus.x,c.y-focus.y);if(d>dr+200)return false;
+  cars=cars.filter(c=>{if(c===player.inCar||((c.keep||c.missionCar||c.r7keep)&&!c.wreck))return true;const d=Math.hypot(c.x-focus.x,c.y-focus.y);if(d>dr+200)return false;
     if(c.ai&&c.ai.mode==='idle'&&d>vr+60)return false;return true;});
   peds=peds.filter(p=>{if(p.keep&&!p.dead)return true;const d=Math.hypot(p.x-focus.x,p.y-focus.y);if(d>dr)return false;if(p.dead&&p.deadT>30&&d>vr)return false;if(p.cop&&stars===0&&d>vr+60)return false;return true;});
   pickups=pickups.filter(k=>Math.hypot(k.x-focus.x,k.y-focus.y)<dr+500&&k.t<k.life);
@@ -1827,7 +1827,7 @@ function tryEnter(){let best=null,bd=14;for(const c of cars){if(c.wreck)continue
   if(drv==='ai'||drv==='cop'){ejectDriver(c);addHeat(drv==='cop'?90:22);msg(drv==='cop'?'COP CAR JACKED!':'CAR JACKED!','#ff8');}
   else if(c.type==='police')addHeat(40);
   if(!c.everPlayer){c.everPlayer=true;c.stolen=true;career.cars++;gainXP(3);}
-  c.driver='player';c.ai=null;player.inCar=c;sfx('door');msg(CAR_TYPES[c.type].name,'#9cf',1.5);}
+  pk9ReleaseActor(c);c.driver='player';c.ai=null;player.inCar=c;sfx('door');msg(CAR_TYPES[c.type].name,'#9cf',1.5);}
 
 // ---------- fade / menus ----------
 function startFade(text,mid,hold){fade={t:0,hold:hold===undefined?1:hold,text:text||'',mid,done:false};}
@@ -2800,7 +2800,7 @@ function startMission(o){if(mission){msg('FINISH YOUR CURRENT JOB FIRST','#f88')
   else if(o.type==='steal'){let slot=null;const sl=lotSlots.filter(s=>{const d=Math.hypot(s.x-player.x,s.y-player.y);return d>500&&d<1500;});
     slot=sl.length?pick(sl):(()=>{const q=randSidewalk(player.x,player.y,600,1200);return{x:q.x,y:q.y,a:0};})();
     cars=cars.filter(c=>c===player.inCar||Math.hypot(c.x-slot.x,c.y-slot.y)>30);
-    const c=makeCar(o.car,slot.x,slot.y,slot.a);c.color=o.col;c.roof=shade(o.col,1.15);c.dark=shade(o.col,.7);c.keep=true;c.missionCar=true;cars.push(c);m.car=c;m.obj='Steal the marked car';m.target=c;}
+    const c=makeCar(o.car,slot.x,slot.y,slot.a);c.color=o.col;c.roof=shade(o.col,1.15);c.dark=shade(o.col,.7);c.missionCar=true;cars.push(c);m.car=c;m.obj='Steal the marked car';m.target=c;}
   else if(o.type==='hit'){const q=randSidewalk(player.x,player.y,700,1300);const t=makePed(q.x,q.y,false);Object.assign(t,{kind:'target',shirt:'#f0f0f0',pants:'#e0e0e0',hair:'#222',gun:true,hp:90,keep:true,cash:400,brave:true});
     peds.push(t);m.ped=t;m.thugs=[];for(let i=0;i<2;i++){const th=makePed(q.x+rr(-18,18),q.y+rr(-18,18),false);Object.assign(th,{kind:'thug',shirt:'#1a1a1a',pants:'#101010',hair:'#000',gun:true,hp:60,keep:true,cash:ri(30,80)});peds.push(th);m.thugs.push(th);}
     m.target=t;m.obj='Kill '+o.name;}
@@ -9004,8 +9004,13 @@ function r7TaskCar(x,y,r0,r1){let c=r7Parked(x,y,r0,r1);
   if(!c&&typeof W4!=='undefined'){const L=W4.stalls.filter(st=>st.kind==='curb'&&!st.car&&!st.res&&(d=>d>r0&&d<r1)(Math.hypot(st.x-x,st.y-y))&&!carNear(st.x,st.y,22));
     if(L.length){const st=L[Math.floor(r7()*L.length)];c=makeCar(r7p(['sedan','sedan','sport','van','taxi']),st.x,st.y,st.a);cars.push(c);}}
   if(!c&&lotSlots.length){const L=lotSlots.filter(sl=>(d=>d>r0&&d<r1)(Math.hypot(sl.x-x,sl.y-y))&&!carNear(sl.x,sl.y,22));if(L.length){const sl=L[Math.floor(r7()*L.length)];c=makeCar(r7p(['sedan','sport','van']),sl.x,sl.y,sl.a);cars.push(c);}}
-  if(!c)return null;if(c.curb&&typeof w4Detach==='function')w4Detach(c);c.r7keep=!c.keep;c.keep=true;c.vx=c.vy=0;return c;}
-function r7Release(c){if(c&&c.r7keep){c.keep=false;c.r7keep=false;}}
+  if(!c)return null;if(c.curb&&typeof w4Detach==='function')w4Detach(c);c.r7keep=true;c.vx=c.vy=0;return c;}
+// Task cars can also be upgraded or owned. Only release the task's hold.
+// Lieutenants are created specifically for this task and have no other hold.
+function r7Release(task){
+  if(task.car){task.car.r7hot=false;task.car.r7keep=false;}
+  if(task.ped){task.ped.r7target=false;task.ped.keep=false;}
+}
 function r7MakeOffers(){const ck=r7p(['ticket','stolen','snitch']),sg=r7p(GANGS7);const cop={kind:ck,gang:ck==='snitch'?sg.id:null};
   cop.title=ck==='ticket'?'COP FAVOR: Ticket a parked car':ck==='stolen'?'COP FAVOR: Return a stolen car':'COP FAVOR: Tip off a gang stash';
   const gangs={};for(const g of GANGS7)gangs[g.id]={kind:r7p(['deliver','hit']),gang:g.id};V7.offers={cop,gangs};}
@@ -9021,8 +9026,8 @@ function r7Accept(o){if(V7.task){msg('FINISH OR CANCEL YOUR CURRENT TASK FIRST',
   else if(o.kind==='hit'){const g=GANG7_BY[o.gang],rv=GANG7_BY[g.rival];if(R.g[g.id]<=-40){msg(g.name.toUpperCase()+' WON\'T WORK WITH YOU','#f88',2);return;}
     const s=r7Spot((x,y)=>{const f=turf7(x,y);return f&&f.id===rv.id;},tg.x,tg.y,300,2600);if(!s){msg('NO TARGET FOUND','#fc8',2);return;}T7={kind:'hit',giver:g.id,gang:g.id,rival:rv.id,obj:'Take down the '+rv.short+' lieutenant',x:s.x,y:s.y,ped:null};}
   if(!T7)return;T7.t=0;V7.task=T7;phone.open=false;msg(T7.obj.toUpperCase(),'#ffd23a',2.6);sfx('phone');}
-function r7Cancel(why){if(!V7.task)return;const T7=V7.task;if(T7.car){T7.car.r7hot=false;r7Release(T7.car);}if(T7.ped&&!T7.ped.dead){T7.ped.r7target=false;}V7.task=null;if(why)msg(why,'#fc8',2);}
-function r7Done(){const T7=V7.task,R=RP();V7.task=null;if(T7&&T7.car){T7.car.r7hot=false;r7Release(T7.car);}r7MakeOffers();V7.offerT=150;
+function r7Cancel(why){if(!V7.task)return;r7Release(V7.task);V7.task=null;if(why)msg(why,'#fc8',2);}
+function r7Done(){const T7=V7.task,R=RP();r7Release(T7);V7.task=null;r7MakeOffers();V7.offerT=150;
   if(T7.giver==='cops'){V7.stats.favors++;const g=GW7.gain[T7.kind]||6,cash={ticket:60,stolen:200,snitch:150}[T7.kind]||50;addMoney(cash);gainXP(8);
     gwAdd(g,T7.kind==='ticket'?'TICKET WRITTEN':T7.kind==='stolen'?'STOLEN CAR RETURNED':'GANG TIP-OFF');
     if(T7.kind==='snitch'){const gg=GANG7_BY[T7.gang];gAdd(T7.gang,-15,'THEY HEARD WHO TALKED');msg('THE '+gg.name.toUpperCase()+' WILL HEAR WHO TALKED...','#f98',2.6);}
@@ -11640,12 +11645,18 @@ window.PTA=window.PTA||{};PTA.save={v:SV.v,pack:svPack,migrate:svToFlat};
 //  old inView checks exactly.  Other players get a same-size virtual view
 //  centred on them.  HUD and the camera stay on localPlayer.
 // ======================================================================
-const EID={next:1,map:new Map(),stats:{alloc:0,stamp:0}};
-function eidAlloc(e){if(!e)return 0;if(e.eid){EID.map.set(e.eid,e);if(e.eid>=EID.next)EID.next=e.eid+1;return e.eid;}
+const EID={next:1,map:new Map(),remote:false,stats:{alloc:0,stamp:0}};
+// Guests receive the host ID at creation. Local scenery in a guest's interior
+// must never claim an ID the host could later use in an outdoor snapshot.
+function eidAlloc(e,hostId){
+  if(!e)return 0;
+  if(hostId&&hostId!==e.eid){eidDrop(e);e.eid=hostId;}
+  if(e.eid){EID.map.set(e.eid,e);if(e.eid>=EID.next)EID.next=e.eid+1;return e.eid;}
+  if(EID.remote)return 0;
   const id=EID.next++;e.eid=id;EID.map.set(id,e);EID.stats.alloc++;return id;}
 function eidGet(id){return id?EID.map.get(id)||null:null;}
-function eidDrop(e){if(e&&e.eid)EID.map.delete(e.eid);}
-function eidReset(){EID.next=1;EID.map.clear();}
+function eidDrop(e){if(e&&e.eid&&EID.map.get(e.eid)===e)EID.map.delete(e.eid);}
+function eidReset(remote=false){EID.next=1;EID.map.clear();EID.remote=remote;}
 function eidStampAll(){if(typeof player!=='undefined')eidAlloc(player);
   if(typeof players!=='undefined')for(const p of players)eidAlloc(p);
   for(const a of[typeof cars!=='undefined'?cars:null,typeof peds!=='undefined'?peds:null,typeof pickups!=='undefined'?pickups:null,typeof bullets!=='undefined'?bullets:null,typeof explosions!=='undefined'?explosions:null])
@@ -11682,9 +11693,9 @@ function plInit(fresh){if(fresh||!players.length){players.length=0;players.push(
   eidAlloc(player);eidStampAll();}
 
 makeCar=hookify('makeCar',makeCar);
-hookWrap('makeCar','v9id.makeCar',(o=>function(){const c=o.apply(this,arguments);eidAlloc(c);return c;}));
+hookWrap('makeCar','v9id.makeCar',(o=>function(type,x,y,a,hostId){const c=o(type,x,y,a);eidAlloc(c,hostId);return c;}));
 makePed=hookify('makePed',makePed);
-hookWrap('makePed','v9id.makePed',(o=>function(){const p=o.apply(this,arguments);eidAlloc(p);return p;}));
+hookWrap('makePed','v9id.makePed',(o=>function(x,y,cop,hostId){const p=o(x,y,cop);eidAlloc(p,hostId);return p;}));
 if(typeof makeBoat==='function')makeBoat=hookify('makeBoat',makeBoat);
 if(typeof makeBoat==='function')hookWrap('makeBoat','v9id.makeBoat',(o=>function(){const c=o.apply(this,arguments);eidAlloc(c);return c;}));
 if(typeof fire==='function')hookWrap('fire','v9id.fire',(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)eidAlloc(bullets[i]);return r;}));
@@ -11763,11 +11774,43 @@ window.PTA=window.PTA||{};PTA.players={list:()=>players,local:()=>localPlayer,ne
 const EID_BUL=new Set();
 if(typeof fire==='function')hookWrap('fire','v9id.fireReg',(o=>function(){const n=bullets.length;const r=o.apply(this,arguments);for(let i=n;i<bullets.length;i++)if(bullets[i]&&bullets[i].eid)EID_BUL.add(bullets[i]);return r;}));
 function eidIsBullet(e){return !!e&&typeof e==='object'&&e.vx!==undefined&&e.dmg!==undefined&&e.life!==undefined&&e.owner!==undefined&&e.hp===undefined;}
-// every registered projectile that is no longer in bullets[] (player AND cop/thug rounds, incl. ones stamped by snapshots) is freed; swept every 6 ticks
+// Streaming, garage levels and actor windows temporarily replace the world
+// arrays. Sweep after they have merged, at the existing six-tick interval.
+// The lookup table never owns an entity's lifetime.
 let EID_BT=0;
-function eidPruneBullets(){EID_BT=(EID_BT+1)%6;if(EID_BT&&!EID_BUL.size)return;if(EID_BT)return pruneKnown();const live=new Set(bullets);let n=0;for(const [id,e] of EID.map)if(eidIsBullet(e)&&!live.has(e)){EID.map.delete(id);EID_BUL.delete(e);n++;}if(n)EID.stats.bulFreed=(EID.stats.bulFreed|0)+n;}
+function eidRetainPlayer(live,p){
+  if(p.inCar)live.add(p.inCar);
+  const room=plInsideOf(p);
+  if(room&&room.npcs)for(const npc of room.npcs)live.add(npc);
+}
+function eidPruneWorld(){
+  EID_BT=(EID_BT+1)%6;
+  if(EID_BT)return pruneKnown();
+  const live=new Set(players);
+  for(const p of players)if(p)eidRetainPlayer(live,p);
+  if(NETH.left.size){
+    netLeftPrune();
+    for(const entry of NETH.left.values())eidRetainPlayer(live,entry.q);
+  }
+  for(const c of cars){
+    live.add(c);
+    // A suspect can leave the cruiser and rejoin the pedestrian list.
+    if(c.perp)live.add(c.perp.ped);
+  }
+  for(const group of [peds,pickups,bullets,explosions])for(const e of group)live.add(e);
+  for(const [id,e] of EID.map){
+    if(e.eid===id&&live.has(e))continue;
+    EID.map.delete(id);
+    if(e.eid!==id)continue;
+    if(eidIsBullet(e)){
+      EID_BUL.delete(e);
+      EID.stats.bulFreed=(EID.stats.bulFreed|0)+1;
+    }
+    pk9ReleaseActor(e);
+  }
+}
 function pruneKnown(){if(!EID_BUL.size)return;const live=new Set(bullets);for(const b of EID_BUL)if(!live.has(b)){if(EID.map.get(b.eid)===b)EID.map.delete(b.eid);EID_BUL.delete(b);EID.stats.bulFreed=(EID.stats.bulFreed|0)+1;}}
-hookWrap('update','v9id.bulPrune',(o=>function(){const r=o.apply(this,arguments);eidPruneBullets();return r;}));
+hookWrap('update','v9id.bulPrune',(o=>function(){const r=o.apply(this,arguments);eidPruneWorld();return r;}));
 hookWrap('startGame','v9id.bulReset',(o=>function(){EID_BUL.clear();return o.apply(this,arguments);}));
 
 // v9ps: single-player pause gate + SFX bus mute.
@@ -12086,6 +12129,18 @@ function pk9Build(){const L=[];if(typeof lotSlots==='undefined'||!lotSlots.lengt
     if(!sides.length)continue;L.push({ox,oy,ay,cx:(ox+4)*T,cy:(oy+4)*T,sides,slots:sl.map(s=>({s,row:Math.floor(s.y/T)-oy}))});}
   PK9.stats.lots=L.length;return L;}
 function pk9Lots(){if(!PK9.lots||PK9._n!==lotSlots.length){PK9.lots=pk9Build();PK9._n=lotSlots.length;}return PK9.lots;}
+// Both legs of a parking maneuver can be interrupted. Keep the reservation
+// on the vehicle too, so dropping its AI on takeover cannot orphan the stall.
+function pk9Reserve(st,c){st.pkRes=c;c.pkStall=st;}
+function pk9Release(st,c){
+  if(st&&st.pkRes===c)st.pkRes=null;
+  if(c.pkStall===st)c.pkStall=null;
+}
+function pk9ReleaseActor(e){
+  if(e.pkGo)pk9Release(e.pkGo.st,e.pkGo.c);
+  const stall=e.pkStall||(e.ai&&e.ai.pk&&e.ai.pk.st);
+  if(stall)pk9Release(stall,e);
+}
 const pk9Free=sl=>!carNear(sl.x,sl.y,22)&&!sl.pkRes;
 function pk9Active(){let n=0;for(const c of cars)if(c.ai&&c.ai.pk)n++;for(const p of peds)if(p.pkGo)n++;return n;}
 function pk9Spawn(sl,type){const c=makeCar(type||pick(['sedan','sedan','sport','van','taxi','sedan']),sl.x,sl.y,sl.a);c.driver=null;c.lotCar=true;try{alRoll(c);}catch(e){}cars.push(c);PK9.stats.seeded++;return c;}
@@ -12100,13 +12155,14 @@ function pk9Blocked(c,back){const f=back?-1:1,ax=c.x+Math.cos(c.a)*f*(c.L/2+10),
   for(const p of peds){if(p.dead||p.pkGo)continue;if(Math.abs(p.x-ax)<12&&Math.abs(p.y-ay)<12)return true;}
   for(const pl of players)if(plAlive(pl)&&!pl.inCar&&Math.abs(pl.x-ax)<12&&Math.abs(pl.y-ay)<12)return true;return false;}
 function pk9ToTraffic(c,dir){c.ai={mode:'traffic',dir:dir!=null?dir:0,cruise:rr(95,140),blockT:0,panic:0,stuck:0,rev:0,navT:0,nav:null};if(dir!=null)c.a=dir*PI/2;trafficInit(c);}
-function pk9Abort(c,why){const P=c.ai.pk;if(P&&P.st)P.st.pkRes=null;PK9.stats.abort++;(PK9.log=PK9.log||[]).push([why,P&&P.ph,P&&P.wi,Math.round(gtime)]);if(PK9.log.length>20)PK9.log.shift();
+function pk9Abort(c,why){const P=c.ai.pk;const reserved=P&&P.st&&P.st.pkRes===c;pk9ReleaseActor(c);PK9.stats.abort++;(PK9.log=PK9.log||[]).push([why,P&&P.ph,P&&P.wi,Math.round(gtime)]);if(PK9.log.length>20)PK9.log.shift();
   if(c.driver==='ai'&&outOfSightAll(c.x,c.y,60)){const i=cars.indexOf(c);if(i>=0)cars.splice(i,1);return;}
-  if(c.driver==='ai'){if(P&&P.ph==='in'&&P.wi>=3){pk9Done(c);return;}pk9ToTraffic(c,P&&P.dir);}else c.ai=null;}
-function pk9Done(c){const P=c.ai.pk,st=P.st;c.x=st.x;c.y=st.y;c.a=P.fa;c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.driver=null;c.ai=null;c.lotCar=true;st.pkRes=null;st.a=P.fa;
+  if(c.driver==='ai'){if(reserved&&P.ph==='in'&&P.wi>=3){pk9Done(c);return;}pk9ToTraffic(c,P&&P.dir);}else c.ai=null;}
+function pk9Done(c){const P=c.ai.pk,st=P.st;c.x=st.x;c.y=st.y;c.a=P.fa;c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.driver=null;c.ai=null;c.lotCar=true;pk9Release(st,c);st.a=P.fa;
   const sd=R()<.5?1:-1,nx=Math.sin(c.a)*sd,ny=-Math.cos(c.a)*sd,p=makePed(c.x+nx*(c.W/2+6),c.y+ny*(c.W/2+6),false);p.exitT=.75;p.a=Math.atan2(ny,nx);peds.push(p);
   c.doorT=1.1;c.doorSide=sd;PK9.stats.parkDone++;sfx('door',c.x,c.y);}
 function pk9Drive(c,dt){const P=c.ai.pk;P.t+=dt;
+  if(P.ph==='in'&&P.st.pkRes!==c)return pk9Abort(c,'stall');
   if(P.ph==='back'){const tx=P.bx,ty=P.by,d=Math.hypot(tx-c.x,ty-c.y);if(pk9Blocked(c,true)){P.wait+=dt;if(P.wait>PK9.waitMax)return pk9Abort(c,'wait');return;}P.wait=0;
     const m=Math.min(d,PK9.spdBack*dt);if(d>.5){c.x+=(tx-c.x)/d*m;c.y+=(ty-c.y)/d*m;}const u=1-clamp(d/P.bd,0,1);c.a=P.a0+angDiff(P.ea,P.a0)*u;
     if(d<1){P.ph='go';P.wi=0;}return;}
@@ -12126,7 +12182,7 @@ function pk9TryIn(){if(pk9Active()>=PK9.maxActive||R()>PK9.inP)return false;
         const al=(lot.ay-c.y)*Math.sin(c.a);if(al<45||al>320||Math.hypot(c.vx,c.vy)>170)continue;cand.push({c,lot,sd});}}}
   if(!cand.length)return false;const k=cand[Math.floor(R()*cand.length)],{c,lot,sd}=k;
   const free=lot.slots.filter(o=>pk9Free(o.s));if(!free.length)return false;const o=free[Math.floor(R()*free.length)],st=o.s;
-  const fa=o.row<4?-PI/2:PI/2;st.pkRes=c;const old=c.ai;
+  const fa=o.row<4?-PI/2:PI/2;pk9Reserve(st,c);const old=c.ai;
   c.ai={mode:'pk',dir:old.dir,L:old.L,cruise:old.cruise,pk:{ph:'in',st,fa,t:0,wait:0,wi:0,spd:Math.min(Math.hypot(c.vx,c.vy),PK9.spdIn+20),dir:old.dir,
     wp:[[c.x,lot.ay],[sd.inX,lot.ay],[st.x,lot.ay],[st.x,st.y]]}};c.vx=c.vy=c.vf=0;PK9.stats.parkIn++;return true;}
 // ---- a ped walks to a parked lot car and drives it away
@@ -12137,9 +12193,9 @@ function pk9TryOut(){if(pk9Active()>=PK9.maxActive||R()>PK9.outP)return false;co
   if(!cand.length)return false;const {c,lot,o}=cand[Math.floor(R()*cand.length)],sd=lot.sides[Math.floor(R()*lot.sides.length)];
   let p=null,bd=260;for(const q of peds){if(q.dead||q.cop||q.kind&&q.kind!=='ped'||q.gang||q.hostile||q.state!=='wander'||q.mugV||q.pkGo||q.down>0||q.off||q.medic)continue;const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;p=q;}}
   if(!p){const sx=sd.inX,sy=lot.ay+(R()<.5?-1:1)*T*.5;if(!outOfSightAll(sx,sy,30))return false;p=makePed(sx,sy,false);peds.push(p);}
-  o.s.pkRes=c;p.pkGo={c,st:o.s,lot,sd,row:o.row,t:0};PK9.stats.leave++;return true;}
+  pk9Reserve(o.s,c);p.pkGo={c,st:o.s,lot,sd,row:o.row,t:0};PK9.stats.leave++;return true;}
 function pk9PedGo(p,dt){const G=p.pkGo,c=G.c;G.t+=dt;
-  if(p.dead||p.down>0||p.state==='flee'||p.hostile||G.t>30||!cars.includes(c)||c.driver||c.wreck||Math.abs(c.x-G.st.x)>6||Math.abs(c.y-G.st.y)>6){G.st.pkRes=null;p.pkGo=null;return false;}
+  if(G.st.pkRes!==c||p.dead||p.down>0||p.state==='flee'||p.hostile||G.t>30||!cars.includes(c)||c.driver||c.wreck||Math.abs(c.x-G.st.x)>6||Math.abs(c.y-G.st.y)>6){pk9Release(G.st,c);p.pkGo=null;return false;}
   const nx=Math.sin(c.a),ny=-Math.cos(c.a),door=[c.x+nx*(c.W/2+5),c.y+ny*(c.W/2+5)];
   if(walkTo(p,door[0],door[1],38,dt,2.5)){c.doorT=1.1;c.doorSide=1;p._pkIn=true;sfx('door',c.x,c.y);
     // in the car: back out into the aisle facing the exit side, drive out, join traffic on the near lane
@@ -12147,10 +12203,12 @@ function pk9PedGo(p,dt){const G=p.pkGo,c=G.c;G.t+=dt;
     let dir=s.s<0?3:1;if(!s.L.lanes[dir])dir=s.s<0?1:3;const lanes=s.L.lanes[dir]||[];const pos=(s.tx+.5)*T,oo=Math.floor(pos/T)-s.L.i*P;
     const lo=lanes.length?lanes.reduce((b,v)=>Math.abs(v-oo)<Math.abs(b-oo)?v:b,lanes[0]):oo,lx=lanes.length?laneXY(s.L,lo):pos;
     c.driver='ai';c.lotCar=false;c.ai={mode:'pk',dir,pk:{ph:nose?'go':'back',st:G.st,t:0,wait:0,wi:0,spd:0,dir,a0:c.a,ea:nose?c.a:ea,bx:c.x,by:lot.ay,bd:Math.max(1,Math.abs(lot.ay-c.y)),
-      wp:[[s.inX,lot.ay],[s.ex+s.s*T*.5,lot.ay],[lx,lot.ay+DY[dir]*30],[lx,lot.ay+DY[dir]*90]]}};G.st.pkRes=null;p.pkGo=null;p._rm=true;return true;}
+      wp:[[s.inX,lot.ay],[s.ex+s.s*T*.5,lot.ay],[lx,lot.ay+DY[dir]*30],[lx,lot.ay+DY[dir]*90]]}};pk9Release(G.st,c);p.pkGo=null;p._rm=true;return true;}
   return true;}
 updateCar=hookify('updateCar',updateCar);
-hookWrap('updateCar','v9pk.updateCar',(o=>function(c,dt){const ai=c.ai;if(ai&&ai.pk){
+hookWrap('updateCar','v9pk.updateCar',(o=>function(c,dt){const ai=c.ai;
+  if(c.pkStall&&(c.towed||c.wreck||c.fire>0||c.driver==='player'))pk9ReleaseActor(c);
+  if(ai&&ai.pk){
     if(c.driver!=='ai'||c.wreck||c.fire>0||c.hp<(ai.pk.hp0==null?(ai.pk.hp0=c.hp):ai.pk.hp0)-8||c.towed){pk9Abort(c,'hit');return o(c,dt);}
     pk9Drive(c,dt);if(c.ai&&c.ai.pk){c.vx=c.vy=c.vf=c.av=0;c.th=c.st=0;c.hb=false;}}
   return o(c,dt);}));
@@ -12395,7 +12453,7 @@ hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players
   return r;};
   return function(dt){const r=mpUp.apply(this,arguments);try{mpFlushFx();}catch(e){MP.err=String(e&&e.stack||e).slice(0,300);}return r;};}));   // queued explosion effects land in the right actor's window
 // entities that belong to (or are chasing) another player run in that player's window
-function mpOwnerOfCar(c){for(const q of mpOthers())if(q.inCar===c)return q;
+function mpOwnerOfCar(c){for(const q of players)if(q&&q!==player&&q.inCar===c)return q;
   if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
 hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   const q=mpOwnerOfCar(c);if(!q)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a),q.inCar===c);}));
@@ -12416,9 +12474,20 @@ hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||!mpBase()|
     if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
     const dmg=bl.dmg;bullets.splice(i,1);if(hw){(MP.headHits||(MP.headHits=[])).push([q.eid,dmg]);return;}mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
   const a=arguments;if(own&&own!==player){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
-// car-vs-car crashes involving another player's car run in that player's window (damage/heat credit)
-hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
-  let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
+// Reject impossible pairs before copying a driver's state. Read current positions on
+// every pair because an earlier impact can push a car into the next one.
+hookWrap('carCar','v9mp.carCar',(o=>function(a,c){
+  const dx=c.x-a.x,dy=c.y-a.y,limit=(a.L+c.L)/2;
+  if(dx*dx+dy*dy>limit*limit||(a.lvl|0)!==(c.lvl|0)||a._fly||c._fly)return;
+  if(!!a.boat!==!!c.boat||a.sink>2||c.sink>2||a.rest&&c.rest||a.tow===c||c.tow===a)return;
+  if(MP.on&&players.length>1&&mpBase()){
+    // Keep the original driver priority. The towing test inside the chain needs
+    // player.inCar from this window, so it must run after choosing the driver.
+    for(const q of players)if(q&&q!==player&&(q.inCar===a||q.inCar===c))
+      return mpRun(q,()=>o(a,c));
+  }
+  return o(a,c);
+}));
 // explosions: whoever last damaged the car (c.byEid) gets the kills, money and heat
 // a stable player id: eids are re-issued when a guest closes and rejoins (same actor object, new eid), so a stored shooter is kept by uid
 function mpUidOf(q){if(q&&!q.mpUid)q.mpUid=MP.uidN=(MP.uidN|0)+1;return q?q.mpUid:0;}
@@ -12688,19 +12757,29 @@ function netTouchDir(k){if(typeof TOUCHUI==='undefined'||!TOUCHUI||typeof TS==='
   const a=Math.atan2(j.vy,j.vx),s8=Math.round(a/(Math.PI/4));const dx=Math.round(Math.cos(s8*Math.PI/4)),dy=Math.round(Math.sin(s8*Math.PI/4));if(dx>0)k.rt=true;if(dx<0)k.lf=true;if(dy>0)k.dn=true;if(dy<0)k.up=true;}
 function netSmooth(o,x,y,dt){const d=Math.hypot(x-o.x,y-o.y);if(d>80||o._new){o.x=x;o.y=y;o._new=false;return;}const k=Math.min(1,dt*18);o.x+=(x-o.x)*k;o.y+=(y-o.y)*k;}
 function netAngle(o,a,dt){const d=Math.atan2(Math.sin(a-o.a),Math.cos(a-o.a));o.a+=Math.abs(d)>1.5?d:d*Math.min(1,dt*18);}
+function netClientRemove(o){
+  const list=o._k===1?cars:o._k===2?peds:o._k===3?bullets:pickups;
+  const i=list.indexOf(o);
+  if(i>=0)list.splice(i,1);
+  NETC.by.delete(o.eid);
+  eidDrop(o);
+}
 function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;const fresh=S.tick!==NETC.applied;NETC.applied=S.tick;
   if(typeof DN!=='undefined'&&Math.abs(DN.min-S.dn)>1){DN.min=S.dn;try{dnRefresh();}catch(e){}}
-  const by=NETC.by,keep=new Set();
-  for(const [id,e] of S.ents){keep.add(id);let o=by.get(id);
-    if(!o||o._k!==e.k){if(e.k===1){o=makeCar(e.type||'sedan',e.x,e.y,e.a);o.color=e.color;o.roof=shade(e.color,1.15);o.dark=shade(e.color,.7);cars.push(o);}
-      else if(e.k===2){o=makePed(e.x,e.y,e.cop);Object.assign(o,{kind:e.kindS==='player'?'ped':e.kindS,skin:e.skin,shirt:e.shirt,pants:e.pants,hair:e.hair,state:'wander'});peds.push(o);}
-      else if(e.k===3){o={x:e.x,y:e.y,vx:e.vx,vy:e.vy,life:.7,dmg:0,owner:'net'};bullets.push(o);}
-      else{o={x:e.x,y:e.y,type:e.type,t:0,val:0};pickups.push(o);}o._k=e.k;o.eid=id;o._new=true;by.set(id,o);}
+  const by=NETC.by;
+  if(player.eid!==NETC.eid)eidAlloc(player,NETC.eid);
+  for(const [id,e] of S.ents){let o=by.get(id);
+    if(!o||o._k!==e.k){
+      if(o)netClientRemove(o);
+      if(e.k===1){o=makeCar(e.type||'sedan',e.x,e.y,e.a,id);o.color=e.color;o.roof=shade(e.color,1.15);o.dark=shade(e.color,.7);cars.push(o);}
+      else if(e.k===2){o=makePed(e.x,e.y,e.cop,id);Object.assign(o,{kind:e.kindS==='player'?'ped':e.kindS,skin:e.skin,shirt:e.shirt,pants:e.pants,hair:e.hair,state:'wander'});peds.push(o);}
+      else if(e.k===3){o={x:e.x,y:e.y,vx:e.vx,vy:e.vy,life:.7,dmg:0,owner:'net'};eidAlloc(o,id);bullets.push(o);}
+      else{o={x:e.x,y:e.y,type:e.type,t:0,val:0};eidAlloc(o,id);pickups.push(o);}o._k=e.k;o._new=true;by.set(id,o);}
     if(e.k===1){netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.hp=e.hp*o.maxHp;o.wreck=e.wreck;o.siren=e.siren;o.driver=[null,'ai','cop','player'][e.drv];o.braking=e.braking;o.fire=e.fire?1:0;o.lvl=e.lvl;if(!o.ai)o.ai={mode:'cruise',tgtEid:0};o.ai.mode=o.driver==='cop'&&o.siren?'chase':'cruise';}
     else if(e.k===2){const mv=Math.hypot(e.x-o.x,e.y-o.y)>.3;netSmooth(o,e.x,e.y,dt);netAngle(o,e.a,dt);o.dead=e.dead;o.cop=e.cop;o.hostile=e.hostile;o.down=e.down?1:0;o.swim=e.swim;o.gun=e.gun;o.lvl=e.lvl;o.state=e.dead?'dead':'wander';if(mv)o.walk=(o.walk||0)+dt*20;}
     else if(e.k===3){if(fresh){o.x=e.x;o.y=e.y;o.vx=e.vx;o.vy=e.vy;}else{o.x+=o.vx*dt;o.y+=o.vy*dt;}}
     else{o.x=e.x;o.y=e.y;o.t=(o.t||0)+dt;}}
-  for(const [id,o] of by)if(!keep.has(id)){by.delete(id);const L=o._k===1?cars:o._k===2?peds:o._k===3?bullets:pickups;const i=L.indexOf(o);if(i>=0)L.splice(i,1);}
+  for(const [id,o] of by)if(!S.ents.has(id))netClientRemove(o);
   // own player
   const s=S.self,p=player;if(s.inside&&s.poi!==65535){const o=pois[s.poi];if(o&&(!interior||interior.poi!==o)){try{interior=buildRoom(o);interior.ret={x:o.spot.x,y:o.spot.y};}catch(e){interior=null;}}}else if(interior)interior=null;
   const mine=s.car?by.get(s.car):null;if(p.inCar!==mine){if(p.inCar&&p.inCar.driver==='player')p.inCar.driver=null;p.inCar=mine||null;}
@@ -12710,14 +12789,17 @@ function netClientApply(dt){const S=NETC.states.get(NETC.last);if(!S)return;cons
   Object.assign(p,{active:s.active||s.dead,hp:s.hp,armor:s.armor,money:s.money,wp:s.wp,stam:s.stam});p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;if(s.am){p.owned=p.owned||[];for(let i=1;i<s.am.length;i++){p.ammo[i]=s.am[i];p.owned[i]=s.own[i];}p.ammo[s.wp]=s.ammo===65535?Infinity:s.ammo;}heat=s.heat;stars=s.stars;xp=s.xp;
   if(s.dead){if(state!=='dead'){state='dead';deadMsg=s.busted?'BUSTED':'WASTED';deadT=3.5;}}else if(state==='dead')state='play';
   // other players
-  const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);g._new=true;NETC.others.set(o.eid,g);}
+  const seen=new Set();for(const o of S.pl){seen.add(o.eid);let g=NETC.others.get(o.eid);if(!g){g=netGhost(o.slot);eidAlloc(g,o.eid);g._new=true;NETC.others.set(o.eid,g);}
     const car=o.car?by.get(o.car):null;g.inCar=car||null;netSmooth(g,o.x,o.y,dt);if(!car)netAngle(g,o.a,dt);if(Math.hypot(o.x-(g._lx||0),o.y-(g._ly||0))>.3)g.walk=(g.walk||0)+dt*20;g._lx=o.x;g._ly=o.y;
     g.swim=o.swim&&!o.inside&&!o.inCar;swimArt.track(g,dt);
     g.active=o.active&&!o.inside;g.mpDead=o.dead;g.mpStars=o.stars;g.mpInside=o.inside;}
-  for(const id of [...NETC.others.keys()])if(!seen.has(id))NETC.others.delete(id);}
+  for(const [id,g] of NETC.others)if(!seen.has(id)){eidDrop(g);NETC.others.delete(id);}}
 function netGhost(slot){const g={};for(const k of['skin','pants','hair','outfit','hat','lvl'])if(player[k]!==undefined)g[k]=player[k]&&typeof player[k]==='object'?JSON.parse(JSON.stringify(player[k])):player[k];
   return Object.assign(g,{x:0,y:0,a:0,walk:0,hp:100,active:true,dead:false,shirt:NET_SLOTCOL[slot%4],mpName:'P'+(slot+1),mpCol:NET_SLOTCOL[slot%4],kind:'ped'});}
 function netClientStart(ep){if(NETC.on)return;NETC.on=true;netClientSetEp(ep||NET.parentLink('c1'));
+  // Discard the locally seeded world before accepting the host's IDs. A
+  // reconnect only replaces the endpoint and keeps visible entities in place.
+  eidReset(true);EID_BUL.clear();player.eid=0;player.inCar=null;
   player.shirt=NET_SLOTCOL[1];player.mpName='P2';player.mpCol=NET_SLOTCOL[1];cars=[];peds=[];bullets=[];pickups=[];}
 // (re)attach the client to a transport endpoint: a fresh hello, full snapshot next
 function netClientSetEp(ep){NETC.ep=ep;NETC.welcomed=false;NETC.helloT=-99;NETC.states.clear();NETC.last=0;NETC.bad=0;NETC.reject=0;
@@ -13267,7 +13349,7 @@ window.PTA=window.PTA||{};PTA.hostbg={get live(){return bgHostLive();},get mode(
 // v9bv (buildver): strict multiplayer build check. tools/assemble.py stamps BUILD_ID (first 8 hex of the SHA-256 of the assembled
 // game source, stamp placeholder excluded) and GAME_VERSION. The host admits a guest only if its hello carries the same NET.ver AND
 // the same BUILD_ID; the guest double-checks the host's BUILD_ID in welcome (and in copy-paste codes). Every device must load the same build.
-const BUILD_ID='a28a3d1a';
+const BUILD_ID='3b19806a';
 const GAME_VERSION='0.3.1-gl';
 const BV={host:null,guest:null,turned:0,lastGuest:null,lastHost:null};
 function bvMine(){return GAME_VERSION+'  (BUILD '+BUILD_ID+')';}

@@ -1,6 +1,6 @@
 // ---------- world update ----------
 function manage(){manageExtras();const vr=Math.hypot(LW,LH)/2/S,r0=vr+30,r1=r0+300,dr=r1+260;
-  cars=cars.filter(c=>{if(c===player.inCar||(c.keep&&!c.wreck))return true;const d=Math.hypot(c.x-focus.x,c.y-focus.y);if(d>dr+200)return false;
+  cars=cars.filter(c=>{if(c===player.inCar||((c.keep||c.missionCar||c.r7keep)&&!c.wreck))return true;const d=Math.hypot(c.x-focus.x,c.y-focus.y);if(d>dr+200)return false;
     if(c.ai&&c.ai.mode==='idle'&&d>vr+60)return false;return true;});
   peds=peds.filter(p=>{if(p.keep&&!p.dead)return true;const d=Math.hypot(p.x-focus.x,p.y-focus.y);if(d>dr)return false;if(p.dead&&p.deadT>30&&d>vr)return false;if(p.cop&&stars===0&&d>vr+60)return false;return true;});
   pickups=pickups.filter(k=>Math.hypot(k.x-focus.x,k.y-focus.y)<dr+500&&k.t<k.life);

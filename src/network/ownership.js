@@ -1,5 +1,5 @@
 // entities that belong to (or are chasing) another player run in that player's window
-function mpOwnerOfCar(c){for(const q of mpOthers())if(q.inCar===c)return q;
+function mpOwnerOfCar(c){for(const q of players)if(q&&q!==player&&q.inCar===c)return q;
   if(c.driver==='cop'){const t=mpChaseTarget(c);if(t&&t!==player)return t;}return null;}
 hookWrap('updateCar','v9mp.updateCar',(o=>function(c,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   const q=mpOwnerOfCar(c);if(!q)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a),q.inCar===c);}));
@@ -20,9 +20,20 @@ hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||!mpBase()|
     if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
     const dmg=bl.dmg;bullets.splice(i,1);if(hw){(MP.headHits||(MP.headHits=[])).push([q.eid,dmg]);return;}mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
   const a=arguments;if(own&&own!==player){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
-// car-vs-car crashes involving another player's car run in that player's window (damage/heat credit)
-hookWrap('carCar','v9mp.carCar',(o=>function(a,c){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
-  let q=null;for(const x of mpOthers())if(x.inCar===a||x.inCar===c){q=x;break;}if(!q)return o.apply(this,arguments);const A=arguments;return mpRun(q,()=>o.apply(this,A));}));
+// Reject impossible pairs before copying a driver's state. Read current positions on
+// every pair because an earlier impact can push a car into the next one.
+hookWrap('carCar','v9mp.carCar',(o=>function(a,c){
+  const dx=c.x-a.x,dy=c.y-a.y,limit=(a.L+c.L)/2;
+  if(dx*dx+dy*dy>limit*limit||(a.lvl|0)!==(c.lvl|0)||a._fly||c._fly)return;
+  if(!!a.boat!==!!c.boat||a.sink>2||c.sink>2||a.rest&&c.rest||a.tow===c||c.tow===a)return;
+  if(MP.on&&players.length>1&&mpBase()){
+    // Keep the original driver priority. The towing test inside the chain needs
+    // player.inCar from this window, so it must run after choosing the driver.
+    for(const q of players)if(q&&q!==player&&(q.inCar===a||q.inCar===c))
+      return mpRun(q,()=>o(a,c));
+  }
+  return o(a,c);
+}));
 // explosions: whoever last damaged the car (c.byEid) gets the kills, money and heat
 // a stable player id: eids are re-issued when a guest closes and rejoins (same actor object, new eid), so a stored shooter is kept by uid
 function mpUidOf(q){if(q&&!q.mpUid)q.mpUid=MP.uidN=(MP.uidN|0)+1;return q?q.mpUid:0;}
