@@ -139,17 +139,103 @@ function checkRedRun(dt){redCool-=dt;const c=player.inCar;if(!c||state!=='play'|
         if(st==='r'){REDRUNS++;if(redCool<=0&&copWitness(c.x,c.y)){redCool=8;addHeat(32);msg('RAN A RED LIGHT IN FRONT OF A COP!','#f66',2);}}}}
     redBox=id;}}
 hookWrap('update','v4d.checkRedRun',(o=>function(dt){o(dt);if(state==='play')checkRedRun(dt);}));
-// GPS: breadth-first search over intersections (ignores one-way rules - the GPS line may point the wrong way down a one-way)
+// Walking and boating keep the original undirected map hints. Driving uses
+// the same legal turns and reverse distances as responding police cars.
 const NADJ=NODES.map(()=>[]);for(const k in vN){const l=vN[k];for(let i=0;i+1<l.length;i++){NADJ[l[i].id].push(l[i+1].id);NADJ[l[i+1].id].push(l[i].id);}}
 for(const k in hN){const l=hN[k];for(let i=0;i+1<l.length;i++){NADJ[l[i].id].push(l[i+1].id);NADJ[l[i+1].id].push(l[i].id);}}
 function nearestNode(x,y){let b=null,bd=1e18;for(const nd of NODES){const d=(nd.cx-x)**2+(nd.cy-y)**2;if(d<bd){bd=d;b=nd;}}return b;}
 const _rc={k:'',p:null};
-function routePts(t){const s={x:focus.x,y:focus.y},a=nearestNode(s.x,s.y),b=nearestNode(t.x,t.y);if(!a||!b)return[s,t];const key=a.id+'>'+b.id;
+function routePts(t){
+  const s={x:focus.x,y:focus.y};
+  if(player.inCar&&!player.inCar.boat)return drivingRoute(s,t);
+  const a=nearestNode(s.x,s.y),b=nearestNode(t.x,t.y);
+  if(!a||!b)return[s,t];
+  const key='walk:'+a.id+'>'+b.id;
   if(_rc.k!==key){const prev=new Int16Array(NODES.length).fill(-1),q=[a.id];prev[a.id]=a.id;
-    while(q.length){const u=q.shift();if(u===b.id)break;for(const v of NADJ[u])if(prev[v]<0){prev[v]=u;q.push(v);}}
+    for(let i=0;i<q.length;i++){const u=q[i];if(u===b.id)break;for(const v of NADJ[u])if(prev[v]<0){prev[v]=u;q.push(v);}}
     const path=[];if(prev[b.id]>=0){let u=b.id;while(u!==a.id){path.push(NODES[u]);u=prev[u];}path.push(a);path.reverse();}
     _rc.k=key;_rc.p=path.map(n=>({x:n.cx,y:n.cy}));}
   return[s,..._rc.p,t];}
+
+// Snap a mid-block position to a road segment. On a one-way, the first
+// intersection must be downstream and the last one upstream of the goal.
+const gpsStreets=[];
+function gpsAnchor(p,departure){
+  if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.y<0||p.x>=WORLD||p.y>=WORLD)return null;
+  const id=NODEAT[Math.floor(p.y/T)*N+Math.floor(p.x/T)];
+  // A wide intersection can cover part of a block. Only snap its exact
+  // center here, otherwise a short trip could double back past its target.
+  if(id>=0&&p.x===NODES[id].cx&&p.y===NODES[id].cy)return {x:p.x,y:p.y,nodes:[NODES[id]]};
+  // East and south enumerate every physical street once, including those
+  // whose only legal direction is west or north.
+  if(!gpsStreets.length)for(const a of NODES)for(let dir=0;dir<2;dir++){
+    const b=alNb(a,dir);
+    if(!b)continue;
+    const forward=canGo(a,dir),reverse=canGo(b,dir+2);
+    if(forward||reverse)gpsStreets.push({a,b,forward,reverse});
+  }
+  let street=null,dist=Infinity,x,y;
+  for(const edge of gpsStreets){
+    const px=clamp(p.x,edge.a.cx,edge.b.cx),py=clamp(p.y,edge.a.cy,edge.b.cy);
+    const d=(px-p.x)**2+(py-p.y)**2;
+    if(d<dist){street=edge;dist=d;x=px;y=py;}
+  }
+  if(!street)return null;
+  const {a,b,forward,reverse}=street;
+  if(x===a.cx&&y===a.cy)return {x,y,nodes:[a]};
+  if(x===b.cx&&y===b.cy)return {x,y,nodes:[b]};
+  const nodes=[];
+  if(forward)nodes.push(departure?b:a);
+  if(reverse)nodes.push(departure?a:b);
+  return {x,y,street,nodes};
+}
+function drivingRoute(s,t){
+  const from=gpsAnchor(s,true),to=gpsAnchor(t,false);
+  if(!from||!to)return [];
+  const path=[s];
+  if(from.street)path.push({x:from.x,y:from.y});
+  // A destination farther along this very street needs no detour through
+  // an intersection. In the opposite direction a one-way still needs a loop.
+  const delta=to.x-from.x+to.y-from.y;
+  const direct=from.street&&from.street===to.street&&
+    ((delta>=0&&from.street.forward)||(delta<=0&&from.street.reverse));
+  if(!direct){
+    let start,end,dist,cost=Infinity;
+    for(const b of to.nodes){
+      const D=alDist(b.id);
+      for(const a of from.nodes){
+        if(D[a.id]>=999)continue;
+        // alDist counts blocks. Include both partial blocks when choosing
+        // between the two legal approaches on a two-way street.
+        const score=D[a.id]*P*T+Math.abs(a.cx-from.x)+Math.abs(a.cy-from.y)+
+          Math.abs(b.cx-to.x)+Math.abs(b.cy-to.y);
+        if(score<cost){start=a;end=b;dist=D;cost=score;}
+      }
+    }
+    if(!start)return []; // No legal road path. The HUD still shows the destination.
+    const key='drive:'+start.id+'>'+end.id;
+    if(_rc.k!==key){
+      const points=[{x:start.cx,y:start.cy}];
+      let node=start;
+      while(node!==end){
+        let next=null;
+        for(let dir=0;dir<4;dir++){
+          if(!canGo(node,dir))continue;
+          const candidate=alNb(node,dir);
+          if(candidate&&dist[candidate.id]===dist[node.id]-1){next=candidate;break;}
+        }
+        if(!next)return [];
+        points.push({x:next.cx,y:next.cy});
+        node=next;
+      }
+      _rc.k=key;_rc.p=points;
+    }
+    path.push(..._rc.p);
+  }
+  if(to.street)path.push({x:to.x,y:to.y});
+  path.push(t);
+  return path;
+}
 // never start on something solid / off the map
 hookWrap('startGame','v4d.startGame',(o=>function(...a){const r=o(...a);const p=player;if(p.x<8||p.y<8||p.x>WORLD-8||p.y>WORLD-8||solid(tileW(p.x,p.y))){const s={x:(5*P-1+.5)*T,y:(4*P+6+.5)*T};p.x=s.x;p.y=s.y;}return r;}));
 window.__game&&Object.defineProperties(window.__game,Object.getOwnPropertyDescriptors({get roads(){return{NODES,VL,HL,N,CITYN,PASSES,OVERTAKES,REDRUNS,lightState,isRuralT,districtAt,nodeAt:k=>NODEAT[k]};}}));

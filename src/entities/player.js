@@ -5,9 +5,15 @@ function moveOnFoot(dt,collide){const p=player,k=inputDir();let mx=(k.rt?1:0)-(k
   if(sprint&&buffs.stam<=0)p.stam=Math.max(0,p.stam-28*dt);else if(!sprint)p.stam=Math.min(stamMax(),p.stam+(16+3*stats.stam)*dt);
   p.x+=mx*spd*dt;p.y+=my*spd*dt;p.vx=mx*spd;p.vy=my*spd;collide();if(l>0)p.walk+=dt*(sprint?28:20);
   return{l,mx,my,k};}
+// Both keyboard buttons and network bits can be truthy without being 1.
+function setDriveControls(c,up,down,left,right,brake){
+  c.th=(up?1:0)-(down?1:0);
+  c.st=(right?1:0)-(left?1:0);
+  c.hb=!!brake;
+}
 function updatePlayer(dt){const p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT-dt);p.swingT=Math.max(0,p.swingT-dt);updateBuffs(dt);
   const mw=mouseWorld(),useM=gtime-mouse.last<3,L=phone.open||menu;
-  if(p.inCar){const c=p.inCar,k=inputDir();c.th=(k.up?1:0)-(k.dn?1:0);c.st=(k.rt?1:0)-(k.lf?1:0);c.hb=!L&&!!keys.Space;p.x=c.x;p.y=c.y;p.vx=c.vx;p.vy=c.vy;
+  if(p.inCar){const c=p.inCar,k=inputDir();setDriveControls(c,k.up,k.dn,k.lf,k.rt,!L&&keys.Space);p.x=c.x;p.y=c.y;p.vx=c.vx;p.vy=c.vy;
     if(!L&&mouse.down&&p.shootT<=0&&!WEAPONS[p.wp].melee){const a=mouse.remoteAim??(MP.act?c.a:Math.atan2(mw.y-c.y,mw.x-c.x));shootPlayer(c.x+Math.cos(a)*(c.W/2+4),c.y+Math.sin(a)*(c.W/2+4),a,c);}}
   else{const m=moveOnFoot(dt,()=>{resolveCircleTiles(p,4.5);pushOutOfCars(p,4.5);resolveCircleTiles(p,4.5);p.x=clamp(p.x,8,WORLD-8);p.y=clamp(p.y,8,WORLD-8);});
     if(mouse.remoteAim!=null)p.a=mouse.remoteAim;else if(useM)p.a=Math.atan2(mw.y-p.y,mw.x-p.x);else if(m.l>0)p.a=Math.atan2(m.my,m.mx);

@@ -62,9 +62,31 @@ hookWrap('busted','v9mp.busted',(o=>function(){if(!MP.act)return o.apply(this,ar
 hookWrap('killPed','v9mp.killPed',(o=>function(p,by){if(MP.act&&by&&p&&!p.dead)MP.stats.p2kills++;return o.apply(this,arguments);}));
 hookWrap('saveGame','v9mp.saveGame',(o=>function(){if(MP.act)return;return o.apply(this,arguments);}));
 hookWrap('notify','v9mp.notify',(o=>function(text){if(MP.act&&MP.act.mpG!==undefined){const a=[...arguments];a[0]=(player.mpName||'P2')+': '+text;return o.apply(this,a);}return o.apply(this,arguments);}));
+// The host steps the world before secondary actors. Stage continuous controls
+// directly on occupied vehicles first, without another actor swap per driver.
+// Only an exit needs the actor's own context and consumes its edge here.
+function mpStageDrivers(){
+  const K=MP.keys,P=KB.phys;
+  for(const q of players){
+    if(!q||q===player||!q.inCar||!q.mpG)continue;
+    const c=q.inCar,m=q.mpIn;
+    if(!q.active||q.mpG.interior||q.mpG.state!=='play'||mpInStale(m)){
+      setDriveControls(c,false,false,false,false,false);
+      continue;
+    }
+    const exit=m?q.mpInL&&m.ec!==q.mpInL.ec:P[K.enter]&&!MP.prev.enter;
+    if(exit){
+      mpRun(q,()=>garPlayer(()=>mpActs(mpEdges())),true);
+      if(q.inCar!==c)continue;
+    }
+    if(m)setDriveControls(c,m.up,m.dn,m.lf,m.rt,m.press);
+    else setDriveControls(c,P[K.up],P[K.down],P[K.left],P[K.right],P[K.fire]);
+  }
+}
 // main loop: world runs through local overlays in MP; other players tick after the local one
 hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players.length<2&&localPlayer))return o.apply(this,arguments);
   if(state==='title'||state==='over')return o.apply(this,arguments);
+  mpStageDrivers();
   if(!localPlayer){// host with no player of its own: the first outdoor remote's window runs the whole tick; the rest tick in their own windows
     const rs=players.filter(q=>q&&q!==player);if(!rs.length)return o.apply(this,arguments);
     const pr=rs.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||rs[0],A=arguments;let r;
