@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#000000">
+<title>Pixel Theft Auto · WebGL Preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block;position:fixed;left:env(safe-area-inset-left,0px);top:env(safe-area-inset-top,0px);width:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));cursor:crosshair;image-rendering:pixelated;touch-action:none}</style>
+</head><body><canvas id="c"></canvas>
+<script type="text/plain" id="pta-peerjs">// @include vendor/peerjs-1.5.4.min.js
+
+</script>
+<script>
+// @include debug/dual-screen.js
+
+</script>
+<script>
+// @include core/canvas.js
+
+// @include rendering/video.js
+
+// @include core/math-and-random.js
+
+// @include world/city.js
+
+// @include audio/synth.js
+
+// @include entities/definitions.js
+
+// @include core/collision.js
+
+// @include entities/spawning.js
+
+// @include gameplay/vehicle-damage.js
+
+// @include entities/vehicles.js
+
+// @include world/simulation.js
+// @include audio/engines-and-sirens.js
+
+// @include rendering/coordinates.js
+// @include assets/vehicles.js
+// @include rendering/vehicles.js
+// @include rendering/buildings.js
+// @include assets/signage.js
+
+// @include rendering/world.js
+
+// @include core/frame.js
+
+// @include core/hooks.js
+
+
+// @include world/points-of-interest.js
+
+// @include gameplay/progression.js
+
+// @include gameplay/combat.js
+
+// @include entities/pedestrians.js
+
+
+// @include entities/player.js
+
+// @include gameplay/menus-and-shops.js
+
+// @include gameplay/garages.js
+
+
+// @include gameplay/interiors.js
+// @include assets/fixtures.js
+// @include assets/club.js
+// @include assets/interiors.js
+
+// @include rendering/interiors.js
+
+
+// @include gameplay/missions.js
+
+// @include ui/phone.js
+
+// @include persistence/slot.js
+
+// @include core/game-flow.js
+
+
+// @include entities/vehicle-upgrades.js
+
+// @include rendering/street-details.js
+
+
+// @include ui/hud.js
+
+// @include ui/phone-screen.js
+
+// @include assets/portrait.js
+// @include ui/fitting-room-and-menu.js
+
+// @include assets/title-car.js
+
+// @include ui/title-layout.js
+
+// @include assets/title-city.js
+
+// @include assets/title-logo.js
+
+// @include ui/title.js
+
+// @include core/boot.js
+
+
+// @include gameplay/security-cameras.js
+
+
+// @include world/residences.js
+
+// @include assets/characters.js
+
+// @include gameplay/burglary.js
+
+
+// @include assets/home-furnishings.js
+// @include gameplay/wardrobe-pawn-and-stash.js
+// @include persistence/legacy.js
+
+// @include input/touch.js
+// @include ui/accessibility.js
+
+// @include entities/police-driving.js
+
+// @include world/miami.js
+
+// @include world/roads.js
+
+// @include rendering/terrain.js
+// @include rendering/traffic-signals.js
+
+// @include entities/traffic.js
+
+// @include input/bindings-and-gamepad.js
+
+// @include ui/minimap-and-messages.js
+
+// @include world/incidents.js
+
+// @include world/parking-and-fuel.js
+// @include gameplay/towing.js
+// @include world/parking-activity.js
+
+
+// @include gameplay/alarms.js
+
+// @include entities/boats-and-swimming.js
+// @include rendering/waterfront.js
+// @include assets/swimmers.js
+// @include rendering/beach.js
+// @include gameplay/marina.js
+// @include world/coastal-shops.js
+
+// @include world/storefronts.js
+
+// @include gameplay/fishing.js
+// @include rendering/fishing.js
+
+// @include gameplay/reputation.js
+
+// @include world/garage-layout.js
+
+// @include world/passages.js
+
+// @include world/corner-buildings.js
+
+// @include gameplay/collectibles.js
+// @include assets/tokens.js
+
+// @include input/steering.js
+
+// @include world/garage-decks.js
+
+// @include world/day-night.js
+// @include rendering/lighting.js
+
+// @include gameplay/witnesses.js
+
+// @include entities/crosswalks.js
+// @include gameplay/interaction-rules.js
+
+// @include gameplay/pursuit.js
+
+// @include rendering/streetlights.js
+
+// @include gameplay/respawn-credit.js
+
+// @include entities/population.js
+
+// @include world/weather.js
+
+// @include gameplay/equipment.js
+// @include ui/inventory.js
+
+// @include gameplay/melee.js
+
+// @include gameplay/tools-and-throws.js
+
+// @include gameplay/indoor-weapons.js
+
+// @include gameplay/recovery.js
+
+// @include gameplay/buyback.js
+
+// @include ui/important-messages.js
+
+// @include core/replay.js
+
+// @include core/clock.js
+
+// @include gameplay/dispatch.js
+
+// @include persistence/profile.js
+
+// @include entities/identity.js
+
+// @include world/player-streaming.js
+
+// @include persistence/entity-ids.js
+
+
+// @include entities/targeting-and-cleanup.js
+
+// @include core/pause-and-sound.js
+
+// @include input/release.js
+
+// @include world/rooftops.js
+
+// @include gameplay/reporting.js
+
+// @include entities/parking.js
+
+// @include entities/arrests.js
+
+// @include entities/impacts.js
+
+// @include network/actor-context.js
+// @include network/player-step.js
+// @include network/ownership.js
+// @include ui/multiplayer.js
+
+// @include network/endpoints.js
+// @include network/codec.js
+// @include network/host.js
+// @include network/client.js
+// @include network/simulation.js
+
+// @include network/session.js
+// @include network/webrtc.js
+// @include network/diagnostics.js
+// @include network/hosting.js
+// @include network/joining.js
+// @include network/local-wifi.js
+// @include ui/online-lobby.js
+// @include network/status.js
+// @include debug/multiplayer.js
+
+// @include network/background.js
+
+// @include network/build-version.js
+
+// @include network/heartbeat.js
+
+// @include debug/showcase.js
+</script></body></html>
