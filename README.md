@@ -4,9 +4,19 @@ A single-file GTA2-style top-down action game you can play in the browser.
 
 **[Play Pixel Theft Auto](https://bernieasksai.github.io/pixel-theft-auto/)**
 
+## Testing 0.4.0-qa
+
+[Open the QA build](https://raw.githack.com/bernieasksai/pixel-theft-auto/8e4cefe7c3b133fd6b747c2a83221233e92bf8eb/index.html) on each device for this round of testing. The Pages link above follows `main`.
+
+This checkout uses multiplayer protocol 7. Use the same build ID on every device, including the host. The browser host still runs the game. Installing a new client does not change a separate server.
+
+- **Progress** — Continue reads the previous profile. New Game asks before replacing existing progress and leaves the old slot in place until a successful save. A warning about blocked storage means progress in that session cannot be saved. Keep one active game per browser profile.
+- **Co-op** — The host owns the saved account, property and garages. Guests keep individual wallets. Opening a local menu stops that player's controls while the shared world continues.
+- **Tests** — See [QA results and device checks](QA.md) for measured performance, what changed and what remains to verify.
+
 ## Working on the game
 
-The Pages link above follows `main`. To play a different checkout offline, open its `index.html`. The whole game still ships in that one file.
+To play a different checkout offline, open its `index.html`. The whole game still ships in that one file.
 
 Edit [src/](src/) and use [the source guide](ARCHITECTURE.md) to find the right file. The build needs only Python 3.9 or newer. Run these commands from the repository root.
 
@@ -76,7 +86,7 @@ For offline solo play, download `index.html` and open it directly in a desktop b
 - **Space** — handbrake in a car or select the highlighted title option
 - **Shift** — sprint on foot, or nitro in a car if it is installed
 - **Q** or **Tab** — cycle weapons
-- **1–7** — select a weapon
+- **1–9**, **0**, **−** or **=** — select a weapon slot
 - **C** — phone (GPS, jobs, bank, rep, and save)
 - **I** — bag / inventory
 - **P** or **Esc** — pause
@@ -84,4 +94,4 @@ For offline solo play, download `index.html` and open it directly in a desktop b
 
 ### Touch
 
-Phones and tablets show a movement joystick on the left, an aim stick on the right, and context-sensitive action buttons. The phone, bag, pause and fullscreen controls appear at the top.
+Phones and tablets show a movement joystick on the left, an aim stick on the right, and context-sensitive action buttons. The phone, bag, pause and fullscreen controls appear at the top. If touch controls were explicitly turned off, tap with three fingers together to restore Auto.
