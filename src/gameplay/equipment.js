@@ -73,10 +73,40 @@ hookWrap('sevGun','v8i.sevGun',(o=>function(witness,x,y){if(SUP8){let w=false;fo
 // ---------------------------------------------------------------- laser sight (world, drawn after lighting so it glows at night)
 const LZ8={x:0,y:0,on:false,hit:null};
 function laserCalc8(){LZ8.on=false;const p=player;if(state!=='play'||interior||!p.active||p.inCar||p.swim||p.hp<=0||F6)return;const wi=p.wp,w=WEAPONS[wi];if(!w||w.melee||!(p.ammo[wi]>0)||!attHas8(wi,'laser'))return;
-  const fx=attFx8(wi),R_=Math.min(520,w.spd*.7*fx.life*fx.spd),ca=Math.cos(p.a),sa=Math.sin(p.a),x0=p.x+ca*9,y0=p.y+sa*9;let d=0,hit=null;
-  for(d=6;d<R_;d+=5){const x=x0+ca*d,y=y0+sa*d;if(tileW(x,y)===BLD)break;let h=null;for(const q of peds){if(q.dead||Math.abs(q.x-x)>7||Math.abs(q.y-y)>7)continue;if(Math.hypot(q.x-x,q.y-y)<6){h=q;break;}}
-    if(!h)for(const c of cars){if(c.wreck||Math.abs(c.x-x)>30||Math.abs(c.y-y)>30)continue;const dx=x-c.x,dy=y-c.y,lx=dx*Math.cos(c.a)+dy*Math.sin(c.a),ly=-dx*Math.sin(c.a)+dy*Math.cos(c.a);if(Math.abs(lx)<(c.L||30)/2&&Math.abs(ly)<(c.Wd||c.W||14)/2){h=c;break;}}
-    if(h){hit=h;break;}}
+  const fx=attFx8(wi),range=Math.min(520,w.spd*.7*fx.life*fx.spd);
+  const ca=Math.cos(p.a),sa=Math.sin(p.a),x0=p.x+ca*9,y0=p.y+sa*9,level=p.lvl|0;
+  // Clip against walls first. The garage tile lookup uses the current
+  // simulation level, which must survive drawing a different player's aim.
+  const previous=LVC;
+  let d=6,hit=null;
+  try{
+    LVC=level;
+    for(;d<range;d+=5)if(tileW(x0+ca*d,y0+sa*d)===BLD)break;
+  }finally{LVC=previous;}
+  d=Math.min(d,range);
+  // Project each candidate onto the beam once, using the bullet radii.
+  // Moving the endpoint inward keeps the nearest hit, independent of order.
+  for(const q of peds){
+    if(q.dead||(q.lvl|0)!==level)continue;
+    const dx=q.x-x0,dy=q.y-y0,along=dx*ca+dy*sa,across=dx*sa-dy*ca;
+    if(along<.5||along>d+5.5||Math.abs(across)>=5.5)continue;
+    const half=Math.sqrt(5.5*5.5-across*across),enter=Math.max(6,along-half);
+    if(along+half>=6&&enter<d){hit=q;d=enter;}
+  }
+  for(const c of cars){
+    if(c.wreck||(c.lvl|0)!==level)continue;
+    const dx=c.x-x0,dy=c.y-y0,pad=(c.L+c.W)*.5+2;
+    if(Math.abs(dx*sa-dy*ca)>pad||dx*ca+dy*sa<6-pad||dx*ca+dy*sa>d+pad)continue;
+    // Intersect the ray with both slabs of the car's rotated hit box.
+    const [x,y]=carLocal(c,x0,y0),u=Math.cos(p.a-c.a),v=Math.sin(p.a-c.a);
+    const hx=c.L/2+1,hy=c.W/2+1;
+    let enter=6,exit=d;
+    if(Math.abs(u)<1e-9){if(Math.abs(x)>=hx)continue;}
+    else{const a=(-hx-x)/u,b=(hx-x)/u;enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));}
+    if(Math.abs(v)<1e-9){if(Math.abs(y)>=hy)continue;}
+    else{const a=(-hy-y)/v,b=(hy-y)/v;enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));}
+    if(enter<exit){hit=c;d=enter;}
+  }
   LZ8.on=true;LZ8.x0=x0;LZ8.y0=y0;LZ8.x=x0+ca*d;LZ8.y=y0+sa*d;LZ8.hit=hit;}
 function laserDraw8(){laserCalc8();if(!LZ8.on)return;V8.stats.laserFrames++;const a=Pj(LZ8.x0,LZ8.y0,.02),b=Pj(LZ8.x,LZ8.y,.02);g.save();g.globalCompositeOperation='lighter';
   g.strokeStyle='rgba(255,30,30,.22)';g.lineWidth=2.4;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.strokeStyle='rgba(255,60,60,.85)';g.lineWidth=.9;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();

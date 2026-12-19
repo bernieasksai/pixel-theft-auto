@@ -40,7 +40,7 @@ const video=(()=>{
   ].join('\n');
   const fragment='#version 300 es\n'+
     'precision highp float;uniform sampler2D art;in vec2 tc;in vec4 color;out vec4 pixel;'+
-    'void main(){pixel=tc.x<0.?color:texture(art,tc/2048.)*color.a;}';
+    'void main(){pixel=tc.x<0.?color:texture(art,tc/vec2(textureSize(art,0)))*color.a;}';
   function compile(type,src){
     const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
     if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh)||'Shader compilation failed');
@@ -122,7 +122,7 @@ const video=(()=>{
       const usage=GPUBufferUsage;
       const buffer=(size,u)=>device.createBuffer({size,usage:u|usage.COPY_DST});
       const vertices=buffer(MAX*128,usage.VERTEX),indices=buffer(MAX*12,usage.INDEX),params=buffer(16,usage.UNIFORM);
-      const atlas=device.createTexture({size:[ATLAS,ATLAS],format:'rgba8unorm',
+      const makeAtlas=height=>device.createTexture({size:[ATLAS,height],format:'rgba8unorm',
         usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_DST});
       device.queue.writeBuffer(indices,0,quadIndices());
       const module=device.createShaderModule({code:wgsl});
@@ -133,8 +133,9 @@ const video=(()=>{
           {shaderLocation:2,format:'float32x4',offset:16}]}]},
         fragment:{module,entryPoint:'fs',targets:[{format,blend:{color:blend,alpha:blend}}]}
       });
-      const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+      const bindAtlas=atlas=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
         {binding:0,resource:{buffer:params}},{binding:1,resource:atlas.createView()}]});
+      let atlas=makeAtlas(ATLAS),group=bindAtlas(atlas);
       canvas.id='pta-ultra';canvas.style.display='none';mount(canvas);
       context.configure({device,format,alphaMode:'opaque',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
       const engine={canvas,device,
@@ -142,6 +143,13 @@ const video=(()=>{
           if(canvas.width!==LW||canvas.height!==LH){canvas.width=LW;canvas.height=LH;}
           device.queue.writeBuffer(params,0,new Float32Array([2/LW,-2/LH,gtime,0]));
           this.view=context.getCurrentTexture().createView();this.clear=true;
+        },
+        grow(height){
+          if(device.limits.maxTextureDimension2D<height)return false;
+          const old=atlas;
+          atlas=makeAtlas(height);group=bindAtlas(atlas);
+          old.destroy();
+          return true;
         },
         upload(img,x,y){
           device.queue.copyExternalImageToTexture({source:img},{texture:atlas,origin:[x,y],premultipliedAlpha:true},[img.width,img.height]);
@@ -172,7 +180,7 @@ const video=(()=>{
   class WorldBatch {
     constructor(engine=null){
       this.engine=engine;this.data=new Float32Array(MAX*4*8);this.count=0;
-      this.resetAtlas();this.stack=[];this.paths=[];
+      this.height=ATLAS;this.resetAtlas();this.stack=[];this.paths=[];
       if(engine)return;
       const link=fs=>{
         const p=gl.createProgram();
@@ -186,13 +194,38 @@ const video=(()=>{
       gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.STREAM_DRAW);
       for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===2?4:2,gl.FLOAT,false,32,8*i);}
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,quadIndices(),gl.STATIC_DRAW);
-      gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,ATLAS,ATLAS);
-      for(const v of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,v,gl.NEAREST);
+      if(!this.allocate(ATLAS))throw Error('Cannot allocate sprite atlas');
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.DITHER);
       if(gl.getError()!==gl.NO_ERROR)throw Error('Cannot allocate sprite atlas');
+    }
+    allocate(height){
+      if(this.engine)return this.engine.grow(height);
+      if(gl.getParameter(gl.MAX_TEXTURE_SIZE)<height)return false;
+      const texture=gl.createTexture();
+      if(!texture)return false;
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,ATLAS,height);
+      for(const v of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,v,gl.NEAREST);
+      if(gl.getError()!==gl.NO_ERROR){
+        gl.deleteTexture(texture);gl.bindTexture(gl.TEXTURE_2D,this.texture||null);
+        return false;
+      }
+      if(this.texture)gl.deleteTexture(this.texture);
+      this.texture=texture;
+      return true;
+    }
+    ensureTerrain(count){
+      // A 2048 square holds 64 chunks with no space left for sprites. Grow
+      // once, only for wide views. Keep normal rollover on smaller GPUs.
+      if(this.triedGrowth||count*CHP*CHP<=ATLAS*ATLAS*.75)return;
+      this.triedGrowth=true;
+      this.flush();
+      if(this.allocate(2*ATLAS)){
+        this.height=2*ATLAS;
+        this.resetAtlas();
+      }
     }
     resetAtlas(){this.sources=new WeakMap();this.rows=new Map();this.top=0;}
     begin(){
@@ -222,7 +255,7 @@ const video=(()=>{
       if(w>ATLAS||r>ATLAS)throw Error('Oversized sprite');
       let shelf=this.rows.get(r);
       if(!shelf||shelf.x+w>ATLAS){
-        if(this.top+r>ATLAS){this.flush();this.resetAtlas();}
+        if(this.top+r>this.height){this.flush();this.resetAtlas();}
         shelf={x:0,y:this.top};this.rows.set(r,shelf);this.top+=r;
       }
       at={x:shelf.x,y:shelf.y};shelf.x+=w;
@@ -497,6 +530,9 @@ const video=(()=>{
     }
   }
   let extra=0,elapsed=0,slow=0,fast=0,warm=2,readout=null;
+  // Probe native resolution after sustained 60 Hz delivery. If full detail
+  // immediately overloads the device, back off before the next probe.
+  let probing=0,retry=0,cooldown=0;
   const intervals=[];
   function grid(h,hi){
     const v=hi?Math.max(1,Math.round(h/(detail==='enhanced'?700:600))):Math.max(2,Math.round(h/330));
@@ -529,15 +565,20 @@ const video=(()=>{
     }
     if(detail!=='auto'||!HIRES||simHold||state!=='play'||phone.open||menu||interior||fade){slow=fast=0;return;}
     if(warm>0){warm--;return;}
-    // Long hysteresis avoids reacting to a cold scene or oscillating every frame.
-    slow=hz<53?slow+1:0;fast=hz>90&&stats.p95<14?fast+1:0;
-    if(slow>=3&&extra===0&&LH>410){extra=1;refresh();}
-    else if(fast>=20&&extra){extra=0;refresh();}
+    if(cooldown>0)cooldown--;
+    slow=hz<53?slow+1:0;
+    fast=extra&&!cooldown&&hz>=58&&stats.p95<=18.5?fast+1:0;
+    if(slow>=(probing?2:3)&&!extra&&LH>410){
+      if(probing){retry=Math.min(200,retry?retry*2:50);cooldown=retry;}
+      probing=0;extra=1;refresh();
+    }else if(fast>=20){
+      extra=0;probing=8;refresh();
+    }else if(probing&&!--probing)retry=0;
   }
   function set(name,value){
     if(name==='renderer'&&['auto','webgl2','webgpu','canvas'].includes(value)){
       requested=value;failed=stats.reason='';if(requested==='webgpu')ultraError='';
-    }else if(name==='quality'&&['auto','standard','enhanced'].includes(value)){detail=value;extra=0;refresh();}
+    }else if(name==='quality'&&['auto','standard','enhanced'].includes(value)){detail=value;extra=probing=retry=cooldown=0;refresh();}
     else if(name==='perf')meter=value==='1';
     else return;
     try{localStorage.setItem('pta_'+name,value);}catch(e){}

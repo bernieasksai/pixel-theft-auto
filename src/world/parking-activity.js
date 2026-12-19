@@ -53,7 +53,14 @@ hookWrap('updateWorld','v4w.updateWorld',(o=>function(dt){o(dt);if(!W4.ready)ret
     if(pc&&pc.type==='tow'&&W4.prevCar!==pc){let seen=false;try{seen=localStorage.getItem('pta_towhint')==='1';}catch(e){}
       if(!seen){notify('TOW TRUCK: back up to a car and press '+(TOUCHUI?'HOOK':KL('tow'))+' to hook it up. Drop it at a chop shop for cash.','info');try{localStorage.setItem('pta_towhint','1');}catch(e){}}}
     W4.prevCar=pc;W4.hookCand=pc&&pc.type==='tow'&&!pc.tow?w4HookTarget(pc):null;}
-  for(const h of W4.hyd)if(h.broken>gtime&&inView(h.x,h.y,30)){for(let i=0;i<2;i++)addP(h.x+rr(-2,2),h.y+rr(-2,2),rr(-35,35),rr(-35,35),rr(.4,.8),rr(2,3.5),R()<.5?'#cfeaff':'#8cc8f0',true,5);}}));
+  // The last painted viewport may belong to a different player or an
+  // interpolated frame. Use the current camera and cosmetic randomness.
+  for(const h of W4.hyd){
+    if(h.broken<=gtime||Math.abs(h.x-cam.x)>LW/(2*S)+30||Math.abs(h.y-cam.y)>LH/(2*S)+30)continue;
+    for(let i=0;i<2;i++)addP(h.x+fxR()*4-2,h.y+fxR()*4-2,fxR()*70-35,fxR()*70-35,
+      .4+fxR()*.4,2+fxR()*1.5,fxR()<.5?'#cfeaff':'#8cc8f0',true,5);
+  }
+}));
 // ---------------- drawing ----------------
 function w4DrawTow(c){motorDraw(c);
   const S=W4.scene;if(S&&S.truck===c&&cars.includes(S.car)){const h=w4Hitch(c),k=S.car,e=S.end,ex=k.x+Math.cos(k.a)*e*k.L/2,ey=k.y+Math.sin(k.a)*e*k.L/2;

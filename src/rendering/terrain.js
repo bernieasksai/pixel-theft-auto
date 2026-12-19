@@ -113,6 +113,9 @@ function streetCrossing(q,x,y,tx,ty,vert){
     bar(0,11,4,2,'#44516828');bar(0,20,4,1,'#44516836');
   }
 }
+// Scratch rows cover a single synchronous tile. Float64 preserves the
+// original wave phase, including the thresholds that select bright glints.
+const foamRow=new Float64Array(T),lightRow=new Float64Array(T),lightCol=new Float64Array(T);
 function renderChunk(cx,cy){
   const c=document.createElement('canvas');c.width=c.height=CHP;const q=c.getContext('2d');if(!V4READY)return c;
   const img=q.createImageData(CHP,CHP),d=img.data;
@@ -120,6 +123,13 @@ function renderChunk(cx,cy){
   for(let j=0;j<CH;j++)for(let i=0;i<CH;i++){
     const tx=cx*CH+i,ty=cy*CH+j,t=tileAt(tx,ty),k=ty*N+tx,rural=isRuralT(tx,ty);
     const lane=NODEAT[k]>=0?0:vAt[k]>=0?1:2;
+    const coastal=t===9&&tx>=M5.ocean&&tx<M5.ocean+9&&ty>=M5.isl.y0&&ty<=M5.isl.y1;
+    if(coastal)for(let z=0;z<T;z++){
+      const y=ty*T+z;
+      foamRow[z]=12*Math.sin(y*.043+Math.sin(y*.013)*2);
+      lightRow[z]=Math.sin(y*.19);
+      lightCol[z]=Math.sin((tx*T+z)*.16);
+    }
     for(let ly=0;ly<T;ly++)for(let lx=0;lx<T;lx++){
       const wx=tx*T+lx,wy=ty*T+ly,px=i*T+lx,py=j*T+ly,n=hash2(wx,wy);
       let r,gg,bb,v;
@@ -151,13 +161,13 @@ function renderChunk(cx,cy){
         case DIRT:r=146+n*20;gg=118+n*16;bb=80+n*12;if(hash2(wx>>2,wy>>1)>.92){r-=20;gg-=18;bb-=14;}break;
         case 9:{const w=hash2(wx>>3,wy>>2),f=FOAM5?FOAM5[ty*N+tx]:0;r=22+n*6+w*6;gg=92+n*10+w*12;bb=150+n*14+w*14;if(ty>=171||tx>=204){r-=8;gg-=14;bb-=6;}
           if(tx>=160&&tx<176&&ty<146){r+=4;gg+=16;bb+=4;}
-          if(tx>=M5.ocean&&tx<M5.ocean+9&&ty>=M5.isl.y0&&ty<=M5.isl.y1){
-            const dist=wx-M5.ocean*T,off=wy*.043+Math.sin(wy*.013)*2;
+          if(coastal){
+            const dist=wx-M5.ocean*T;
             const edge=Math.min(wy-M5.isl.y0*T,(M5.isl.y1+1)*T-wy);
-            const shore=clamp(1-(dist+12*Math.sin(off)+5*Math.cos(wy*.067+dist*.04))/247,0,1)*Math.min(1,edge/64);
-            const light=Math.sin(wx*.21+Math.sin(wy*.19))+Math.cos(wy*.34+Math.sin(wx*.16));
+            const shore=clamp(1-(dist+foamRow[ly]+5*Math.cos(wy*.067+dist*.04))/247,0,1)*Math.min(1,edge/64);
+            const light=Math.sin(wx*.21+lightRow[ly])+Math.cos(wy*.34+lightCol[lx]);
             const caustic=(light>1.69?15:light>1.38?7:0)+w*5;
-            r+=shore*shore*(17+caustic)+shore**6*43;gg+=shore*(124+caustic);bb+=shore*(43+caustic);
+            const sq=shore*shore;r+=sq*(17+caustic)+sq*sq*sq*43;gg+=shore*(124+caustic);bb+=shore*(43+caustic);
           }
           if(f){const e=Math.min(f&1?T-1-lx:99,f&2?T-1-ly:99,f&4?lx:99,f&8?ly:99);if(e<9){const a=(9-e)/9;r+=(150-r)*a*.55;gg+=(200-gg)*a*.55;bb+=(210-bb)*a*.5;}}
           if(BRIDGE5&&ty>0&&BRIDGE5[(ty-1)*N+tx]&&ly<10){r*=.6;gg*=.6;bb*=.65;}break;}

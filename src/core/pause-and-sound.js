@@ -97,7 +97,13 @@ document.addEventListener('visibilitychange',()=>{
     else if(!isSimPaused())muteSfx(false);}
 });
 // if something else set state='pause' without setPaused, keep the SFX bus in sync
-hookWrap('updateAudio','v9ps.updateAudio',(o=>function(){if(isSimPaused()&&!AU9.sfxMuted)muteSfx(true);if(!isSimPaused()&&AU9.sfxMuted&&!muted)muteSfx(false);return o.apply(this,arguments);}));
+hookWrap('updateAudio','v9ps.updateAudio',(o=>function(){
+  // Resuming while muted leaves the gain at zero. Check the intended
+  // level too so either sound toggle can restore it without another pause.
+  const silent=isSimPaused()||muted||(document.hidden&&typeof BG!=='undefined'&&BG.muted);
+  if(AC&&(AU9.sfxMuted!==silent||AU9.sfxLevel!==(silent?0:1)))muteSfx(silent);
+  return o.apply(this,arguments);
+}));
 function sfxSilent9(){if(!AC)return true;const eps=.02;
   const gv=n=>{if(!n)return 0;try{return n.gain.value;}catch(e){return 0;}};
   const bus=AU9.sfxLevel!=null?AU9.sfxLevel:gv(sfxBus);

@@ -83,9 +83,10 @@ hookWrap('drawPOIGround','v7w.drawPOIGround',(o=>function(){if(!interior&&WX.fx>
         if(WX.rain>.1&&WX.fx>1){const ph=(gtime*1.7+P.s*.37)%1,rr2=ph*P.ry*sz*.9;g.moveTo(P.x+rr2*1.4,P.y);g.ellipse(P.x,P.y,rr2*1.4,rr2,0,0,TAU);}});g.stroke();}}
   return o();}));
 // ---------------------------------------------------------------- screen pass: tint, reflections, rain, splashes, lightning
+// Drawing more rain frames must never advance the storm schedule.
 const WXD={n:0,x:null,y:null,l:null,can:null,cx:null,sp:null,refl:null};
 function wxPool(){const M=900;if(!WXD.x){WXD.x=new Float32Array(M);WXD.y=new Float32Array(M);WXD.l=new Float32Array(M);WXD.sp=new Float32Array(160*3);
-    for(let i=0;i<M;i++){WXD.x[i]=wxR();WXD.y[i]=wxR();WXD.l[i]=.6+wxR()*.4;}}
+    for(let i=0;i<M;i++){WXD.x[i]=fxR();WXD.y[i]=fxR();WXD.l[i]=.6+fxR()*.4;}}
   const w=Math.max(2,Math.ceil(LW/2)),h=Math.max(2,Math.ceil(LH/2));if(!WXD.can){WXD.can=document.createElement('canvas');WXD.cx=WXD.can.getContext('2d');}
   if(WXD.can.width!==w||WXD.can.height!==h){WXD.can.width=w;WXD.can.height=h;}}
 function wxReflSpr(warm){const key='p'+warm;if(WXD.refl&&WXD.refl[key])return WXD.refl[key];WXD.refl=WXD.refl||{};const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
@@ -108,10 +109,10 @@ function wxPost(){if(interior||state==='title')return;const t0=performance.now()
     const cam=[camX,camY];let mx=0,my=0;if(WX.lastCam){mx=(cam[0]-WX.lastCam[0])*S/2/w;my=(cam[1]-WX.lastCam[1])*S/2/h;if(Math.abs(mx)>.2||Math.abs(my)>.2){mx=0;my=0;}}WX.lastCam=cam;
     const vy=(1.5+r*.7)*dt,vx=-.35*vy*h/w,L=(5+7*r);
     X.strokeStyle='rgba(196,214,238,'+(.28+.3*r).toFixed(2)+')';X.lineWidth=1;X.beginPath();
-    for(let i=0;i<n;i++){let x=WXD.x[i]-mx*.85+vx*WXD.l[i],y=WXD.y[i]-my*.85+vy*WXD.l[i];if(y>1){y-=1;x=wxR();}if(y<0)y+=1;if(x<0)x+=1;if(x>1)x-=1;WXD.x[i]=x;WXD.y[i]=y;
+    for(let i=0;i<n;i++){let x=WXD.x[i]-mx*.85+vx*WXD.l[i],y=WXD.y[i]-my*.85+vy*WXD.l[i];if(y>1){y-=1;x=fxR();}if(y<0)y+=1;if(x<0)x+=1;if(x>1)x-=1;WXD.x[i]=x;WXD.y[i]=y;
       const px=x*w,py=y*h,l=L*WXD.l[i];X.moveTo(px,py);X.lineTo(px+.35*l,py-l);}X.stroke();WX.stats.drops=n;
     if(fx>=2){const S2=WXD.sp,ns=Math.round(60*r*(fx===3?1:.5));// splashes: tiny rings where drops land (roads + roofs)
-      for(let i=0;i<ns;i++){let k=(i*3);S2[k+2]-=dt*4;if(S2[k+2]<=0){S2[k]=wxR()*w;S2[k+1]=wxR()*h;S2[k+2]=wxR();}}
+      for(let i=0;i<ns;i++){let k=(i*3);S2[k+2]-=dt*4;if(S2[k+2]<=0){S2[k]=fxR()*w;S2[k+1]=fxR()*h;S2[k+2]=fxR();}}
       X.strokeStyle='rgba(220,232,255,'+(.35+.25*r).toFixed(2)+')';X.beginPath();for(let i=0;i<ns;i++){const k=i*3,life=S2[k+2],rad=(1-life)*2.6+.4;X.moveTo(S2[k]+rad,S2[k+1]);X.ellipse(S2[k],S2[k+1],rad,rad*.55,0,0,TAU);}X.stroke();WX.stats.splash=ns;}
     g.drawImage(WXD.can,0,0,w,h,0,0,LW,LH);}
   // lightning: light the whole scene (and the night lightmap) for a moment
@@ -140,7 +141,10 @@ hookWrap('loadGame','v7w.loadGame',(o=>function(s){
   }
   return loaded;
 }));
-hookWrap('startGame','v7w.startGame',(o=>function(){WX.st='clear';WX.left=wxRR(50,140);WX.cloud=WX.rain=WX.light=WX.wet=WX.pud=WX.flash=WX.mask=0;WX.flashT=9;WX.thunder=[];WX.held=false;return o.apply(this,arguments);}));
+hookWrap('startGame','v7w.startGame',(o=>function(){
+  WX.seed=(_simSeed^0x91e10da5)>>>0;
+  WX.nextBolt=8;WX.bolt=null;
+  WX.st='clear';WX.left=wxRR(50,140);WX.cloud=WX.rain=WX.light=WX.wet=WX.pud=WX.flash=WX.mask=0;WX.flashT=9;WX.thunder=[];WX.held=false;return o.apply(this,arguments);}));
 // ---------------------------------------------------------------- phone: CLOCK readout + Rain effects setting
 function wxSetFx(v){WX.fx=clamp(v|0,0,3);try{localStorage.setItem('pta_rainfx',String(WX.fx));}catch(e){}}
 function wxFxItem(){return{label:'Rain effects',sub:['Weather still happens; no rain drawn','Light drops, no splashes','Drops + splashes (lighter)','Everything (default)'][WX.fx],right:WX_FX_NAMES[WX.fx].toUpperCase(),

@@ -3,6 +3,7 @@ function renderWorld(){
   const sh=shakeA>.2?shakeA:0;camX=cam.x+(fxR()-.5)*sh;camY=cam.y+(fxR()-.5)*sh;
   const hw=LW/2/S,hh=LH/2/S;vx0=camX-hw;vx1=camX+hw;vy0=camY-hh;vy1=camY+hh;
   const nC=Math.ceil(WORLD/CHP),cx0=Math.max(0,Math.floor(vx0/CHP)),cx1=Math.min(nC-1,Math.floor(vx1/CHP)),cy0=Math.max(0,Math.floor(vy0/CHP)),cy1=Math.min(nC-1,Math.floor(vy1/CHP));
+  if(g.ensureTerrain)g.ensureTerrain((cx1-cx0+1)*(cy1-cy0+1));
   for(let cy=cy0;cy<=cy1;cy++)for(let cx=cx0;cx<=cx1;cx++){const ch=getChunk(cx,cy),sx=Math.round(LW/2+(cx*CHP-camX)*S),ex=Math.round(LW/2+((cx+1)*CHP-camX)*S),sy=Math.round(LH/2+(cy*CHP-camY)*S),ey=Math.round(LH/2+((cy+1)*CHP-camY)*S);g.drawImage(ch,sx,sy,ex-sx,ey-sy);}
   setWorld(0);
   g.fillStyle='rgba(200,230,255,.35)';const tx0=Math.max(0,Math.floor(vx0/T)),tx1=Math.min(N-1,Math.floor(vx1/T)),ty0=Math.max(0,Math.floor(vy0/T)),ty1=Math.min(N-1,Math.floor(vy1/T));
@@ -29,6 +30,9 @@ function renderWorld(){
   }
   for(const c of cars)if(inView(c.x,c.y,40))drawCar(c);
   video.endBase();drawRoadProps();
+  // Projected props may leave the overlay in screen space. Tracers, halos,
+  // debris and tree shadows all consume unprojected world coordinates.
+  setWorld(0);
   if(player.inCar){const c=player.inCar;playerHalo(c,c.L*.62,player.mpCol||'#ffda60');}
   g.strokeStyle='#fff6b0';g.lineWidth=1.6;g.beginPath();for(const b of bullets){g.moveTo(b.x,b.y);g.lineTo(b.x-b.vx*.012,b.y-b.vy*.012);}g.stroke();
   for(const p of parts)if(!p.hi&&inView(p.x,p.y,10)){g.globalAlpha=Math.min(1,p.life/p.max*1.5);g.fillStyle=p.col;g.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);}g.globalAlpha=1;
