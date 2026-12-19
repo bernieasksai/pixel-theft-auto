@@ -50,10 +50,12 @@ function mpRespawnActor(){const s=typeof hospitalRespawnPoint==='function'?hospi
   state='play';msg(deadMsg==='WASTED'?'BACK IN THE GAME':'RELEASED ON BAIL','#fff',3);}
 // death / busted for a non-local actor: its own state only (no menus, mission, save, or global resets)
 hookWrap('wasted','v9mp.wasted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
+  rsClearEffects();
   state='dead';deadT=3.5;deadMsg='WASTED';MP.stats.p2deaths++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   if(!interior){const c=makePed(player.x,player.y,false);Object.assign(c,{skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,a:player.a,cash:0});peds.push(c);killPed(c,false);}
   player.money=0;player.inv=[];player.pick=null;player.active=false;msg('WASTED','#f66',3);sfx('hurt');}));
 hookWrap('busted','v9mp.busted',(o=>function(){if(!MP.act)return o.apply(this,arguments);if(state!=='play')return;
+  rsClearEffects();
   state='dead';deadT=3.5;deadMsg='BUSTED';MP.stats.p2busts++;if(player.inCar){player.inCar.driver=null;player.inCar=null;}
   player.ammo=[Infinity,player.ammo[1],player.ammo[2],0,0,0,0];player.owned=[];player.wp=0;const fine=Math.floor(player.money*.1);player.money-=fine;
   player.inv=[];player.pick=null;player.active=false;msg('BUSTED'+(fine>0?'  FINE -$'+fine:''),'#f88',3);}));
@@ -66,7 +68,7 @@ hookWrap('update','v9mp.update',(o=>{const mpUp=function(dt){if(!MP.on||(players
   if(!localPlayer){// host with no player of its own: the first outdoor remote's window runs the whole tick; the rest tick in their own windows
     const rs=players.filter(q=>q&&q!==player);if(!rs.length)return o.apply(this,arguments);
     const pr=rs.find(q=>q.active&&q.mpG&&!q.mpG.interior&&q.mpG.state!=='dead')||rs[0],A=arguments;let r;
-    MP.headHits=[];MP.headWin=pr;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=null;}mpHeadHits();for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
+    MP.headWin=pr;try{mpRun(pr,()=>{mpActs(mpEdges());r=o.apply(this,A);},true);}finally{MP.headWin=null;}for(const q of rs)if(q!==pr)mpTickOther(q,dt,false);
     MP.stats.headless=(MP.stats.headless|0)+1;return r;}
   if(phone.open&&phone.app==='inv8'&&typeof openInv8==='function'){phone.open=false;openInv8();}   // v9p.invHop runs inside, where the phone is already hidden: open INVENTORY here
   // Preserve the UI and suppress only its owner's inputs. Handle touch

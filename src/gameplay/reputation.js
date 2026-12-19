@@ -35,6 +35,17 @@ function gwPerks(t){const L=[];if(GW7.burn[t]>1)L.push('Stars fade '+GW7.burn[t]
   if(t>=2)L.push('Warning first');if(t>=3)L.push('Hold fire');if(t>=4)L.push('Small stuff slides');return L;}
 function noShoot7(){return gwTier()>=3&&!RP().killEp;}
 // ---------------------------------------------------------------- losses: kills, hits, witnessed crimes, busts
+// The attack is resolved in the attacker's actor window. Record confirmed
+// nonfatal player damage there, before another player takes over the world.
+// A death is handled separately by killPed, and NPC damage never calls here.
+function r7PlayerHit(q,damage){
+  if(q.dead||q.hp<=0||!(damage>0))return;
+  if(q.cop&&r7Cd('hitcop',1))gwAdd(-GW7.loss.shootCop,'YOU HURT A COP');
+  if(q.gang&&r7Cd('hit'+q.gang,1.2)){
+    gAdd(q.gang,-3,'YOU ROUGHED UP A MEMBER');
+    q.r7angry=8;
+  }
+}
 let R7inKill=false;
 hookWrap('killPed','v6r.killPed',(o=>function(p,byPlayer){if(p.dead)return o(p,byPlayer);const crook=(p.kind==='mugger'&&p.mug)||(p.thief&&p.goCar)||p.r7target,wasHost=p.hostile,gang=p.gang;R7inKill=true;try{o(p,byPlayer);}finally{R7inKill=false;}
   if(!byPlayer||state!=='play')return;const R=RP();
@@ -68,10 +79,6 @@ function r7Tick(dt){if(state!=='play')return;const R=RP(),p=player,tg=p.inCar||p
   for(const q of peds){if(q.dead){continue;}
     // stopping a car thief mid-theft (knocked down near you)
     if(q.thief&&q.goCar&&q.down>0&&!q.r7done&&Math.hypot(q.x-tg.x,q.y-tg.y)<120){q.r7done=true;const c=q.goCar.c;if(c&&c.leaving===q)c.leaving=null;q.goCar=null;q.thief=false;q.kind='ped';V7.stats.thief++;gwAdd(GW7.gain.thief,'CAR THIEF STOPPED');addMoney(40);}
-    // hp drops on cops / gang members near you (your hits)
-    if(q._hp7!==undefined&&q.hp<q._hp7&&Math.hypot(q.x-tg.x,q.y-tg.y)<420){if(q.cop&&r7Cd('hitcop',1))gwAdd(-GW7.loss.shootCop,'YOU HURT A COP');
-      if(q.gang&&r7Cd('hit'+q.gang,1.2)){gAdd(q.gang,-3,'YOU ROUGHED UP A MEMBER');q.r7angry=8;}}
-    q._hp7=q.hp;
     if(q.r7b){q.r7b.t-=dt;if(q.r7b.t<=0)q.r7b=null;}
     if(q.cop&&stars===0&&t>=2&&!q.r7b&&Math.hypot(q.x-tg.x,q.y-tg.y)<130&&gtime>(q.r7w||0)){q.r7w=gtime+14;r7Bubble(q,t>=3?'hat':'wave');}
     if(q.gang)r7GangPed(q,dt,R,tg);}

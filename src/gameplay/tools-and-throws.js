@@ -36,6 +36,7 @@ function stepHam9(h,dt){
     if(tileAt(Math.floor(nx/T),Math.floor(ny/T))===BLD){h.vx*=-.2;h.vy*=-.2;done=true;}else{const c=hamCar9(nx,ny,h);if(c){hamHitCar9(h,c);done=true;}else{h.x=nx;h.y=ny;}}
     if(!done)for(const q of peds){if(q.dead||(q.lvl|0)!==h.lvl)continue;if(Math.hypot(q.x-h.x,q.y-h.y)<9){const dm=WEAPONS[WI_HAM].dmg*dmgMul();q.hp-=dm;q.down=Math.max(q.down||0,1.6);q.x+=h.vx*.02;q.y+=h.vy*.02;
       for(let k=0;k<4;k++)addP(q.x,q.y,rr(-40,40),rr(-40,40),.25,2,'#a01010');sfx('punch',q.x,q.y);V9C.stats.hits++;try{goreSplat(q.x,q.y,.8);}catch(e){}
+      r7PlayerHit(q,dm);
       if(q.hp<=0){killPed(q,true);V9C.stats.kills++;}try{sevMelee(q);}catch(e){}if(!q.dead&&!q.cop&&!q.hostile){if(q.brave||q.kind==='thug'){q.hostile=true;q.hostT=10;}else{q.state='flee';q.fx=p.x;q.fy=p.y;q.t=5;}}
       h.x=q.x+rr(-6,6);h.y=q.y+rr(-6,6);done=true;break;}}
     return done||h.t>.75;

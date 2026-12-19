@@ -7,18 +7,20 @@ hookWrap('update','v9p.invHop',(o=>function(dt){
     tickLimbs9();}catch(e){if(!V9.err)V9.err='p0:'+e;}
   return o.apply(this,arguments);}));
 // ---- indoor combat with the v9 weapons ----
-const IA9=interiorAttack;   // original indoor attack (damage, deaths, heat, clerk/guard reactions)
 const isV9W=wi=>wi===WI_KATANA||wi===WI_MACHETE||wi===WI_SAW||wi===WI_HAM;
 interiorAttack=hookify('interiorAttack',interiorAttack);
 hookWrap('interiorAttack','v9p.interiorAttack',(o=>function(){if(isV9W(player.wp))return;return o.apply(this,arguments);}));
 const RM9_SKIP={dancer:1,patron:1,hostess:1,escort:1};
-function rmHit9(r,n,dmg,rng,quiet){const p=player,w=WEAPONS[p.wp],k={melee:w.melee,dmg:w.dmg,range:w.range,rate:w.rate},a0=p.a,st=p.shootT,npcs=r.npcs,s0=sfx;
-  w.melee=true;w.dmg=dmg;w.range=rng;p.a=Math.atan2(n.y-p.y,n.x-p.x);r.npcs=[n];if(quiet)sfx=()=>{};
-  try{IA9();}finally{sfx=s0;Object.assign(w,k);p.a=a0;p.shootT=st;const add=r.npcs;r.npcs=npcs;for(const x of add)if(x!==n&&!npcs.includes(x))npcs.push(x);}}
+function rmHit9(r,n,dmg,quiet){
+  if(n.dead||RM9_SKIP[n.role])return;
+  player.swingT=.18;
+  if(!quiet)sfx('swing');
+  damageRoomNpc(r,n,dmg*(1+.2*stats.melee)*dmgMul());
+}
 function rmTargets9(r,rng,arc,max){const p=player;return r.npcs.filter(n=>!n.dead&&!RM9_SKIP[n.role]&&Math.hypot(n.x-p.x,n.y-p.y)<rng&&Math.abs(angDiff(Math.atan2(n.y-p.y,n.x-p.x),p.a))<arc)
   .sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y)).slice(0,max);}
 function rmSwing9(r,heavy){const p=player,w=WEAPONS[p.wp],rng=w.range+(heavy?7:0),arc=heavy?1.6:1.05,mul=heavy?1.8:1;
-  const tg=rmTargets9(r,rng+8,arc,heavy?2:1);for(const n of tg){rmHit9(r,n,w.dmg*mul,rng+12,false);V9.stats.hits++;}if(!tg.length)sfx('swing');p.swingT=.18;
+  const tg=rmTargets9(r,rng+8,arc,heavy?2:1);for(const n of tg){rmHit9(r,n,w.dmg*mul,false);V9.stats.hits++;}if(!tg.length)sfx('swing');p.swingT=.18;
   V9.sw.trail={t:0,T:heavy?.26:.16,a:p.a,arc,r:rng,heavy,x:p.x,y:p.y,room:true};p.shootT=heavy?w.rate*1.6:w.rate;V9.stats[heavy?'heavy':'quick']++;V9.stats.room=(V9.stats.room||0)+1;}
 function rmAlarm9(r){r.noise=100;if(!r.alarmed){r.alarmed=true;addHeat(30);for(const n of r.npcs)if(n.role==='guard'||n.role==='bouncer')n.hostile=true;}}
 function rmSaw9(r,dt,held){const p=player,S_=V9.saw;S_.rev=held&&p.ammo[WI_SAW]>0;if(!S_.rev)return false;
@@ -26,7 +28,7 @@ function rmSaw9(r,dt,held){const p=player,S_=V9.saw;S_.rev=held&&p.ammo[WI_SAW]>
   if(p.ammo[WI_SAW]<=0){msg('CHAINSAW OUT OF FUEL','#fa0',1.4);S_.rev=false;}
   S_.hum-=dt;if(S_.hum<=0){S_.hum=.1;try{sawSnd9();}catch(e){}}rmAlarm9(r);V9.stats.sawT+=dt;
   S_.tick=(S_.tick||0)-dt;if(S_.tick<=0){S_.tick=.1;const hx=p.x+Math.cos(p.a)*12,hy=p.y+Math.sin(p.a)*12;
-    for(const n of r.npcs){if(n.dead||RM9_SKIP[n.role])continue;if(Math.hypot(n.x-hx,n.y-hy)<13){const was=n.dead;rmHit9(r,n,11,40,true);V9.stats.sawDmg+=11;V9.stats.room=(V9.stats.room||0)+1;
+    for(const n of r.npcs){if(n.dead||RM9_SKIP[n.role])continue;if(Math.hypot(n.x-hx,n.y-hy)<13){const was=n.dead;rmHit9(r,n,11,true);V9.stats.sawDmg+=11;V9.stats.room=(V9.stats.room||0)+1;
       for(let i=0;i<3;i++)r.fx.push({x:n.x,y:n.y,vx:rr(-60,60),vy:rr(-60,60),t:.4,c:'#b01010'});if(!was&&n.dead)V9.stats.sawKills++;}}}
   return true;}
 function rmThrow9(r){const p=player;if(p.shootT>0||!(p.ammo[WI_HAM]>0))return;p.ammo[WI_HAM]--;p.shootT=WEAPONS[WI_HAM].rate;p.swingT=.18;
@@ -36,7 +38,7 @@ function rmSolid9(r,x,y){if(x<6||y<6||x>r.w-6||y>r.h-6)return true;for(const q o
 function rmHamTick9(r,dt){const p=player,H=r.ham9||[],K=(r.hamPk9=r.hamPk9||[]);
   for(let i=H.length-1;i>=0;i--){const h=H[i];h.t+=dt;h.spin+=dt*22;const nx=h.x+h.vx*dt,ny=h.y+h.vy*dt;let done=false;
     if(rmSolid9(r,nx,ny))done=true;else{h.x=nx;h.y=ny;}
-    if(!done)for(const n of r.npcs){if(n.dead||RM9_SKIP[n.role])continue;if(Math.hypot(n.x-h.x,n.y-h.y)<9){rmHit9(r,n,WEAPONS[WI_HAM].dmg,40,false);V9C.stats.hits++;if(n.dead)V9C.stats.kills++;
+    if(!done)for(const n of r.npcs){if(n.dead||RM9_SKIP[n.role])continue;if(Math.hypot(n.x-h.x,n.y-h.y)<9){rmHit9(r,n,WEAPONS[WI_HAM].dmg,false);V9C.stats.hits++;if(n.dead)V9C.stats.kills++;
       if(!n.dead&&!n.hostile&&n.role!=='guard'&&n.role!=='bouncer')n.handsUp=true;h.x=n.x+rr(-6,6);h.y=n.y+rr(-6,6);done=true;break;}}
     if(!done&&h.t>.75)done=true;if(done){H.splice(i,1);K.push({x:clamp(h.x,10,r.w-10),y:clamp(h.y,10,r.h-10),a:h.spin,t:0});}}
   for(let i=K.length-1;i>=0;i--){const k=K[i];k.t+=dt;if(k.t>.3&&Math.hypot(p.x-k.x,p.y-k.y)<12){K.splice(i,1);p.ammo[WI_HAM]=(p.ammo[WI_HAM]|0)+1;V9C.stats.grabbed++;msg('HAMMER +1  ('+p.ammo[WI_HAM]+')','#ff8',1);sfx('pickup');}}}

@@ -25,10 +25,12 @@ hookWrap('killPed','v9hc.killPed',(o=>function(p,by){const X=CH9.ctx;if(!X||CH9.
   const ux=(p.x-c.x)||1,uy=(p.y-c.y),ul=Math.hypot(ux,uy)||1;try{pushOutOfCarsSingle(c,p,5);}catch(e){}p.x+=ux/ul*5;p.y+=uy/ul*5;
   for(let i=0;i<(sp>=CH9.ko?4:2);i++)addP(p.x,p.y,rr(-40,40),rr(-40,40),rr(.15,.35),2,'#a01010');sfx('splat',p.x,p.y);
   p.mugHeld=false;p.hostile=false;
+  const oldHp=p.hp;
   if(sp>=CH9.ko){p.carHit='ko';p.hp=Math.max(1,p.hp-18);p.down=rr(CH9.koDown[0],CH9.koDown[1]);p.ko=true;p.inj=true;p.state='wander';CH9.stats.ko++;
     if(X.by){msg('HIT AND RUN - KNOCKED OUT','#ffd040',1.4);try{stCrime('assault',p.x,p.y,ST_CFG.heat.assault,{victim:p});}catch(e){}}}
   else{p.carHit='hurt';p.hp=Math.max(1,p.hp-8);p.down=rr(.8,1.4);p.limp=rr(CH9.limp[0],CH9.limp[1]);CH9.stats.hurt++;
     if(X.by){try{stCrime('hitrun',p.x,p.y,CH9.heat.hitrun,{victim:p});}catch(e){}}}
+  if(X.by)r7PlayerHit(p,oldHp-p.hp);
   if(X.by&&c===player.inCar)shakeA=Math.max(shakeA,1.2);}));
 hookWrap('updatePed','v9hc.updatePed',(o=>function(p,dt){if(p.dead||!p.carHit)return o(p,dt);
   if(p.carHit==='ko'){if(p.medBy||p.claimed&&!p.claimed.done&&p.down>0)p.down=Math.max(p.down,1.5);

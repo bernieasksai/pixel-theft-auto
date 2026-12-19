@@ -22,8 +22,9 @@ function stepBullet(i,dt){const bl=bullets[i],ox=bl.x,oy=bl.y;bl.x+=bl.vx*dt;bl.
       if(bl.owner==='player'&&c.driver&&c.driver!=='player'){if(c.driver==='cop')addHeat(10);else if(c.ai)c.ai.panic=5;}break;}}
     if(!dead)for(const p of peds){if(p.dead||(p.lvl|0)!==LVC)continue;if(Math.abs(p.x-bl.x)>20||Math.abs(p.y-bl.y)>20)continue;if(segCircle(ox,oy,bl.x,bl.y,p.x,p.y,5.5)){
       if(bl.owner==='cop'&&p.cop)continue;if(bl.owner==='thug'&&(p.kind==='thug'||p.kind==='target'))continue;p.hp-=bl.dmg;dead=true;for(let k=0;k<4;k++)addP(p.x,p.y,bl.vx*.05+rr(-30,30),bl.vy*.05+rr(-30,30),.3,2,'#b01010');
+      if(bl.owner==='player')r7PlayerHit(p,bl.dmg);
       if(p.hp<=0)killPed(p,bl.owner==='player');else if(bl.owner==='player'&&(sevShot(p),!p.cop)&&(p.kind==='thug'||p.kind==='target'||(p.brave&&p.gun))){p.hostile=true;p.hostT=12;}else if(!p.cop){p.state='flee';p.fx=ox;p.fy=oy;p.t=5;}else if(bl.owner==='player')addHeat(30);break;}}
-    if(!dead&&bl.owner!=='player'&&player.active&&!player.inCar&&(player.lvl|0)===LVC&&segCircle(ox,oy,bl.x,bl.y,player.x,player.y,5)){hurtPlayer(bl.dmg);player.hurtT=.25;dead=true;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');}
+    if(!dead)dead=bulletHitsPlayer(bl,ox,oy);
     if(dead)bullets.splice(i,1);}
 function updateWorld(dt){
   if(V9C.ham.length||V9C.pk.length)tickHam9(dt);

@@ -8,18 +8,28 @@ function mpPedTarget(p){if(p.cop)return mpChaseTarget(p);
   let q=p.mpTgt?mpByEid(p.mpTgt):null;if(!q||!plAlive(q))q=nearestPlayer(p.x,p.y);return q;}
 hookWrap('updatePed','v9mp.updatePed',(o=>function(p,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
   const q=mpPedTarget(p);if(!q||q===player)return o.apply(this,arguments);const a=arguments;return mpRun(q,()=>o.apply(this,a));}));
-// bullets: stamp the shooter's eid; run a player's bullets in its window; let enemy bullets hit other players
-hookWrap('fire','v9mp.fire',(o=>function(x,y,a,wi,owner){const n=bullets.length,r=o.apply(this,arguments);
-  if(MP.on&&owner==='player')for(let i=n;i<bullets.length;i++)if(!bullets[i].oe)bullets[i].oe=player.eid;return r;}));
-function mpBulletHits(bl,q,dt){if(!q||!q.active||q.inCar||(q.lvl|0)!==(bl.lvl|0))return false;if(q.mpG&&q.mpG.state!=='play')return false;
-  return segCircle(bl.x,bl.y,bl.x+bl.vx*dt,bl.y+bl.vy*dt,q.x,q.y,5)&&tileW(bl.x+bl.vx*dt,bl.y+bl.vy*dt)!==BLD;}
-hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){if(!MP.on||!mpBase()||players.length<2)return o.apply(this,arguments);
-  const hw=!!MP.act;// screen-only host: the whole world steps inside one remote's window, so hits on other players are applied after it (mpHeadHits)
-  const bl=bullets[i];if(!bl)return;const own=bl.owner==='player'?(mpByEid(bl.oe)||player):null;
-  for(const q of players){if(q===own)continue;if(q===player&&!own)continue;// enemy bullets vs the local player: core code does it
-    if(own&&!MP.ff)continue;if(!mpBulletHits(bl,q,dt))continue;
-    const dmg=bl.dmg;bullets.splice(i,1);if(hw){(MP.headHits||(MP.headHits=[])).push([q.eid,dmg]);return;}mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});return;}
-  const a=arguments;if(own&&own!==player){const oe=own.eid;return mpRun(own,()=>mpTagNear(bl.x,bl.y,oe,()=>o.apply(this,a)));}return o.apply(this,a);}));
+// Store a stable shooter ID as well as the current entity ID. A rejoin
+// changes the entity ID, and a remote can own the current world tick.
+hookWrap('fire','v9mp.fire',(o=>function(x,y,a,wi,owner){
+  const n=bullets.length,r=o.apply(this,arguments);
+  if(MP.on&&owner==='player')for(let i=n;i<bullets.length;i++){
+    const b=bullets[i];
+    b.oe=player.eid;
+    b.byUid=mpUidOf(player);
+  }
+  return r;
+}));
+hookWrap('stepBullet','v9mp.stepBullet',(o=>function(i,dt){
+  const b=bullets[i];
+  if(!b)return;
+  if(!MP.on||b.owner!=='player')return o.apply(this,arguments);
+  const owner=b.byUid?mpByUid(b.byUid):b.oe?mpByEid(b.oe):players.find(q=>q.local);
+  // A disconnected shooter's round must never be reassigned to the host.
+  if(!owner){bullets.splice(i,1);return;}
+  if(owner===player)return o.apply(this,arguments);
+  const eid=owner.eid;
+  return mpAsActor(owner,()=>mpTagNear(b.x,b.y,eid,()=>o.call(this,i,dt)));
+}));
 // Reject impossible pairs before copying a driver's state. Read current positions on
 // every pair because an earlier impact can push a car into the next one.
 hookWrap('carCar','v9mp.carCar',(o=>function(a,c){

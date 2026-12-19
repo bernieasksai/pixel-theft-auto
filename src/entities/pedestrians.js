@@ -6,7 +6,7 @@ function updatePed(p,dt){if(p.dead){p.deadT+=dt;return;}
   if(p.cop&&stars>0&&player.active){const P=plChaseTarget(p),tg=plBody(P),dx=tg.x-p.x,dy=tg.y-p.y,d=Math.hypot(dx,dy)||1;
     p.a=Math.atan2(dy,dx);if(d>(player.inCar?tg.L/2+9:11)){mx=dx/d;my=dy/d;spd=stars>=3?100:88;}
     if(stars>=2&&d<240&&p.shootT<=0&&los(p.x,p.y,tg.x,tg.y)){p.shootT=Math.max(.35,rr(.8,1.4)-stars*.1);const a=p.a+(R()-.5)*.16;
-      bullets.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*600,vy:Math.sin(a)*600,life:.6,dmg:7,owner:'cop',ignore:null});
+      bullets.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*600,vy:Math.sin(a)*600,life:.6,dmg:7,owner:'cop',ignore:null,lvl:p.lvl|0});
       addP(p.x+Math.cos(a)*9,p.y+Math.sin(a)*9,0,0,.05,4,'#fff6a0',true);sfx('shot',p.x,p.y);}
     if(!player.inCar&&d<13){p.bust+=dt;if(p.bust>1.1)busted();}
     else if(player.inCar&&Math.hypot(tg.vx,tg.vy)<20&&carDist(tg,p.x,p.y)<10){p.bust+=dt;if(p.bust>1.4)busted();}
@@ -14,7 +14,7 @@ function updatePed(p,dt){if(p.dead){p.deadT+=dt;return;}
   else if(p.hostile&&player.active){const P=nearestPlayer(p.x,p.y),tg=plBody(P),dx=tg.x-p.x,dy=tg.y-p.y,d=Math.hypot(dx,dy)||1;p.a=Math.atan2(dy,dx);
     if(p.gun){if(d>110){mx=dx/d;my=dy/d;spd=80;}
       if(d<250&&p.shootT<=0&&los(p.x,p.y,tg.x,tg.y)){p.shootT=rr(.7,1.3);const a=p.a+(R()-.5)*.22;
-        bullets.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*600,vy:Math.sin(a)*600,life:.6,dmg:6,owner:'thug',ignore:null});addP(p.x+Math.cos(a)*9,p.y+Math.sin(a)*9,0,0,.05,4,'#fff6a0',true);sfx('shot',p.x,p.y);}}
+        bullets.push({x:p.x+Math.cos(a)*8,y:p.y+Math.sin(a)*8,vx:Math.cos(a)*600,vy:Math.sin(a)*600,life:.6,dmg:6,owner:'thug',ignore:null,lvl:p.lvl|0});addP(p.x+Math.cos(a)*9,p.y+Math.sin(a)*9,0,0,.05,4,'#fff6a0',true);sfx('shot',p.x,p.y);}}
     else{if(d>10){mx=dx/d;my=dy/d;spd=88;}if(d<14&&p.punchT<=0&&!player.inCar){p.punchT=.8;p.swingT=.18;hurtPlayer(5);sfx('punch',p.x,p.y);}}
     if(!p.keep){p.hostT-=dt;if(p.hostT<=0||d>500){p.hostile=false;p.state='flee';p.fx=tg.x;p.fy=tg.y;p.t=4;}}}
   else if(p.state==='flee'){p.t-=dt;const dx=p.x-p.fx,dy=p.y-p.fy,d=Math.hypot(dx,dy)||1;mx=dx/d+Math.sin(gtime*3+p.walk)*.3;my=dy/d+Math.cos(gtime*2.6+p.walk)*.3;spd=95;if(p.t<=0)p.state='wander';

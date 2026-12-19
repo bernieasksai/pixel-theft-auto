@@ -14,7 +14,7 @@ function carDist(c,x,y){const l=carLocal(c,x,y);return Math.hypot(Math.max(0,Mat
 function pointInCar(c,x,y,m){const l=carLocal(c,x,y);return Math.abs(l[0])<c.L/2+m&&Math.abs(l[1])<c.W/2+m;}
 function pushOutOfCarsSingle(c,o,r){const l=carLocal(c,o.x,o.y),hx=c.L/2+r,hy=c.W/2+r;if(Math.abs(l[0])>=hx||Math.abs(l[1])>=hy)return;
   if(hx-Math.abs(l[0])<hy-Math.abs(l[1]))l[0]=Math.sign(l[0]||1)*hx;else l[1]=Math.sign(l[1]||1)*hy;const f=Math.cos(c.a),s=Math.sin(c.a);o.x=c.x+l[0]*f-l[1]*s;o.y=c.y+l[0]*s+l[1]*f;}
-function pushOutOfCars(o,r){for(const c of cars){if(c===player.inCar&&o===player)continue;const dx=o.x-c.x,dy=o.y-c.y;if(dx*dx+dy*dy>(c.L/2+r+4)**2)continue;pushOutOfCarsSingle(c,o,r);}}
+function pushOutOfCars(o,r){for(const c of cars){if((c.lvl|0)!==(o.lvl|0)||(c===player.inCar&&o===player))continue;const dx=o.x-c.x,dy=o.y-c.y;if(dx*dx+dy*dy>(c.L/2+r+4)**2)continue;pushOutOfCarsSingle(c,o,r);}}
 
 // Ground-level spawns use the same vehicle broad phase as carCar. A blocked
 // spawn must wait or use another spot, never clear the road by deleting cars.

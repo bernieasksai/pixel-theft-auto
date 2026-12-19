@@ -12,7 +12,7 @@ spawnParked=hookify('spawnParked',spawnParked);
 hookWrap('spawnParked','v4al.spawnParked',(o=>function(r0,r1){const n=cars.length;o(r0,r1);if(cars.length>n){const c=cars[cars.length-1];c.lotCar=true;alRoll(c);}}));
 // ---------------------------------------------------------------- tripping
 function alTrip(c,cause){if(!c||c.wreck||c.towed)return false;alRoll(c);if(!c.alarm||c.alarmOn||(c.alarmCd>0))return false;
-  c.alarmOn={t:0,dur:rr(ALCFG.durMin,ALCFG.durMax),x0:c.x,y0:c.y,cause:cause||'npc',callT:rr(2,4),called:false,snd:0,t0:gtime};AL.stats.trips++;if(cause==='player')AL.stats.byPlayer++;else AL.stats.byNpc++;
+  c.alarmOn={t:0,dur:rr(ALCFG.durMin,ALCFG.durMax),x0:c.x,y0:c.y,cause:cause||'npc',byUid:cause==='player'&&MP.on?mpUidOf(player):0,callT:rr(2,4),called:false,snd:0,t0:gtime};AL.stats.trips++;if(cause==='player')AL.stats.byPlayer++;else AL.stats.byNpc++;
   // bystanders turn to look; anyone right next to it jumps back
   for(const p of peds){if(p.dead||p.cop||p.off||p.medic||p.goCar||(p.kind&&p.kind!=='ped'))continue;const d=Math.hypot(p.x-c.x,p.y-c.y);if(d>170||!los(p.x,p.y,c.x,c.y))continue;
     if(d<45&&R()<.5){p.state='flee';p.fx=c.x;p.fy=c.y;p.t=rr(1.5,3);}else if(p.state==='wander'){p.stareT=rr(1.5,3.5);p.stareAt=c;}}
@@ -46,8 +46,14 @@ function dispatchCop(job){if(stars>=4||state!=='play')return null;if(!job.call){
 function alSpawnUnit(job){const P=job.pend;let sp=null;
   for(let k=0;k<3&&!sp;k++){const s=(job.kind!=='mug'&&upstreamSpot(job.x,job.y,300,520))||laneSpot(job.x,job.y,320+k*120,560+k*160,true,true);if(s&&outOfSightAll(s.x,s.y,40))sp=s;}
   if(!sp)return null;const u=makeUnit('police',sp);alAssign(job,u);AL.stats.spawned++;AL.spawnLog.push({d:Math.round(Math.hypot(sp.x-job.x,sp.y-job.y)),t:+P.t.toFixed(1)});if(AL.spawnLog.length>40)AL.spawnLog.shift();return u;}
+// Reporting can happen many ticks after the alarm. The player who tripped
+// it might now be in another actor window or have left the room entirely.
+function alAsOwner(effect,fn){
+  const owner=effect.byUid?mpByUid(effect.byUid):players.find(q=>q.local);
+  if(owner&&owner.active)mpAsActor(owner,fn);
+}
 function alTickJobs(dt){for(const job of EV.jobs){const C=job.call;
-    if(C&&C.ph==='calling'){C.t+=dt;if(C.t>=C.dur){C.ph='done';if(!job.done){if(job.playerHeat){const v=job.playerHeat;job.playerHeat=0;alPlayerHeat(v,job);}alDispatch(job);}}}
+    if(C&&C.ph==='calling'){C.t+=dt;if(C.t>=C.dur){C.ph='done';if(!job.done){if(job.playerHeat){const v=job.playerHeat;job.playerHeat=0;alAsOwner(job,()=>alPlayerHeat(v,job));}alDispatch(job);}}}
     if(job.pend){const P=job.pend;P.t+=dt;
       if(job.done){if(job.kind==='mug'&&!job.caught&&!job.cuffed){AL.stats.mugEscaped++;notify('THE MUGGER GOT AWAY BEFORE POLICE ARRIVED','news',0);}job.pend=null;continue;}
       if(stars<4){P.chk=(P.chk||0)-dt;if(P.chk<=0){P.chk=1;const nf=alNearFree(job.x,job.y,ALCFG.fastR*.8);if(nf){alAssign(job,nf.c);AL.stats.diverted++;if(job.call)job.call.div=true;job.pend=null;continue;}}
@@ -94,9 +100,10 @@ function alTickCars(dt){AL.rollT-=dt;const roll=AL.rollT<=0;if(roll)AL.rollT=.5;
       if(w&&R()<ALCFG.callP&&!EV.jobs.some(j=>(j.kind==='alarm'||j.kind==='theft')&&!j.done&&Math.hypot(j.x-c.x,j.y-c.y)<300)){
         const kind=A.thief||c.stolenNpc?'theft':'alarm';const job={id:EV.nid++,kind,x:c.x,y:c.y,t:0,dur:40,units:[],crew:[],patients:[],cars:[],done:false,reported:true,car:c};EV.jobs.push(job);
         // heat only if the witness actually saw the player at it, or a cop is close by
-        if(A.cause==='player'&&player.active){const tg=player.inCar||player;const seen=Math.hypot(w.x-tg.x,w.y-tg.y)<260&&los(w.x,w.y,tg.x,tg.y);
+        if(A.cause==='player')alAsOwner(A,()=>{if(interior)return;const tg=player.inCar||player;const seen=Math.hypot(w.x-tg.x,w.y-tg.y)<260&&los(w.x,w.y,tg.x,tg.y);
           const copNear=copWitness(c.x,c.y)||cars.some(k=>k.type==='police'&&k.driver==='cop'&&!k.wreck&&Math.hypot(k.x-c.x,k.y-c.y)<300);
-          if(copNear&&R()<.6){addHeat(45);msg('A COP HEARD THE ALARM!','#f88',2);}else if(seen&&R()<.4)job.playerHeat=45;}
+          if(copNear&&R()<.6){addHeat(45);msg('A COP HEARD THE ALARM!','#f88',2);}else if(seen&&R()<.4){job.playerHeat=45;job.byUid=A.byUid;}
+        });
         alCallIn(job,kind==='theft'?'CAR THEFT':'CAR ALARM');w.calling=job.call.dur+.5;}}}}
 hookWrap('updatePed','v4al.updatePed',(o=>function(p,dt){if(p.calling>0)p.calling-=dt;
   if(p.stareT>0&&!p.dead&&p.state==='wander'&&!p.goCar&&!p.job){p.stareT-=dt;const c=p.stareAt;if(c&&cars.includes(c))p.a+=angDiff(Math.atan2(c.y-p.y,c.x-p.x),p.a)*Math.min(1,dt*6);return;}

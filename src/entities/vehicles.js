@@ -11,7 +11,7 @@ function carTiles(c){const fx=Math.cos(c.a),fy=Math.sin(c.a),o=c.L/2-c.W/2,r=c.W
     c.x=p.x-fx*s;c.y=p.y-fy*s;const l=Math.hypot(n.x,n.y)||1,nx=n.x/l,ny=n.y/l,vn=c.vx*nx+c.vy*ny;
     if(vn<0){const e=.35,jx=-(1+e)*vn*nx,jy=-(1+e)*vn*ny;c.vx+=jx;c.vy+=jy;c.vx*=.92;c.vy*=.92;
       const rx=fx*s,ry=fy*s;c.av+=(rx*jy-ry*jx)/420;const imp=-vn;
-      if(imp>70){damageCar(c,(imp-70)*.12,c.driver==='player'||c.byPlayer);sfx('crash',c.x,c.y);for(let i=0;i<5;i++)addP(c.x+fx*s-nx*r,c.y+fy*s-ny*r,rr(-80,80),rr(-80,80),.25,2,'#ffe080');
+      if(imp>70){damageCar(c,(imp-70)*.12,c.driver==='player');sfx('crash',c.x,c.y);for(let i=0;i<5;i++)addP(c.x+fx*s-nx*r,c.y+fy*s-ny*r,rr(-80,80),rr(-80,80),.25,2,'#ffe080');
         if(c===player.inCar)shakeA=Math.max(shakeA,Math.min(8,imp/40));}}}}
 function carCar(a,c){const dx=c.x-a.x,dy=c.y-a.y,lim=(a.L+c.L)/2;if(dx*dx+dy*dy>lim*lim)return;
   const fa=[Math.cos(a.a),Math.sin(a.a)],fc=[Math.cos(c.a),Math.sin(c.a)],oa=a.L/2-a.W/2,oc=c.L/2-c.W/2,ra=a.W/2,rc=c.W/2;
@@ -43,7 +43,39 @@ function updateCar(c,dt){
   const sp=Math.hypot(c.vx,c.vy);
   for(const p of peds){if(p.dead)continue;const dx=p.x-c.x,dy=p.y-c.y;if(dx*dx+dy*dy>(c.L/2+8)**2)continue;
     if(pointInCar(c,p.x,p.y,4)){if(sp>55){killPed(p,c.driver==='player');if(c===player.inCar)shakeA=Math.max(shakeA,2);}else{pushOutOfCarsSingle(c,p,4);if(!p.cop&&sp>15){p.state='flee';p.fx=c.x;p.fy=c.y;p.t=3;}}}}
-  if(player.active&&!player.inCar&&pointInCar(c,player.x,player.y,4.5)){if(sp>70&&c.driver){hurtPlayer((sp-70)*.25*(c.up&&c.up.ram?.5:1));player.hurtT=.3;sfx('hurt');const d=Math.hypot(player.x-c.x,player.y-c.y)||1;player.x+=(player.x-c.x)/d*8;player.y+=(player.y-c.y)/d*8;}pushOutOfCarsSingle(c,player,4.5);}}
+  vehicleContacts(c,sp);}
+
+// Use IDs, since the actor currently occupying the player object can change.
+// Suppress repeated damage until the car separates from the person it hit.
+const footContacts=new WeakMap();
+function vehicleContacts(c,sp){
+  const prior=footContacts.get(c);
+  let contacts=null;
+  for(const q of players){
+    if(!onFootAtLevel(q,c.lvl))continue;
+    // This conservative bound skips the rotated hitbox for distant traffic.
+    const limit=(c.L+c.W)/2+9;
+    if(Math.abs(q.x-c.x)>limit||Math.abs(q.y-c.y)>limit||!pointInCar(c,q.x,q.y,4.5))continue;
+    const damage=c.boat?(sp-90)*.15:(sp-70)*.25*(c.up&&c.up.ram?.5:1);
+    if(damage>0&&c.driver&&(c.driver!=='player'||(!c.boat&&MP.ff))){
+      if(!contacts)contacts=new Set();
+      contacts.add(q.eid);
+      if(!prior||!prior.has(q.eid))mpAsActor(q,()=>{
+        hurtPlayer(damage);
+        sfx('hurt');
+        if(!c.boat){
+          player.hurtT=.3;
+          const d=Math.hypot(player.x-c.x,player.y-c.y)||1;
+          player.x+=(player.x-c.x)/d*8;
+          player.y+=(player.y-c.y)/d*8;
+        }
+      });
+    }
+    pushOutOfCarsSingle(c,q,4.5);
+  }
+  if(contacts)footContacts.set(c,contacts);
+  else if(prior)footContacts.delete(c);
+}
 
 // ---------- peds ----------
 

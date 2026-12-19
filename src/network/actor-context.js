@@ -30,11 +30,16 @@ function mpChaseTarget(c){const ai=c&&c.ai;let p=ai&&ai.tgtEid?mpByEid(ai.tgtEid
 const MP_ST=['ctx','noise','light','vis','crouch','calls','pop','showT','task','lastEject','lightT','lastHp','lastCar','picked','spotT','spotKind'];
 const MP_AL=['pq','gate','near','defer','deferLbl'];
 function mpGetG(){const pr={};for(const k in prompts)pr[k]=prompts[k];const st={},al={};for(const k of MP_ST)st[k]=ST[k];for(const k of MP_AL)al[k]=AL[k];
-  return{heat,stars,lastSeen,xp,skillPts,buffs,state,deadT,deadMsg,interior,stats:Object.assign({},stats),prompts:pr,st,al,w9:W9.st,crp:CR9pend,crq:CR9post};}
-function mpSetG(o){heat=o.heat;stars=o.stars;lastSeen=o.lastSeen;xp=o.xp;skillPts=o.skillPts;buffs=o.buffs;state=o.state;deadT=o.deadT;deadMsg=o.deadMsg;interior=o.interior||null;
+  return{rep:career.rep,repCd:V7.cd,
+    heat,stars,lastSeen,xp,skillPts,buffs,state,deadT,deadMsg,interior,stats:Object.assign({},stats),prompts:pr,st,al,w9:W9.st,crp:CR9pend,crq:CR9post};}
+function mpSetG(o){
+  career.rep=o.rep;
+  V7.cd=o.repCd;
+  heat=o.heat;stars=o.stars;lastSeen=o.lastSeen;xp=o.xp;skillPts=o.skillPts;buffs=o.buffs;state=o.state;deadT=o.deadT;deadMsg=o.deadMsg;interior=o.interior||null;
   Object.assign(stats,o.stats);for(const k in prompts)prompts[k]=null;Object.assign(prompts,o.prompts);
   for(const k of MP_ST)ST[k]=o.st[k];for(const k of MP_AL)AL[k]=o.al[k];W9.st=o.w9;CR9pend=o.crp;CR9post=o.crq;}
-function mpFreshG(){return{heat:0,stars:0,lastSeen:99,xp:0,skillPts:0,buffs:{regen:0,dmg:0,stam:0},state:'play',deadT:0,deadMsg:'',interior:null,
+function mpFreshG(){return{rep:null,repCd:{},
+  heat:0,stars:0,lastSeen:99,xp:0,skillPts:0,buffs:{regen:0,dmg:0,stam:0},state:'play',deadT:0,deadMsg:'',interior:null,
   stats:{hp:0,stam:0,melee:0,drive:0,aim:0},prompts:{E:null,R:null},
   st:{ctx:null,noise:0,light:1,vis:1,crouch:false,calls:[],pop:null,showT:0,task:null,lastEject:null,lightT:0,lastHp:null,lastCar:null,picked:null,spotT:0,spotKind:null},
   al:{pq:[],gate:null,near:null,defer:false,deferLbl:null},w9:{phase:'none',t:0,unit:null,due:0,ep:0},crp:null,crq:[]};}
@@ -64,5 +69,10 @@ function mpRun(q,fn,input){const nest=MP.nestOk;MP.nestOk=false;if(!q||q===playe
   finally{const g=mpGetG();mpSetG(q.mpG);delete q.mpG;if(pix>=0)players[pix]=q;mpSwapFields(player,q);q.mpG=g;mpMapFix();MP.act=prevAct||null;MP.outer=prevOuter;
     focus.x=fx;focus.y=fy;cam.x=cx;cam.y=cy;menu=mn;phone.open=po;fade=fd;shakeA=sh;flashT=fl;mouse.down=md;mouse.last=ml;mouse.remoteAim=ma;district=dist;districtT=dT;
     if(ks){for(const k in keys)keys[k]=false;Object.assign(keys,ks);}}}
-function mpHeadHits(){const L=MP.headHits||[];MP.headHits=[];for(const [eid,dmg] of L){const q=mpByEid(eid);if(!q||!q.active)continue;
-  mpRun(q,()=>{hurtPlayer(dmg);player.hurtT=.25;sfx('hurt');for(let k=0;k<3;k++)addP(player.x,player.y,rr(-30,30),rr(-30,30),.3,2,'#b01010');});MP.stats.headHits=(MP.stats.headHits|0)+1;}}
+// A world tick may already be running for a guest. A hit still belongs to
+// its victim, even when that means temporarily returning to an outer actor.
+function mpAsActor(q,fn){
+  if(q===player)return fn();
+  MP.nestOk=true;
+  return mpRun(q,fn);
+}

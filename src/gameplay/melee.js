@@ -38,7 +38,7 @@ function sawTick9(dt,x0,y0){const p=player,S_=V9.saw,held=!!(mouse.down||keys.Sp
   S_.heatT-=dt;if(S_.heatT<=0){S_.heatT=.6;try{SEVS.gunT=-99;sevGun(true,p.x,p.y);}catch(e){}for(const q of peds)if(!q.dead&&!q.cop&&!q.hostile&&Math.hypot(q.x-p.x,q.y-p.y)<300){q.state='flee';q.fx=p.x;q.fy=p.y;q.t=rr(4,7);}}
   try{stMakeNoise(1);}catch(e){}
   const bx=p.x+Math.cos(p.a)*12,by=p.y+Math.sin(p.a)*12;
-  for(const q of peds){if(q.dead||(q.lvl|0)!==(p.lvl|0)||Math.hypot(q.x-bx,q.y-by)>11)continue;const d=110*dt*(1+.2*stats.melee)*dmgMul();q.hp-=d;V9.stats.sawDmg+=d;q.state=q.cop||q.hostile?q.state:'flee';
+  for(const q of peds){if(q.dead||(q.lvl|0)!==(p.lvl|0)||Math.hypot(q.x-bx,q.y-by)>11)continue;const d=110*dt*(1+.2*stats.melee)*dmgMul();q.hp-=d;r7PlayerHit(q,d);V9.stats.sawDmg+=d;q.state=q.cop||q.hostile?q.state:'flee';
     if(V9.gore)for(let i=0;i<(V9.gore===2?3:1);i++)addP(q.x,q.y,Math.cos(p.a)*60+rr(-70,70),Math.sin(p.a)*60+rr(-70,70),rr(.2,.4),V9.gore===2?3:2,'#c01010');
     if(V9.gore&&R()<dt*6)goreSplat(q.x,q.y,.8);if(q.hp<=0){killPed(q,true);V9.stats.sawKills++;}}}
 hookWrap('updatePlayer','v9m.updatePlayer.1',(o=>function(dt){const p=player,x0=p.x,y0=p.y,S=V9.sw;const r=o.apply(this,arguments);

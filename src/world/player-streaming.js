@@ -31,13 +31,8 @@ function plCollect(p){const body=plBody(p);for(let i=pickups.length-1;i>=0;i--){
     if(p.ammo)p.ammo[wi]=(p.ammo[wi]|0)+n;if(wi!==3){p.owned=p.owned||[];p.owned[wi]=true;}}
   if(took)pickups.splice(i,1);}}
 
-// cop bullets / explosions can hit any player (SP: same as hitting `player`)
-hookWrap('updateWorld','v9id.updateWorld',(o=>function(dt){const r=o.apply(this,arguments);if(players.length>1)plHitExtra();return r;}));
-function plHitExtra(){for(const p of players){if(p===localPlayer||p===player||!plAlive(p)||p.inCar)continue;
-  for(let i=bullets.length-1;i>=0;i--){const bl=bullets[i];if(bl.owner==='cop'&&Math.hypot(bl.x-p.x,bl.y-p.y)<8){p.hp-=bl.dmg;p.hurtT=.25;bullets.splice(i,1);}}}}
-
 function plAddDummy(x,y){const d={x:x,y:y,a:0,vx:0,vy:0,hp:100,inCar:null,wp:0,ammo:(player.ammo?player.ammo.slice():[Infinity,0,0]),
   owned:(player.owned?player.owned.slice():[]),money:0,lives:3,active:true,shootT:0,walk:0,hurtT:0,wantEnter:false,
   skin:player.skin,shirt:player.shirt,pants:player.pants,hair:player.hair,gun:false,cop:false,dead:false,
-  dummy:true,local:false,inv:[]};eidAlloc(d);players.push(d);return d;}
+  dummy:true,local:false,inv:[],mpG:mpFreshG()};eidAlloc(d);players.push(d);return d;}
 function plRemoveDummy(d){const i=players.indexOf(d);if(i>0){players.splice(i,1);eidDrop(d);}return i>0;}

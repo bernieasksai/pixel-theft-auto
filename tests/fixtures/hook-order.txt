@@ -136,7 +136,7 @@ updateInterior around:v9p.updateInterior
 updatePed around:v3x.updatePed around:v4e.updatePed around:v4w.updatePed around:v4al.updatePed around:v6h.updatePed around:v6p.updatePed.1 around:v6p.updatePed.2 around:v7w.updatePed around:v9pk.updatePed around:v9hc.updatePed around:v9mp.updatePed
 updatePick around:v6x.updatePick around:v9c.updatePick
 updatePlayer around:v3m.updatePlayer around:v5m.updatePlayer around:v6h.updatePlayer around:v6p.updatePlayer.1 around:v6p.updatePlayer.2 around:v8i.updatePlayer around:v9m.updatePlayer.1 around:v9m.updatePlayer.2 around:v9c.updatePlayer around:v9id.updatePlayer
-updateWorld around:v4e.updateWorld around:v4w.updateWorld around:v4al.updateWorld around:v9id.updateWorld around:v9pk.updateWorld around:v9bu.updateWorld around:v9hc.updateWorld
+updateWorld around:v4e.updateWorld around:v4w.updateWorld around:v4al.updateWorld around:v9pk.updateWorld around:v9bu.updateWorld around:v9hc.updateWorld
 v5Room around:v8t.v5Room around:v9h.v5Room
 v6PerksView around:v8i.v6PerksView
 v6Wait around:v8i.v6Wait

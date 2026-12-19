@@ -52,14 +52,28 @@ function roomCollide(r){const p=player;p.x=clamp(p.x,6,r.w-6);p.y=clamp(p.y,6,r.
   for(const q of r.props){if(!q.solid)continue;const cx=clamp(p.x,q.x,q.x+q.w),cy=clamp(p.y,q.y,q.y+q.h),dx=p.x-cx,dy=p.y-cy,d=Math.hypot(dx,dy);
     if(d<5){if(d>0.01){p.x=cx+dx/d*5;p.y=cy+dy/d*5;}else p.y=q.y+q.h+5;}}}
 function interiorMouse(){const r=interior;if(!r||!r._sc)return{x:player.x,y:player.y-10};return{x:(mouse.x/PIX-r._ox)/r._sc,y:(mouse.y/PIX-r._oy)/r._sc};}
+// Ranged and melee attacks share the same consequences once a target is
+// confirmed. A projectile impact is independent of the thrower's location.
+function damageRoomNpc(r,n,damage){
+  n.hp-=damage;
+  for(let i=0;i<5;i++)r.fx.push({x:n.x,y:n.y,vx:rr(-40,40),vy:rr(-40,40),t:.35,c:'#b01010'});
+  if(n.hp<=0){
+    n.dead=true;
+    n.hostile=false;
+    sfx('splat');
+    addHeat(n.role==='guard'?70:45);
+    career.kills++;
+    if(n===r.clerk||n.role==='teller')r.clerkDead=n===r.clerk;
+  }else if(n.role==='guard'||n.role==='bouncer'||(n===r.clerk&&n.brave)){
+    n.hostile=true;
+  }
+}
 function interiorAttack(){const r=interior,p=player,w=WEAPONS[p.wp];p.shootT=w.rate;
   if(!w.melee){if(p.ammo[p.wp]<=0){msg('OUT OF AMMO','#fa0');p.shootT=Math.max(p.shootT,.28);return;}p.ammo[p.wp]--;sfx(w.snd);}else{p.swingT=.18;sfx('swing');}
   let best=null,bd=1e9;for(const n of r.npcs){if(n.dead||n.role==='dancer'||n.role==='patron'||n.role==='hostess'||n.role==='escort')continue;
     const dx=n.x-p.x,dy=n.y-p.y,d=Math.hypot(dx,dy),ad=Math.abs(angDiff(Math.atan2(dy,dx),p.a));if(w.melee?(d<w.range+8&&ad<1.1):(ad<.3&&d<420))if(d<bd){bd=d;best=n;}}
   if(!w.melee)r.tracers.push({x1:p.x+Math.cos(p.a)*8,y1:p.y+Math.sin(p.a)*8,x2:best?best.x:p.x+Math.cos(p.a)*420,y2:best?best.y:p.y+Math.sin(p.a)*420,t:.06});
-  if(best){best.hp-=(w.melee?w.dmg*(1+.2*stats.melee):w.dmg*(w.pellets>1?3:1))*dmgMul();for(let i=0;i<5;i++)r.fx.push({x:best.x,y:best.y,vx:rr(-40,40),vy:rr(-40,40),t:.35,c:'#b01010'});
-    if(best.hp<=0){best.dead=true;best.hostile=false;sfx('splat');addHeat(best.role==='guard'?70:45);career.kills++;if(best===r.clerk||best.role==='teller')r.clerkDead=best===r.clerk;}
-    else if(best.role==='guard'||best.role==='bouncer'||best===r.clerk&&best.brave)best.hostile=true;}
+  if(best)damageRoomNpc(r,best,(w.melee?w.dmg*(1+.2*stats.melee):w.dmg*(w.pellets>1?3:1))*dmgMul());
   if(!w.melee)r.noise=100;
   if(!w.melee&&!r.alarmed){r.alarmed=true;addHeat(30);for(const n of r.npcs)if(n.role==='guard'||n.role==='bouncer')n.hostile=true;}}
 function updateInterior(dt){const r=interior,p=player;p.shootT-=dt;p.hurtT=Math.max(0,p.hurtT-dt);p.swingT=Math.max(0,p.swingT-dt);updateBuffs(dt);

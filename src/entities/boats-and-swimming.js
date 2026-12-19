@@ -46,7 +46,7 @@ function boatUpdate5(c,dt){
   if(c.fire>0){c.fire-=dt;if(R()<ch60(.7,dt))addP(c.x+rr(-6,6),c.y+rr(-5,5),rr(-10,10),rr(-10,10),rr(.3,.6),rr(3,6),pick(['#ffb030','#ff6010','#ffe060']),true,6);if(c.fire<=0)explode(c);}
   else if(!c.wreck&&c.hp<c.maxHp*.45){c.smokeT-=dt;if(c.smokeT<=0){c.smokeT=.12;addP(c.x+fx*c.L*.2,c.y+fy*c.L*.2,rr(-8,8),rr(-8,8),rr(.6,1.2),rr(3,5),'#777',true,8);}}
   if(c.wreck){c.sinkT=(c.sinkT||0)+dt;if(c===player.inCar)v5Bail(c,'THE BOAT IS GOING DOWN!');if(c.sinkT>5)c._gone=true;}
-  if(player.active&&!player.inCar&&pointInCar(c,player.x,player.y,4.5)){if(sp>90&&c.driver&&c.driver!=='player'){hurtPlayer((sp-90)*.15);sfx('hurt');}pushOutOfCarsSingle(c,player,4.5);}}
+  vehicleContacts(c,sp);}
 // pick a heading near `want` that stays on open water for `look` px
 function waterHeading5(c,want,look){const offs=[0,.3,-.3,.6,-.6,.95,-.95,1.35,-1.35,1.8,-1.8,2.4,-2.4];
   for(const o of offs){const a=want+o;let ok=true;for(let d=18;d<=look;d+=16){const x=c.x+Math.cos(a)*d,y=c.y+Math.sin(a)*d;if(!waterAt5(x,y)||!waterAt5(x-Math.sin(a)*c.W*.6,y+Math.cos(a)*c.W*.6)||!waterAt5(x+Math.sin(a)*c.W*.6,y-Math.cos(a)*c.W*.6)){ok=false;break;}}if(ok)return a;}
